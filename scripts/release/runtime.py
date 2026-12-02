@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import sys
 import tarfile
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -19,6 +20,11 @@ from license_bundle import compact
 from native_platform import is_shared_library, relocate_dylibs
 
 ORT_VERSION = "1.23.2"
+# The mirror holds byte-identical copies of the pinned Microsoft release archives.
+ORT_MIRROR = (
+    "https://huggingface.co/csukuangfj/onnxruntime-libs/"
+    "resolve/c5ad3699dbc2902c93b0128a1e427201cec95df4"
+)
 ORT = {
     "linux-aarch64": (
         "onnxruntime-linux-aarch64-1.23.2.tgz",
@@ -55,14 +61,18 @@ ORT = {
 }
 
 
-def download(url, destination, digest):
+def download(url, destination, digest, *, fallback_url=None):
     destination.parent.mkdir(parents=True, exist_ok=True)
     if not destination.exists():
         temporary = destination.with_suffix(destination.suffix + ".part")
-        with (
-            urllib.request.urlopen(url, timeout=120) as source,
-            temporary.open("wb") as target,
-        ):
+        try:
+            source = urllib.request.urlopen(url, timeout=120)
+        except urllib.error.HTTPError as error:
+            if fallback_url is None or error.code not in (404, 410):
+                raise
+            error.close()
+            source = urllib.request.urlopen(fallback_url, timeout=120)
+        with source, temporary.open("wb") as target:
             shutil.copyfileobj(source, target)
         if sha(temporary) != digest:
             temporary.unlink()
@@ -202,6 +212,7 @@ def stage(cuda=False):
         f"https://github.com/microsoft/onnxruntime/releases/download/v{ORT_VERSION}/{archive_name}",
         archive,
         digest,
+        fallback_url=f"{ORT_MIRROR}/{ORT_VERSION}/{archive_name}",
     )
     ort = OUT / platform / "ort"
     ort.mkdir(parents=True)

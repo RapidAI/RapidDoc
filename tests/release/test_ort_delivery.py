@@ -1,9 +1,11 @@
 """Regression checks for ORT archives whose aliases must not become extra binaries."""
 
+import hashlib
 import io
 from pathlib import Path
 import sys
 import tarfile
+from urllib.error import HTTPError
 import zipfile
 
 import pytest
@@ -83,3 +85,23 @@ def test_windows_archive_still_delivers_providers_and_notices(tmp_path):
     assert {p.name for p in destination.iterdir()} == {
         "onnxruntime.dll", "onnxruntime_providers_cuda.dll", "LICENSE", "ThirdPartyNotices.txt"
     }
+
+def test_archive_mirror_uses_existing_digest_when_the_release_is_missing(tmp_path, monkeypatch):
+    primary, mirror = "https://primary.example/ort", "https://mirror.example/ort"
+    destination = tmp_path / "ort.tgz"
+    payload = b"pinned archive"
+    attempted = []
+
+    def open_url(url, *, timeout):
+        attempted.append(url)
+        if url == primary:
+            raise HTTPError(url, 404, "Not Found", {}, io.BytesIO())
+        return io.BytesIO(payload)
+
+    monkeypatch.setattr(runtime.urllib.request, "urlopen", open_url)
+    with pytest.raises(ValueError, match="checksum differs"):
+        runtime.download(primary, destination, "0" * 64, fallback_url=mirror)
+    assert not destination.exists()
+    runtime.download(primary, destination, hashlib.sha256(payload).hexdigest(), fallback_url=mirror)
+    assert destination.read_bytes() == payload
+    assert attempted == [primary, mirror, primary, mirror]
