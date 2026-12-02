@@ -11,14 +11,14 @@ fn normal_empty_column_retained_and_abnormal_empty_edge_trimmed() {
         &[vec!["A".into()], vec![]],
     )
     .unwrap();
-    assert_eq!(normal.matches("<td ").count(), 2);
+    assert!(normal.contains("<tr><td>A</td><td></td></tr>"));
     let noise = html(
         &points,
         &[p(0., 10.), p(10., 110.)],
         &[vec![], vec!["<script>&".into()]],
     )
     .unwrap();
-    assert_eq!(noise.matches("<td ").count(), 1);
+    assert_eq!(noise.matches("<td>").count(), 1);
     assert!(noise.contains("&lt;script&gt;&amp;") && !noise.contains("<script>"));
 }
 #[test]
@@ -39,8 +39,26 @@ fn legacy_overlapping_cells_follow_python_last_write_ownership() {
     let result = rapiddoc_render::wired::legacy_html(&points, &polygons, &texts).unwrap();
     assert_eq!(
         result,
-        "<html><body><table><tr><td rowspan=1 colspan=1>B</td></tr></table></body></html>"
+        "<html><body><table><tr><td>B</td></tr></table></body></html>"
     );
+}
+
+#[test]
+fn emits_only_spans_larger_than_one() {
+    let result = rapiddoc_render::wired::legacy_html(
+        &[[0, 1, 0, 0], [0, 0, 1, 2], [1, 1, 1, 1], [1, 1, 2, 2]],
+        &[p(0., 100.), p(100., 300.), p(100., 200.), p(200., 300.)],
+        &[
+            vec!["A".into()],
+            vec!["B".into()],
+            vec!["text rowspan=1".into()],
+            vec!["D".into()],
+        ],
+    )
+    .unwrap();
+    assert!(result.contains(
+        "<tr><td rowspan=2>A</td><td colspan=2>B</td></tr><tr><td>text rowspan=1</td><td>D</td></tr>"
+    ));
 }
 
 #[test]

@@ -910,7 +910,9 @@ def plot_html_table(
                 row_span = min(origin_row_end, row_end) - clipped_row_start + 1
                 col_span = min(origin_col_end, col_end) - clipped_col_start + 1
                 text = _cell_text(cell_text_map, cell_idx)
-                temp += f"<td rowspan={row_span} colspan={col_span}>{text}</td>"
+                row_attr = f" rowspan={row_span}" if row_span > 1 else ""
+                col_attr = f" colspan={col_span}" if col_span > 1 else ""
+                temp += f"<td{row_attr}{col_attr}>{text}</td>"
         table_html = table_html + temp + "</tr>"
 
     table_html += "</table></body></html>"

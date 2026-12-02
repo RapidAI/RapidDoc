@@ -221,7 +221,14 @@ fn render(
                             let col = left - range[2];
                             grid.push((i, [row, row + rs - 1, col, col + cs - 1]));
                         }
-                        output.push_str(&format!("<td rowspan={rs} colspan={cs}>"));
+                        output.push_str("<td");
+                        if rs > 1 {
+                            output.push_str(&format!(" rowspan={rs}"));
+                        }
+                        if cs > 1 {
+                            output.push_str(&format!(" colspan={cs}"));
+                        }
+                        output.push('>');
                         output.push_str(
                             &texts[i]
                                 .iter()
