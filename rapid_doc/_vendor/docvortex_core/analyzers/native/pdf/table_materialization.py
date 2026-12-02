@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import statistics
+from dataclasses import replace
 from typing import Any
 
 from loguru import logger
@@ -39,6 +40,7 @@ from .text_roles import metadata_field, text_role
 from .spatial_text import project_pdf_table_text
 from .table_text_styles import render_native_table_html_with_scripts
 from .table_annotations import _is_table_note_text
+from .table_headers import _RecoveredTableHeader, recover_preceding_table_header
 
 
 def _recover_native_table_html(
@@ -54,7 +56,9 @@ def _recover_native_table_html(
     _owned_script_inputs: tuple[Any, dict[int, int]] | None = None,
     preserve_font_styles: bool = False,
     cell_images: list[dict] | None = None,
-) -> str:
+    protected_lines: set[int] | None = None,
+    header_obstacles: list[BBox] | None = None,
+) -> tuple[str, _RecoveredTableHeader | None]:
     """使用共享原生字符与绘图原语恢复高置信表格 HTML。"""
 
     table_input = NativeTableInput(
@@ -78,7 +82,7 @@ def _recover_native_table_html(
         if attached is not None:
             content, images = attached
             cell_images.extend(images)
-            return content
+            return content, None
     recovered = recover_table_result(
         table_input,
         tight_bboxes or {},
@@ -86,7 +90,17 @@ def _recover_native_table_html(
         _owned_script_inputs=_owned_script_inputs,
         preserve_font_styles=preserve_font_styles,
     )
-    return recovered[0] if recovered is not None else ""
+    if recovered is None:
+        return "", None
+    content, body = recovered
+    try:
+        header = recover_preceding_table_header(
+            source, table_input, body, protected_lines or set(), header_obstacles or [], content,
+        )
+    except Exception as exc:
+        logger.debug(f"Detached table header skipped: bbox={table_bbox}, error={exc}")
+        header = None
+    return content, header
 
 
 def _overlapping_table_character_repairs(source: _PageSource) -> dict[int, BBox]:
@@ -131,6 +145,8 @@ def _materialize_table_blocks(
     annotation_blocks: list[dict[str, Any]] = []
     accepted_candidate_bboxes: list[BBox] = []
     claimed: set[int] = set()
+    if not candidates:
+        return table_blocks, annotation_blocks, claimed
     # 只复制已有强证据校准的字符，保持原始来源记录及字符身份不变；未校准文档继续原路径。
     calibrated = {**_overlapping_table_character_repairs(source), **(calibrated_char_bboxes or {})}
     native_chars = (
@@ -163,7 +179,7 @@ def _materialize_table_blocks(
         content = ""
         cell_images: list[dict] = []
         try:
-            content = _recover_native_table_html(
+            content, header = _recover_native_table_html(
                 source,
                 body_bbox,
                 candidate.angle,
@@ -179,7 +195,19 @@ def _materialize_table_blocks(
                     _point_in_bbox(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2), body_bbox) for box in calibrated.values()
                 ),
                 cell_images=cell_images,
+                protected_lines=claimed | {
+                    index for annotation in candidate.annotations if annotation.kind != "caption"
+                    for index in annotation.line_indices
+                },
+                header_obstacles=[*source.image_bboxes, *accepted_candidate_bboxes],
             )
+            if header is not None:
+                updated = _without_header_caption_lines(source, candidate, header.line_indices)
+                if updated is not candidate:
+                    candidate_annotation_blocks, externalized_line_indices, _ = _materialize_table_annotations(source, updated)
+                body_bbox = header.bbox
+                projection_line_indices.update(header.line_indices)
+                content = header.html
         except Exception as exc:
             logger.warning(
                 f"Flash native table recovery failed and fell back to projection: bbox={candidate.bbox}, error={exc}"
@@ -314,6 +342,27 @@ def _restore_front_matter_text_panel(source: _PageSource, bbox: BBox) -> bool:
         line.semantic_type = "paragraph_title"
         line.explicit_section_title = True
     return True
+
+
+def _without_header_caption_lines(
+    source: _PageSource, candidate: _TableCandidate, header_indices: frozenset[int],
+) -> _TableCandidate:
+    """Release only the full caption lines already proven to be header cells."""
+    if not any(a.kind == "caption" and a.line_indices & header_indices for a in candidate.annotations):
+        return candidate
+    annotations = []
+    for annotation in candidate.annotations:
+        if annotation.kind != "caption" or not annotation.line_indices & header_indices:
+            annotations.append(annotation)
+            continue
+        remaining = annotation.line_indices - header_indices
+        boxes = {
+            line.source_index: annotation.line_bboxes.get(line.source_index, line.bbox)
+            for line in source.lines if line.source_index in remaining
+        }
+        if boxes:
+            annotations.append(_TableAnnotation("caption", _bbox_union_many(list(boxes.values())), set(boxes), boxes))
+    return replace(candidate, annotations=annotations)
 
 
 def _materialize_table_annotations(

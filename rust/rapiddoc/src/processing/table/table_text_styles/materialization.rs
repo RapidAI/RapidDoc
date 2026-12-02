@@ -95,9 +95,15 @@ pub(in crate::processing) fn render_with_work(v: &Value, work: &mut Work) -> Res
                 }
             }
         }
+        let cell_preserve = preserve
+            || super::internal_style_contrast(
+                cell["glyphs"].as_array().ok_or_else(invalid)?,
+                &by_source,
+            );
+        changed |= cell_preserve;
         cells.insert(
             (cell["row"].as_i64().unwrap(), cell["col"].as_i64().unwrap()),
-            (cell, roles),
+            (cell, roles, cell_preserve),
         );
     }
     if !changed {
@@ -105,7 +111,7 @@ pub(in crate::processing) fn render_with_work(v: &Value, work: &mut Work) -> Res
     }
     table_native_candidate::render_with(result, |cell| {
         let key = (cell["row"].as_i64().unwrap(), cell["col"].as_i64().unwrap());
-        let (prepared, roles) = cells.get(&key).ok_or_else(invalid)?;
+        let (prepared, roles, cell_preserve) = cells.get(&key).ok_or_else(invalid)?;
         work.charge(
             chars.len() + tight.as_object().unwrap().len() + origins.as_object().unwrap().len(),
         )?;
@@ -118,7 +124,7 @@ pub(in crate::processing) fn render_with_work(v: &Value, work: &mut Work) -> Res
                 chars: &by_source,
                 tight,
                 origins,
-                preserve: Some(&Value::Bool(preserve)),
+                preserve: Some(&Value::Bool(*cell_preserve)),
                 possible: None,
             },
             work,
@@ -140,7 +146,7 @@ fn recover_storage(mut v: std::borrow::Cow<'_, Value>) -> Result<Value, Error> {
         Err(error) => {
             return Ok(
                 json!({"recovery_error":{"code":error.code.as_str(),"message":error.message}}),
-            )
+            );
         }
     };
     if result.is_null() {

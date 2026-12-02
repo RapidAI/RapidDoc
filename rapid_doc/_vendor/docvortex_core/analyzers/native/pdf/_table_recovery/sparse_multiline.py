@@ -5,12 +5,14 @@ from __future__ import annotations
 import math
 import statistics
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from .candidate import GridCellSpec, build_candidate
 from .contracts import NativeTableCandidate, NativeTableGlyph, NativeTableInput, NativeTableText, NativeTableTextRow
 from .geometry import covered_interval_ratio, normalize_angle, normalize_bbox, page_bbox_to_table_local, table_local_size
+from .ruled_bands import find_persistent_glyph_corridors, rows_interleave
 from .sparse_common import _local_rules, _LocalRule, cluster_members
 
 MIN_MULTILINE_RELIABILITY = 0.98
@@ -454,6 +456,36 @@ def _split_rows_by_anchors(
     return [tuple(group) for group in groups if group]
 
 
+def _splits_interleaved_rows(
+    rows: list[NativeTableTextRow], groups: list[tuple[int, ...]], occupancies: dict[int, set[int]], em: float
+) -> bool:
+    """检查相邻记录的交错字框，以及同时搭接前后两行的居中格。"""
+    if len(groups) < 2:
+        return False
+    by_index = {row.row_index: row for row in rows}
+    if any(
+        rows_interleave(by_index[a], by_index[b], occupancies, em)
+        for first, second in zip(groups, groups[1:])
+        for a in first
+        for b in second
+    ):
+        return True
+    owners = {i: group for group, indices in enumerate(groups) for i in indices}
+    for upper, middle, lower in zip(rows, rows[1:], rows[2:]):
+        if owners[upper.row_index] == owners[middle.row_index] == owners[lower.row_index]:
+            continue
+        above, center, below = (occupancies[r.row_index] for r in (upper, middle, lower))
+        # 即使粗列轨使部分列重合，仍需有独立居中列和上下两行共用的换行列。
+        if (
+            center - (above | below)
+            and (above & below) - center
+            and min(upper.bbox[3], middle.bbox[3]) - max(upper.bbox[1], middle.bbox[1]) >= 0.20 * em
+            and min(lower.bbox[3], middle.bbox[3]) - max(lower.bbox[1], middle.bbox[1]) >= 0.20 * em
+        ):
+            return True
+    return False
+
+
 def _logical_body_rows(
     text: NativeTableText,
     x_tracks: tuple[float, ...],
@@ -463,7 +495,7 @@ def _logical_body_rows(
     height: float,
     evidence: str,
     diagnostics: dict[str, Any] | None,
-) -> tuple[list[_LogicalRow], int, list[set[int]]] | None:
+) -> tuple[list[_LogicalRow], int, list[set[int]], list[list[NativeTableTextRow]]] | None:
     """结合物理行带和关键列锚点构造正文逻辑行。"""
 
     glyph_by_id = {glyph.glyph_id: glyph for glyph in text.glyphs}
@@ -521,19 +553,23 @@ def _logical_body_rows(
             diagnostics["first_rejection_gate"] = "record_key_support"
         return None
 
+    physical_bands: list[list[NativeTableTextRow]] = []
     grouped_indices: list[tuple[int, ...]] = []
     for top, bottom in _rule_bands(header_bottom, rules, width, height):
         band_rows = [row for row in body_rows if top <= (row.bbox[1] + row.bbox[3]) / 2.0 <= bottom]
         if not band_rows:
             continue
-        grouped_indices.extend(
-            _split_rows_by_anchors(
-                band_rows,
-                key_col,
-                occupancies_by_index,
-                group_short_key_runs=group_short_runs,
-            )
+        physical_bands.append(band_rows)
+        band_groups = _split_rows_by_anchors(
+            band_rows, key_col, occupancies_by_index, group_short_key_runs=group_short_runs,
         )
+        if evidence == "rule_band" and _splits_interleaved_rows(
+            band_rows, band_groups, occupancies_by_index, text.median_glyph_height,
+        ):
+            if diagnostics is not None:
+                diagnostics["first_rejection_gate"] = "intra_band_overlap_split"
+            return None
+        grouped_indices.extend(band_groups)
     if len(grouped_indices) < 2:
         return None
 
@@ -576,7 +612,7 @@ def _logical_body_rows(
                 "body_groups": [list(row.visual_indices) for row in logical_rows],
             }
         )
-    return logical_rows, key_col, logical_occupancies
+    return logical_rows, key_col, logical_occupancies, physical_bands
 
 
 def _separator_coverage(
@@ -929,6 +965,22 @@ def _has_ambiguous_body_descriptor(
     return False
 
 
+def _misses_glyph_corridor(
+    hypothesis: _ColumnHypothesis, text: NativeTableText, units: Sequence[Sequence[NativeTableTextRow]]
+) -> bool:
+    """只有列缝两侧都落在同一列内才算漏列；实体轨道按既有字缘误差吸附。"""
+    corridors, _ = find_persistent_glyph_corridors(text, hypothesis.x_tracks[-1], units)
+    tolerance = max(0.15, 0.03 * text.median_glyph_width)
+    for col, (left, right) in enumerate(zip(hypothesis.x_tracks, hypothesis.x_tracks[1:])):
+        if col in hypothesis.physical_boundaries:
+            left += tolerance
+        if col + 1 in hypothesis.physical_boundaries:
+            right -= tolerance
+        if any(left < start and end < right for start, end in corridors):
+            return True
+    return False
+
+
 def _build_candidate(
     table_input: NativeTableInput,
     text: NativeTableText,
@@ -984,7 +1036,16 @@ def _build_candidate(
         if diagnostics is not None and diagnostics.get("first_rejection_gate") is None:
             diagnostics["first_rejection_gate"] = "logical_rows"
         return None
-    logical_rows, key_col, logical_occupancies = body
+    logical_rows, key_col, logical_occupancies, physical_bands = body
+    # Each physical band contributes a single independent vote for a column gap.
+    units = (
+        physical_bands if hypothesis.evidence == "rule_band"
+        else [[text.rows[i] for i in row.visual_indices] for row in logical_rows]
+    )
+    if _misses_glyph_corridor(hypothesis, text, units):
+        if diagnostics is not None:
+            diagnostics["first_rejection_gate"] = "unmodeled_column_corridor"
+        return None
     if _has_ambiguous_body_descriptor(
         logical_occupancies,
         hypothesis.evidence,

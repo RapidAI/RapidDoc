@@ -159,6 +159,20 @@ fn caption(block: &Value) -> Result<String, Error> {
 }
 fn continuation(block: &Value) -> Result<bool, Error> {
     let text = full_half(caption(block)?.trim_matches(python_space)).to_lowercase();
+    if ["续表", "续上表", "continued", "cont.", "cont’d"]
+        .iter()
+        .any(|marker| {
+            text.strip_prefix(*marker).is_some_and(|suffix| {
+                !marker.as_bytes()[0].is_ascii()
+                    || !suffix
+                        .chars()
+                        .next()
+                        .is_some_and(rapiddoc_native::text_boundary::python_alpha)
+            })
+        })
+    {
+        return Ok(true);
+    }
     Ok([
         "(续)",
         "(续表)",

@@ -1938,10 +1938,12 @@ def _native_overlap_member_groups(boxes, regions, threshold):
     """完整框匹配仅接受普通数值，较大整数、自定义框及替换的几何规则完整回退。"""
     from ...._compute_backend import get_native
 
+    if type(boxes) not in (tuple, list) or type(regions) not in (tuple, list):
+        return None
+    if not boxes or not regions:
+        return [[] for _ in regions]
     native = get_native()
     if native is None or (_bbox_overlap_in_first, _overlap_geometry._bbox_area) != _OVERLAP_MEMBER_REFERENCES:
-        return None
-    if type(boxes) not in (tuple, list) or type(regions) not in (tuple, list):
         return None
     if not all(
         type(box) in (tuple, list)

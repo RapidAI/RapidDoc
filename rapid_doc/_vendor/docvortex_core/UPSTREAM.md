@@ -94,3 +94,19 @@ not read embedded OS/2 tables yet.
 - `948f47c` (v0.6.20): normal sentence-ending punctuation allows continuation only with the existing cross-page or cross-column indentation evidence.
 - `d66ae7e` (v0.6.21): validate PDF crop payloads and attach page, type and bounds to crop failures. The main Python export still warns and skips invalid geometry; the vendored visual materialization API reports missing selected crops.
 - `f767e37` (v0.6.22): RapidDoc's visual-line paths already use circular angle distance. Real PDF samples from -0.099 to +0.099 degrees and at 90/180/270 degrees produce the expected text in Python and Rust.
+
+## Selective PDF table follow-up through v0.7.1
+
+- `e039141` (v0.6.23) adds continuation prefixes to grouped table captions in Python and Rust.
+- `7760106` and `cc9ba9e` (v0.7.1) improve native table cell word boundaries, narrow identifiers, and font-style line breaks.
+- `3b85c8c` (v0.7.0) and `ab45839` (v0.7.1) add collapsed-row rejection, paired sparse rows, and interleaved ruled bands with clipped outer boundaries. RapidDoc checks candidates against existing vector and span evidence and uses its model fallback on native rejection.
+
+## Selective PDF performance follow-up from v0.6.25
+
+- `3c1aa6e` skips numeric table evidence used only to protect graphic regions when there are no graphics to protect, in Python and Rust. Python also skips empty table materialization and empty overlap matching.
+- Numeric glyph row grouping in both engines and Python ink baseline grouping read the median directly from the already sorted groups. The original thresholds and tie order are retained.
+
+## Selective sparse table and detached header follow-up
+
+- `ab45839` rejects sparse multiline grids that miss persistent column corridors or split interleaved baselines within a physical band. RapidDoc also checks the text-only fallback when repeated single-baseline ruled rows independently show the missing column.
+- The native layout path can attach a detached single header row above a printed separator, including for decimal and hexadecimal measurements. It reassigns complete source lines, preserves the body HTML, and protects numbered captions and footnotes.

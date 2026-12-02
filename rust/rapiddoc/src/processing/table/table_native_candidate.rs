@@ -190,8 +190,11 @@ fn rejected(mut diagnostics: Map<String, Value>, gate: &str) -> Value {
 }
 pub fn build(v: &Value) -> Result<Value, Error> {
     validate_tree(v)?;
-    let mut work = Work(0);
-    let g = grid(v, &mut work)?;
+    build_with_work(v, &mut Work(0))
+}
+
+pub(super) fn build_with_work(v: &Value, work: &mut Work) -> Result<Value, Error> {
+    let g = grid(v, work)?;
     let mut diagnostics = match v.get("diagnostics") {
         None => Map::new(),
         Some(x) => x.as_object().cloned().ok_or_else(invalid)?,
@@ -200,7 +203,7 @@ pub fn build(v: &Value) -> Result<Value, Error> {
         return Ok(rejected(diagnostics, "grid_specs"));
     }
     let t = text(&v["text"])?;
-    let matched = assign(&g, &t, &mut work)?;
+    let matched = assign(&g, &t, work)?;
     let mut assignments = BTreeMap::new();
     let mut groups = vec![Vec::<Glyph>::new(); g.specs.len()];
     let mut ambiguous = 0usize;
@@ -251,9 +254,9 @@ pub fn build(v: &Value) -> Result<Value, Error> {
     let mut cells = Vec::new();
     let mut content_size = 0;
     for (i, (s, glyphs)) in g.specs.iter().zip(groups.iter_mut()).enumerate() {
-        work.charge(glyphs.len() * glyphs.len() * 2)?;
-        let parts = table_native_text::cell_parts(
-            &json!({"glyphs":glyphs,"median_height":t.median_glyph_height}),
+        let parts = table_native_text::cell_parts_with_work(
+            &json!({"glyphs":glyphs,"median_height":t.median_glyph_height,"cell_bbox":s.bbox}),
+            work,
         )?;
         let content = parts["text"].as_str().ok_or_else(invalid)?;
         content_size += content.len();

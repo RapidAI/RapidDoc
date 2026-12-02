@@ -1,6 +1,8 @@
 //! 旧sparse_multiline主分支与整行分组带回退；仅接受给定页面原语。
 use super::{
-    table_native_candidate, table_native_sparse as sparse,
+    table_native_candidate,
+    table_native_row_recovery::corridors,
+    table_native_sparse as sparse,
     table_native_text::{Row, Text},
     table_native_vector::normalized,
 };
@@ -29,6 +31,7 @@ struct Body {
     rows: Vec<Logical>,
     key: usize,
     occupancy: Vec<BTreeSet<usize>>,
+    physical_bands: Vec<Vec<usize>>,
 }
 fn center(r: &Row) -> f64 {
     (r.bbox[1] + r.bbox[3]) / 2.
@@ -175,6 +178,58 @@ fn split(
     }
     Ok(groups.into_iter().filter(|g| !g.is_empty()).collect())
 }
+fn vertical_overlap(a: &Row, b: &Row) -> f64 {
+    a.bbox[3].min(b.bbox[3]) - a.bbox[1].max(b.bbox[1])
+}
+
+fn splits_interleaved_rows(
+    text: &Text,
+    rows: &[&Row],
+    groups: &[Vec<usize>],
+    occupancy: &BTreeMap<usize, BTreeSet<usize>>,
+    work: &mut Work,
+) -> Result<bool, Error> {
+    if groups.len() < 2 {
+        return Ok(false);
+    }
+    let min_overlap = 0.20 * text.median_glyph_height;
+    for pair in groups.windows(2) {
+        work.charge(pair[0].len() * pair[1].len())?;
+        for a in &pair[0] {
+            if pair[1].iter().any(|b| {
+                vertical_overlap(&text.rows[*a], &text.rows[*b]) >= min_overlap
+                    && occupancy[a].is_disjoint(&occupancy[b])
+            }) {
+                return Ok(true);
+            }
+        }
+    }
+    let owners: BTreeMap<_, _> = groups
+        .iter()
+        .enumerate()
+        .flat_map(|(owner, indices)| indices.iter().map(move |&index| (index, owner)))
+        .collect();
+    for triple in rows.windows(3) {
+        work.charge(1)?;
+        let [a, b, c] = [triple[0], triple[1], triple[2]];
+        let [upper, middle, lower] = [a, b, c].map(|row| row.row_index as usize);
+        if owners[&upper] == owners[&middle] && owners[&middle] == owners[&lower] {
+            continue;
+        }
+        let [above, center, below] = [&occupancy[&upper], &occupancy[&middle], &occupancy[&lower]];
+        if vertical_overlap(a, b) >= min_overlap
+            && vertical_overlap(c, b) >= min_overlap
+            && center
+                .iter()
+                .any(|col| !above.contains(col) && !below.contains(col))
+            && above.intersection(below).any(|col| !center.contains(col))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn logical(
     text: &Text,
     x: &[f64],
@@ -254,13 +309,24 @@ fn logical(
     bands.dedup();
     work.charge(bands.len() * rows.len())?;
     let mut groups = Vec::new();
+    let mut physical_bands = Vec::new();
     for p in bands.windows(2).filter(|p| p[1] - p[0] > 0.5) {
         let band: Vec<_> = rows
             .iter()
             .filter(|r| p[0] <= center(r) && center(r) <= p[1])
             .copied()
             .collect();
-        groups.extend(split(&band, key, &occupied, short, work)?);
+        if band.is_empty() {
+            continue;
+        }
+        let band_groups = split(&band, key, &occupied, short, work)?;
+        if evidence == "rule_band"
+            && splits_interleaved_rows(text, &band, &band_groups, &occupied, work)?
+        {
+            return Ok(reject(d, "intra_band_overlap_split"));
+        }
+        physical_bands.push(band.iter().map(|row| row.row_index as usize).collect());
+        groups.extend(band_groups);
     }
     if groups.len() < 2 {
         return Ok(None);
@@ -313,6 +379,7 @@ fn logical(
         rows,
         key,
         occupancy,
+        physical_bands,
     }))
 }
 fn separator(text: &Text, rules: &[sparse::Rule], bottom: f64, w: f64) -> Option<f64> {
@@ -543,6 +610,32 @@ fn primary(
         }
         return Ok(None);
     };
+    let logical_bands;
+    let units = if hyp.evidence == "rule_band" {
+        &body.physical_bands
+    } else {
+        logical_bands = body.rows.iter().map(|row| row.indices.clone()).collect();
+        &logical_bands
+    };
+    let gaps = corridors(text, w, units, work)?;
+    let tolerance = 0.15f64.max(0.03 * text.median_glyph_width);
+    for (col, bounds) in x.windows(2).enumerate() {
+        let left = bounds[0]
+            + if hyp.physical_boundaries.contains(&col) {
+                tolerance
+            } else {
+                0.
+            };
+        let right = bounds[1]
+            - if hyp.physical_boundaries.contains(&(col + 1)) {
+                tolerance
+            } else {
+                0.
+            };
+        if gaps.iter().any(|[lo, hi]| left < *lo && *hi < right) {
+            return Ok(reject(d, "unmodeled_column_corridor"));
+        }
+    }
     if hyp.evidence != "filled_record" {
         let (mut seen, mut gap) = (false, false);
         for o in &body.occupancy {

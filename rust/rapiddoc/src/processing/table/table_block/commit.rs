@@ -58,18 +58,20 @@ fn recover_html(
     request: &Value,
     preserve: bool,
     work: &mut Work,
-) -> Result<(String, Vec<Value>), Error> {
+) -> Result<(String, Vec<Value>, Option<Value>), Error> {
     let media = media::select(source, candidate_rect(&input["table_bbox"])?, work)?;
     if !media.is_empty() {
         let masked = media::mask(input, &media, work)?;
         if let Some((content, result)) = recover(&masked, request, preserve, work)? {
             if let Some(attached) = media::attach(&content, &result, input, &media, work)? {
-                return Ok(attached);
+                return Ok((attached.0, attached.1, None));
             }
         }
     }
     Ok(recover(input, request, preserve, work)?
-        .map_or((String::new(), Vec::new()), |(html, _)| (html, Vec::new())))
+        .map_or((String::new(), Vec::new(), None), |(html, result)| {
+            (html, Vec::new(), Some(result))
+        }))
 }
 fn overlap_smaller(a: Box4, b: Box4) -> f64 {
     media::overlap_first(a, b).max(media::overlap_first(b, a))
@@ -191,11 +193,12 @@ pub(crate) fn materialize_source(
             preserve |= inside(center(rect(b)?), body);
         }
         profile.mark("table_commit_recovery_input");
-        let (mut content, images) = match recover_html(&source, &input, v, preserve, work) {
-            Ok(value) => value,
-            Err(error) if error.code == ErrorCode::ResourceLimit => return Err(error),
-            Err(_) => (String::new(), Vec::new()),
-        };
+        let (mut content, images, recovered) =
+            match recover_html(&source, &input, v, preserve, work) {
+                Ok(value) => value,
+                Err(error) if error.code == ErrorCode::ResourceLimit => return Err(error),
+                Err(_) => (String::new(), Vec::new(), None),
+            };
         profile.mark("table_commit_recover_html");
         if content.is_empty() {
             let restored = output::restore_with_work(
@@ -219,30 +222,52 @@ pub(crate) fn materialize_source(
         if content.trim_matches(python_space).is_empty() {
             continue;
         }
-        let mut block = json!({"type":"table","bbox":prepared["body_bbox"],"angle":c["angle"],"content":content});
+        let mut body_bbox = prepared["body_bbox"].clone();
+        let mut annotation_blocks = prepared["annotation_blocks"].clone();
+        let mut annotation_lines = ids(&prepared["externalized_line_indices"])?;
+        let mut header_lines = BTreeSet::new();
+        if let Some(recovered) = recovered {
+            let mut protected = claimed.clone();
+            for annotation in super::annotations(c)? {
+                if annotation["kind"] != "caption" {
+                    protected.extend(ids(&annotation["line_indices"])?);
+                }
+            }
+            let lines = parse_lines(source)?;
+            if let Some(header) = headers::recover(
+                source, &input, &recovered, &content, &lines, &protected, &accepted, work,
+            )? {
+                if let Some(updated) =
+                    headers::without_header_caption_lines(c, &lines, &header.lines)?
+                {
+                    let new_annotations = output::annotations(source, &lines, &updated, work)?;
+                    annotation_blocks = new_annotations["annotation_blocks"].clone();
+                    annotation_lines = ids(&new_annotations["externalized_line_indices"])?;
+                }
+                body_bbox = json!(header.bbox);
+                header_lines = header.lines;
+                content = header.html;
+            }
+        }
+        let mut block =
+            json!({"type":"table","bbox":body_bbox,"angle":c["angle"],"content":content});
         if !images.is_empty() {
             block["_table_images"] = json!(images);
         }
-        output_bytes += block.to_string().len() + prepared["annotation_blocks"].to_string().len();
+        output_bytes += block.to_string().len() + annotation_blocks.to_string().len();
+        let new_annotations = annotation_blocks.as_array().ok_or_else(invalid)?;
         if output_bytes > rapiddoc_core::resources::limit(8_000_000)
-            || tables.len()
-                + annotations.len()
-                + prepared["annotation_blocks"].as_array().unwrap().len()
+            || tables.len() + annotations.len() + new_annotations.len()
                 >= rapiddoc_core::resources::limit(4000)
         {
             return Err(limit());
         }
         tables.push(block);
-        annotations.extend(
-            prepared["annotation_blocks"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .cloned(),
-        );
+        annotations.extend(new_annotations.iter().cloned());
         accepted.push(bbox);
         claimed.extend(ids(&prepared["projection_line_indices"])?);
-        claimed.extend(ids(&prepared["externalized_line_indices"])?);
+        claimed.extend(annotation_lines);
+        claimed.extend(header_lines);
     }
     for blocks in [&mut tables, &mut annotations] {
         blocks.sort_by(|a, b| {

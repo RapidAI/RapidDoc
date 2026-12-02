@@ -257,18 +257,6 @@ fn prepare_impl_owned(
         updated[i] = l.clone();
     }
     source["lines"] = Value::Array(updated);
-    let numeric_evidence = detect::detect_supplemental_source(
-        &analysis,
-        &value_object!({"kind":"aligned_numeric","excluded_bboxes":source["image_bboxes"]}),
-        w,
-    )
-    .map_err(|e| stage("numeric evidence", e))?;
-    let numeric_boxes = numeric_evidence["candidates"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|c| bbox(&c["bbox"]))
-        .collect::<Result<Vec<_>, _>>()?;
     let mut strong = Vec::new();
     let caption_blocks = containers.map_or(&[][..], |c| c.2);
     let mut graphic_boxes = array(&graphics["graphic_bboxes"], 5000)?.to_vec();
@@ -276,6 +264,22 @@ fn prepare_impl_owned(
     if graphic_boxes.len() > rapiddoc_core::resources::limit(5000) {
         return Err(limit());
     }
+    let numeric_boxes = if graphic_boxes.is_empty() {
+        Vec::new()
+    } else {
+        let numeric_evidence = detect::detect_supplemental_source(
+            &analysis,
+            &value_object!({"kind":"aligned_numeric","excluded_bboxes":source["image_bboxes"]}),
+            w,
+        )
+        .map_err(|e| stage("numeric evidence", e))?;
+        numeric_evidence["candidates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| bbox(&c["bbox"]))
+            .collect::<Result<Vec<_>, _>>()?
+    };
     for raw in &graphic_boxes {
         w.charge(numeric_boxes.len() + 1)?;
         let b = bbox(raw)?;

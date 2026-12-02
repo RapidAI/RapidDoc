@@ -199,6 +199,11 @@ def _is_continuation_caption(caption_block) -> bool:
     from rapid_doc.backend.pipeline.pipeline_middle_json_mkcontent import merge_para_with_text
 
     caption_text = full_to_half(merge_para_with_text(caption_block).strip()).lower()
+    for marker in ("续表", "续上表", "continued", "cont.", "cont’d"):
+        if caption_text.startswith(marker):
+            suffix = caption_text[len(marker):]
+            if not marker[0].isascii() or not suffix or not suffix[0].isalpha():
+                return True
     return (
         any(caption_text.endswith(marker.lower()) for marker in CONTINUATION_END_MARKERS)
         or any(marker.lower() in caption_text for marker in CONTINUATION_INLINE_MARKERS)

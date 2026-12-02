@@ -26,6 +26,8 @@ from .hierarchical import build_hierarchical_candidate, find_nested_table_eviden
 from .sparse_hybrid import build_sparse_hybrid_candidates, diagnose_sparse_hybrid_candidate_builds
 from .sparse_multiline import build_sparse_multiline_candidates, diagnose_sparse_multiline_candidate_builds
 from .rule_band import build_rule_band_candidates
+from .collapsed_rows import _collapsed_body_rows_reason
+from .ruled_bands import build_paired_sparse_candidate, build_ruled_interleaved_band_candidate, ruled_candidate_misses_columns
 from .text import build_native_table_text
 from .text_quality import TableTextQuality, measure_table_input_quality, measure_table_text_quality
 from .text_grid import build_text_candidates, diagnose_text_candidate_builds
@@ -425,6 +427,7 @@ def _evaluate_native_pdf_table(
             is not None
         ):
             physical_topology_conflict = False
+    original_text = text
     vector_selection = (
         None
         if physical_topology_conflict
@@ -485,6 +488,13 @@ def _evaluate_native_pdf_table(
         if _has_alias_affected_physical_blank_row(vector_attempts):
             sparse_multiline_allowed = False
     sparse_multiline_candidates = build_sparse_multiline_candidates(table_input, text) if sparse_multiline_allowed else []
+    ruled = None
+    if not physical_topology_conflict and (sparse_hybrid_allowed or vector_selection is not None):
+        ruled = build_paired_sparse_candidate(table_input, text) if len(text.rows) >= 7 else None
+        if ruled is None and sparse_hybrid_allowed:
+            ruled = build_ruled_interleaved_band_candidate(table_input, text)
+        if ruled is not None:
+            sparse_multiline_candidates.append(ruled)
     banded_candidate = (
         build_banded_numeric_candidate(table_input, text, {})
         if sparse_multiline_allowed and not _retain_column_consistent_candidates(sparse_multiline_candidates, minimum_columns)
@@ -555,6 +565,17 @@ def _evaluate_native_pdf_table(
             # 重复横线带内的独立数值行证明旧视觉行桥接；仅首列有跨行证据。
             selected = rowspan_candidate
             text = aligned_text
+    if ruled is not None and any(candidate is ruled for candidate in candidates) and (
+        selected is None
+        or (
+            selected.source != "vector_grid"
+            or "evidence=paired_sparse_rows" in ruled.issues and selected.rows == 2 and selected.cols == ruled.cols
+        )
+        and not any(cell.rowspan > 1 or cell.colspan > 1 for cell in selected.cells)
+    ):
+        selected = ruled
+        text = original_text
+
     if selected is not None:
         first_rejection_gate = None
     elif not generated_candidates:
@@ -578,6 +599,12 @@ def _evaluate_native_pdf_table(
         if output_quality.rejected:
             selected = None
             first_rejection_gate = "text_quality"
+        elif ruled_candidate_misses_columns(table_input, text, selected):
+            selected = None
+            first_rejection_gate = "unmodeled_column_corridor"
+        elif _collapsed_body_rows_reason(selected, text):
+            selected = None
+            first_rejection_gate = "collapsed_body_rows"
     return _CandidateEvaluation(
         primitive_count,
         text,

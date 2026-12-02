@@ -61,11 +61,7 @@ fn flag(c: &Value) -> u64 {
     for b in digits.bytes() {
         n = (n * 10 + u64::from(b - b'0')) & MASK;
     }
-    if negative {
-        n.wrapping_neg() & MASK
-    } else {
-        n
-    }
+    if negative { n.wrapping_neg() & MASK } else { n }
 }
 pub(super) fn font_styles(c: &Value) -> (bool, bool) {
     let raw = spatial::raw_string(c["font"].get("name"), true);
@@ -98,11 +94,66 @@ pub(super) fn font_styles(c: &Value) -> (bool, bool) {
             .iter()
             .any(|s| name.contains(s))
         || marker;
-    (bold, flag(c) & (1 << 6) != 0)
+    let italic_name = ["italic", "oblique", "slant"]
+        .iter()
+        .any(|marker| name.contains(marker))
+        || raw.as_bytes().windows(4).enumerate().any(|(i, part)| {
+            let before = i.checked_sub(1).map(|j| raw.as_bytes()[j]);
+            let after = raw.as_bytes().get(i + 4);
+            !after.is_some_and(u8::is_ascii_lowercase)
+                && (part.eq_ignore_ascii_case(b"ital")
+                    && !before.is_some_and(|b| b.is_ascii_alphabetic())
+                    || part == b"Ital" && before.is_some_and(|b| b.is_ascii_lowercase()))
+        });
+    (bold, flag(c) & (1 << 6) != 0 || italic_name)
 }
 fn source_value(map: &Value, source: Option<i64>) -> Option<&Value> {
     map.as_object()?.get(&source?.to_string())
 }
+fn internal_style_contrast(glyphs: &[Value], chars: &Value) -> bool {
+    use rapiddoc_native::text_boundary::python_alnum;
+
+    let mut qualified = BTreeSet::new();
+    let mut cjk_styles = BTreeSet::new();
+    let mut bold_line = false;
+    for row in glyphs.chunk_by(|a, b| a["visual_row"] == b["visual_row"]) {
+        let style = |g: &Value| source_value(chars, g["source_index"].as_i64()).map(font_styles);
+        let mut line_styles = BTreeSet::new();
+        let mut line_total = 0;
+        for run in row.chunk_by(|a, b| style(a) == style(b)) {
+            let run_style = style(&run[0]);
+            let mut count = 0;
+            for glyph in run {
+                let text = glyph["text"].as_str().unwrap_or_default();
+                if let Some(style) = run_style {
+                    if text
+                        .chars()
+                        .any(|ch| (0x3400..=0x9fff).contains(&(ch as u32)))
+                    {
+                        cjk_styles.insert(style);
+                    }
+                }
+                count += text.chars().filter(|&ch| python_alnum(ch)).count();
+            }
+            if count > 0 {
+                line_styles.insert(run_style);
+                line_total += count;
+            }
+            if count >= 2 {
+                if let Some(style) = run_style {
+                    qualified.insert(style);
+                }
+            }
+        }
+        bold_line |= line_total >= 2 && line_styles == BTreeSet::from([Some((true, false))]);
+    }
+    qualified.len() >= 2
+        && (cjk_styles.is_empty()
+            || cjk_styles.iter().any(|(bold, _)| *bold)
+            || qualified != BTreeSet::from([(false, false), (true, false)])
+            || bold_line)
+}
+
 fn spacing_char(c: &Value, tight: &Value, origins: &Value) -> Value {
     let mut c = c.clone();
     let index = c["char_idx"]
@@ -223,9 +274,10 @@ fn render_cell_parts_with_work(v: CellRender<'_>, work: &mut Work) -> Result<Str
         None => false,
         Some(b) => b.as_bool().ok_or_else(invalid)?,
     };
-    let parts = table_native_text::cell_parts_with_work(
-        &json!({"glyphs":glyphs,"median_height":v.median_height}),
+    let parts = table_native_text::cell_parts_with_visual_lines(
+        &json!({"glyphs":glyphs,"median_height":v.median_height,"cell_bbox":v.cell["bbox"]}),
         work,
+        preserve,
     )?;
     if parts["text"].as_str() != Some(content) {
         let escaped = escape(content);
@@ -256,8 +308,75 @@ fn render_cell_parts_with_work(v: CellRender<'_>, work: &mut Work) -> Result<Str
     let mut active_role = "body";
     let mut active_styles = (false, false);
     let mut previous = None;
-    for part in parts["parts"].as_array().ok_or_else(invalid)? {
+    let parts_list = parts["parts"].as_array().ok_or_else(invalid)?;
+    let mut breaks = BTreeSet::new();
+    if let Some(starts) = parts["line_starts"].as_array() {
+        use rapiddoc_native::text_boundary::python_alnum;
+        let mut previous_line_style = None;
+        let mut starts = starts
+            .iter()
+            .filter_map(Value::as_u64)
+            .map(|index| index as usize)
+            .peekable();
+        while let Some(start) = starts.next() {
+            let end = starts.peek().copied().unwrap_or(parts_list.len());
+            let mut count = 0;
+            let mut styles = BTreeSet::new();
+            for part in &parts_list[start..end] {
+                let alnum = part[0]
+                    .as_str()
+                    .unwrap_or_default()
+                    .chars()
+                    .filter(|&ch| python_alnum(ch))
+                    .count();
+                if alnum > 0 {
+                    styles.insert(source_value(chars, part[1].as_i64()).map(font_styles));
+                    count += alnum;
+                }
+            }
+            let style = if count >= 2 && styles.len() == 1 {
+                styles.first().copied().flatten()
+            } else {
+                None
+            };
+            if previous_line_style.is_some() && style.is_some() && previous_line_style != style {
+                // A separator emitted for a visual boundary is the final part of the preceding line.
+                if start > 0 && parts_list[start - 1][1].is_null() {
+                    breaks.insert(start - 1);
+                }
+            }
+            previous_line_style = style;
+        }
+    }
+    for (index, part) in parts_list.iter().enumerate() {
         let text = part[0].as_str().ok_or_else(invalid)?;
+        if text.is_empty() {
+            continue;
+        }
+        if preserve && part[1].is_null() && text.chars().all(char::is_whitespace) {
+            let next = parts_list[index + 1..]
+                .iter()
+                .find(|next| {
+                    next[0].as_str().is_some_and(|value| !value.is_empty()) && next[1].is_i64()
+                })
+                .and_then(|next| next[1].as_i64());
+            let next_role = source_value(roles, next)
+                .and_then(Value::as_str)
+                .unwrap_or("body");
+            let next_style = source_value(chars, next)
+                .map(font_styles)
+                .unwrap_or_default();
+            if breaks.contains(&index) || (next_role, next_style) != (active_role, active_styles) {
+                flush(&mut active_parts, active_role, active_styles, &mut output);
+                output.push_str(if breaks.contains(&index) {
+                    "<br>"
+                } else {
+                    text
+                });
+                previous = None;
+                continue;
+            }
+        }
         let source = part[1].as_i64();
         let role = source_value(roles, source).map_or(Ok("body"), |r| {
             r.as_str()

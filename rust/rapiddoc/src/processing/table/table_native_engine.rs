@@ -319,7 +319,7 @@ fn evaluate_prepared(
             multiline_allowed = false;
         }
     }
-    let multi = if multiline_allowed {
+    let mut multi = if multiline_allowed {
         values(
             &mut multiline::generate_with_work(&request, work)?,
             "candidates",
@@ -327,6 +327,13 @@ fn evaluate_prepared(
     } else {
         Vec::new()
     };
+    let ruled = if !physical && (sparse_allowed || vector_selected && rows >= 7) {
+        super::table_native_row_recovery::recover(&request, sparse_allowed, work)?
+    } else {
+        None
+    };
+    let ruled_index = ruled.as_ref().map(|_| generated.len() + multi.len());
+    multi.extend(ruled);
     let banded = if multiline_allowed
         && multi
             .iter()
@@ -407,6 +414,25 @@ fn evaluate_prepared(
             }
         }
     }
+    // A verified band can replace a text-only grid. Preserve existing span evidence.
+    if let Some(index) = ruled_index {
+        if retained.contains(&index)
+            && selected.is_none_or(|i| {
+                let candidate = &generated[i];
+                (candidate["source"] != "vector_grid"
+                    || issues(&generated[index], "evidence=paired_sparse_rows")
+                        && candidate["rows"] == 2
+                        && candidate["cols"] == generated[index]["cols"])
+                    && !candidate["cells"].as_array().unwrap().iter().any(|cell| {
+                        cell["rowspan"].as_u64().unwrap_or(1) > 1
+                            || cell["colspan"].as_u64().unwrap_or(1) > 1
+                    })
+            })
+        {
+            selected = Some(index);
+            txt = request["text"].clone();
+        }
+    }
     let gate = if selected.is_some() {
         None
     } else if generated.is_empty() {
@@ -442,6 +468,17 @@ fn evaluate_prepared(
         if output.rejected() {
             selected = None;
             gate = Some("text_quality");
+        } else if super::table_native_row_recovery::ruled_candidate_misses_columns(
+            input,
+            &txt,
+            &generated[index],
+            work,
+        )? {
+            selected = None;
+            gate = Some("unmodeled_column_corridor");
+        } else if super::table_native_row_recovery::collapsed(&generated[index], &txt, work)? {
+            selected = None;
+            gate = Some("collapsed_body_rows");
         }
         text_quality.push(output.record());
     }

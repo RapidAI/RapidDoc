@@ -302,6 +302,7 @@ def build_candidate(
             content=build_cell_text(
                 cell_glyphs[index],
                 text.median_glyph_height,
+                cell_bbox=spec.bbox,
             ),
             source_char_indices=tuple(
                 source_index

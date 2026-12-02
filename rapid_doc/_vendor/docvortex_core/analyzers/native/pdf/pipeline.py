@@ -851,18 +851,19 @@ def _prepare_page_source(
         if not any(_bbox_overlap_in_smaller(bbox, graphic) >= 0.8 for graphic in caption_graphic_bboxes)
     ]
     strong_graphic_bboxes = _detect_strong_graphic_bboxes(analysis_source) + caption_graphic_bboxes
-    # 原生数值表的多列表头与重复金额列共同证明容器，不能被轴线外观抢先认领为图形。
-    from .table_detection import _detect_aligned_numeric_tables
+    if strong_graphic_bboxes:
+        # 原生数值表的多列表头与重复金额列共同证明容器，不能被轴线外观抢先认领为图形。
+        from .table_detection import _detect_aligned_numeric_tables
 
-    numeric_table_evidence = _detect_aligned_numeric_tables(analysis_source, list(source.image_bboxes))
-    strong_graphic_bboxes = [
-        box
-        for box in strong_graphic_bboxes
-        if not any(
-            _bbox_overlap_in_smaller(box, candidate.bbox) >= 0.5 and _bbox_area(box) >= 0.25 * _bbox_area(candidate.bbox)
-            for candidate in numeric_table_evidence
-        )
-    ]
+        numeric_table_evidence = _detect_aligned_numeric_tables(analysis_source, list(source.image_bboxes))
+        strong_graphic_bboxes = [
+            box
+            for box in strong_graphic_bboxes
+            if not any(
+                _bbox_overlap_in_smaller(box, candidate.bbox) >= 0.5 and _bbox_area(box) >= 0.25 * _bbox_area(candidate.bbox)
+                for candidate in numeric_table_evidence
+            )
+        ]
     rule_code_blocks, claimed_rule_code_line_indices = _build_rule_delimited_code_blocks(
         analysis_source,
         form_bboxes + strong_graphic_bboxes + list(source.image_bboxes) + list(source.signature_bboxes),

@@ -227,6 +227,8 @@ pub mod table_native_multiline;
 pub mod table_native_rule;
 #[path = "table/table_native_rule_band.rs"]
 pub mod table_native_rule_band;
+#[path = "table/table_native_row_recovery.rs"]
+mod table_native_row_recovery;
 #[path = "table/table_native_sparse.rs"]
 mod table_native_sparse;
 #[path = "table/table_native_sparse_hybrid.rs"]

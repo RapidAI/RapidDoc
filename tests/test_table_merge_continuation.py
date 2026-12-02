@@ -103,3 +103,13 @@ def test_explicit_blank_cell_preserves_independent_boundary_and_inherited_rowspa
     assert len(current.rows) == 2
     assert len(current.rows[0].find_all("td")) == 1
     assert previous.tail_occupied == {0: {0}, 1: {0}}
+
+def test_grouped_caption_requires_a_continuation_word_boundary(monkeypatch):
+    from rapid_doc.backend.pipeline import pipeline_middle_json_mkcontent
+    from rapid_doc.utils.table_merge import _is_continuation_caption
+
+    monkeypatch.setattr(pipeline_middle_json_mkcontent, "merge_para_with_text", lambda text: text)
+    for caption in ("续表 1", "续上表规格", "Ｃｏｎｔ． Table 3", "Continued: Table 3", "Cont’d Table 3"):
+        assert _is_continuation_caption(caption)
+    for caption in ("Continuation index", "Continuedness", "Cont’dness", "Table 4. Status"):
+        assert not _is_continuation_caption(caption)

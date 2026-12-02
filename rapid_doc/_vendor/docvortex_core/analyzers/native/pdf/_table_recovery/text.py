@@ -5,7 +5,6 @@ from __future__ import annotations
 import statistics
 import math
 import re
-import unicodedata
 from dataclasses import dataclass, replace
 
 from .....document.pdf.text._contracts import Char
@@ -383,77 +382,67 @@ def _join_glyph_line(
     return "".join(text for text, _source_index in _glyph_line_parts(glyphs, median_height))
 
 
-def _nearest_alphabetic_char(text: str, *, reverse: bool) -> str:
-    """从物理行边界向内查找最近的 Unicode 字母。"""
-
-    normalized = text.rstrip() if reverse else text.lstrip()
-    characters = reversed(normalized) if reverse else iter(normalized)
-    return next((char for char in characters if char.isalpha()), "")
-
-
-def _is_latin_letter(char: str) -> bool:
-    """判断单个 Unicode 字符规范化后是否只由 Latin 字母组成。"""
-
-    if len(char) != 1:
-        return False
-    normalized = unicodedata.normalize("NFKC", char)
-    return bool(normalized) and all(item.isalpha() and unicodedata.name(item, "").startswith("LATIN ") for item in normalized)
-
-
-def _looks_like_compact_unit_or_identifier(
-    previous_line: str,
-    next_line: str,
-) -> bool:
-    """识别不应因视觉换行插入空格的紧凑单位或标识符片段。"""
-
-    combined = previous_line.strip() + next_line.strip()
-    if not combined or any(char.isspace() for char in combined):
-        return False
-    # 带单位后缀的长英文标题仍有词界，不能仅因末尾 /% 就把相邻单词粘连。
-    if re.fullmatch(r"[A-Za-z]{4,}", previous_line.strip()) and re.match(r"[A-Za-z]{4,}(?:/|%)", next_line.strip()):
-        return False
-    return any(char.isdigit() or char in "/_^%°µμ" for char in combined)
-
-
-def _starts_with_url(text: str) -> bool:
-    """判断下一物理行是否自身以完整 URL 前缀开始。"""
-
-    normalized = text.lstrip().casefold()
-    return normalized.startswith(("http://", "https://", "ftp://", "www."))
-
-
 def _cell_row_separator(
     accumulated_content: str,
     previous_line: str,
     next_line: str,
 ) -> str:
-    """按相邻行边界词元返回安全分隔符，非 Latin 边界保持直连。"""
+    """按正文规则连接单元格中的物理行，并保留窄列折行的数值、单位和编号。"""
 
-    # 日期或自然短语在逗号后续接数字仍有词界；纯数字、短变量与单位断行保持原紧凑规则。
-    if (
-        previous_line.rstrip().endswith((",", ";"))
-        and re.search(r"[A-Za-z]{3,}", previous_line)
-        and next_line.lstrip()[:1].isdigit()
-    ):
-        return " "
-    previous_letter = _nearest_alphabetic_char(previous_line, reverse=True)
-    next_letter = _nearest_alphabetic_char(next_line, reverse=False)
-    if not (_is_latin_letter(previous_letter) and _is_latin_letter(next_letter)):
-        return ""
-
-    _processed_previous, separator = resolve_text_line_boundary(
-        accumulated_content,
-        next_content=next_line,
-    )
-    if separator != " ":
-        # 表格 HTML 保留原始连字符，只复用正文规则的 URL/连字符直连判定。
+    # 表格保留可见连字符，只复用正文的词界；显式软连字符由片段装配处理。
+    _, separator = resolve_text_line_boundary(accumulated_content, next_content=next_line)
+    if not separator:
         return separator
-    if not _starts_with_url(next_line) and _looks_like_compact_unit_or_identifier(
-        previous_line,
-        next_line,
-    ):
+    previous = previous_line.strip()
+    following = next_line.strip()
+    previous_tail = previous[-1:]
+    next_head = following[:1]
+    if previous in {"-", "−", "=", "＝"} or following in {"-", "−", "=", "＝"}:
+        return ""
+    if next_head.isdecimal():
+        # 紧接范围符号或数字末尾的小数点，下一行延续原值。
+        if previous_tail in ("~", "～") or (previous_tail in (".", "+") and previous[-2:-1].isdecimal()):
+            return ""
+        if previous_tail in (",", ";"):
+            # 日期短语可以在逗号后继续；数值分组和单字母变量仍紧连。
+            return separator if re.search(r"[A-Za-z]{3,}", previous) else ""
+        if previous_tail.isdecimal():
+            if not (previous_tail.isascii() and next_head.isascii()):
+                return ""
+            if following.isascii() and following.isdecimal():
+                # 窄列中的型号末位或小数尾数可能单独折行。
+                if len(following) == 1:
+                    return ""
+                if re.search(r"[0-9]\.[0-9]+$", previous):
+                    return ""
+    # 浓度单位的分母可能在前缀后换行，例如 mg/N 与 m3。
+    if re.search(r"[0-9][A-Za-zµμ]+/[A-Za-z]$", previous) and re.fullmatch(r"[a-zµμ]+[0-9²³]+", following):
         return ""
     return separator
+
+
+def _identifier_wraps_at_cell_edge(
+    previous_text: str,
+    following_text: str,
+    previous_row: list[NativeTableGlyph],
+    following_row: list[NativeTableGlyph],
+    cell_bbox: BBox,
+) -> bool:
+    """窄格中无空白的大写代号占满首行、续行明显缩短居中时，保留完整料号。"""
+    if not re.fullmatch(r"[A-Z][A-Z0-9]*", previous_text) or not re.fullmatch(r"[A-Z0-9]*[0-9][A-Z0-9]*", following_text):
+        return False
+    first = min(following_row, key=lambda glyph: glyph.bbox[0])
+    width = first.bbox[2] - first.bbox[0]
+    if width <= 0:
+        return False
+    left = min(glyph.bbox[0] for glyph in previous_row)
+    right = max(glyph.bbox[2] for glyph in previous_row)
+    # 两侧余量均不足约一个后继字宽，排除宽格中主动分行列出的独立型号。
+    if max(left - cell_bbox[0], cell_bbox[2] - right) > 1.1 * width:
+        return False
+    # 首尾各内收至少半个字宽，长度相近的两个独立型号仍按正文分隔。
+    return min(first.bbox[0] - left, right - max(glyph.bbox[2] for glyph in following_row)) >= 0.5 * width
+
 
 
 def _glyph_line_parts(
@@ -626,10 +615,12 @@ def build_native_table_text(table_input: NativeTableInput) -> NativeTableText | 
 def build_cell_text(
     glyphs: list[NativeTableGlyph],
     median_height: float,
+    *,
+    cell_bbox: BBox | None = None,
 ) -> str:
-    """按视觉行和局部横向顺序重建文本，并将同一单元格内的多行直接拼接。"""
+    """按视觉行和局部横向顺序重建文本，并结合已确定的格宽处理窄列折行。"""
 
-    return "".join(text for text, _source_index in build_cell_text_parts(glyphs, median_height))
+    return "".join(text for text, _source_index in build_cell_text_parts(glyphs, median_height, cell_bbox=cell_bbox))
 
 
 _CELL_GROUP_REFERENCES = (
@@ -777,32 +768,41 @@ def cell_text_rows(
 def build_cell_text_parts(
     glyphs: list[NativeTableGlyph],
     median_height: float,
+    *,
+    cell_bbox: BBox | None = None,
 ) -> list[tuple[str, int | None]]:
     """按视觉行重建 cell 文本片段，供安全插入字符级语义标签。"""
 
     if not glyphs:
         return []
     refined, median_height = cell_text_rows(glyphs, median_height)
-    use_advance = bool(cell_writing_angle(glyphs))
-    grouped = dict(enumerate(refined))
+    angle = cell_writing_angle(glyphs)
+    if angle and cell_bbox is not None:
+        cell_bbox = rotate_local_bbox(cell_bbox, 0, 0, angle)
     parts: list[tuple[str, int | None]] = []
     previous_line = ""
-    for row_index in sorted(grouped):
-        row_parts = _glyph_line_parts(grouped[row_index], median_height, use_advance=use_advance)
+    previous_row: list[NativeTableGlyph] = []
+    for row in refined:
+        row_parts = _glyph_line_parts(row, median_height, use_advance=bool(angle))
         row_text = "".join(text for text, _source_index in row_parts)
         if not row_text:
             continue
         if parts:
             accumulated_content = "".join(text for text, _source_index in parts)
-            separator = _cell_row_separator(
-                accumulated_content,
-                previous_line,
-                row_text,
-            )
-            if separator and not accumulated_content.endswith(" ") and not row_text.startswith(" "):
-                parts.append((separator, None))
+            if accumulated_content and not accumulated_content[-1].isspace() and not row_text[0].isspace():
+                if accumulated_content.endswith("\u00ad"):
+                    # 只隐藏显式软连字符，保留其索引；PDFium 对普通行末连字符的判定存在歧义。
+                    index = next(i for i in range(len(parts) - 1, -1, -1) if parts[i][0])
+                    text, source_index = parts[index]
+                    parts[index] = (text[:-1], source_index)
+                elif separator := _cell_row_separator(accumulated_content, previous_line, row_text):
+                    if cell_bbox is None or not _identifier_wraps_at_cell_edge(
+                        previous_line, row_text, previous_row, row, cell_bbox
+                    ):
+                        parts.append((separator, None))
         parts.extend(row_parts)
         previous_line = row_text
+        previous_row = row
     return parts
 
 

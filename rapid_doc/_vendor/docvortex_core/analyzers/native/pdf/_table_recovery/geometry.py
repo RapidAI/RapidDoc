@@ -8,6 +8,13 @@ from .....schema import BBox
 from ..table_geometry import normalize_bbox, rotate_local_bbox
 
 
+def sorted_group_median(group, key):
+    """Return the median of a nonempty group already ordered by key."""
+    middle = len(group) // 2
+    right = key(group[middle])
+    return right if len(group) % 2 else (key(group[middle - 1]) + right) / 2
+
+
 def normalize_angle(value: object) -> int:
     """把输入角度限制为表格流程支持的四个标准方向。"""
 

@@ -13,13 +13,17 @@ use rapiddoc_native::{
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
-fn median(mut values: Vec<f64>) -> f64 {
-    values.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let n = values.len() / 2;
-    if values.len() % 2 == 1 {
-        values[n]
+fn glyph_center_y(glyph: &Glyph) -> f64 {
+    (glyph.bbox[1] + glyph.bbox[3]) / 2.
+}
+
+fn sorted_row_center(glyphs: &[Glyph]) -> f64 {
+    let middle = glyphs.len() / 2;
+    let right = glyph_center_y(&glyphs[middle]);
+    if glyphs.len() % 2 == 1 {
+        right
     } else {
-        (values[n - 1] + values[n]) / 2.
+        (glyph_center_y(&glyphs[middle - 1]) + right) / 2.
     }
 }
 fn union<'a>(a: impl Iterator<Item = &'a [f64; 4]>) -> Result<[f64; 4], Error> {
@@ -81,25 +85,19 @@ fn numeric(t: &Token) -> bool {
 fn regroup_text(text: &Text, work: &mut Work) -> Result<Text, Error> {
     let mut ordered: Vec<_> = text.glyphs.iter().collect();
     ordered.sort_by(|a, b| {
-        ((a.bbox[1] + a.bbox[3]) / 2.)
-            .partial_cmp(&((b.bbox[1] + b.bbox[3]) / 2.))
+        glyph_center_y(a)
+            .partial_cmp(&glyph_center_y(b))
             .unwrap()
             .then(a.bbox[0].partial_cmp(&b.bbox[0]).unwrap())
     });
     let mut groups: Vec<Vec<Glyph>> = Vec::new();
-    let mut centers = Vec::new();
     let threshold = (0.3 * text.median_glyph_height).max(0.75);
-    for g in ordered {
-        let cy = (g.bbox[1] + g.bbox[3]) / 2.;
-        if centers.last().is_none_or(|last| cy - last > threshold) {
-            groups.push(vec![g.clone()]);
-            centers.push(cy)
-        } else {
-            let group = groups.last_mut().unwrap();
-            group.push(g.clone());
-            work.charge(group.len())?;
-            *centers.last_mut().unwrap() =
-                median(group.iter().map(|g| (g.bbox[1] + g.bbox[3]) / 2.).collect());
+    for glyph in ordered {
+        work.charge(1)?;
+        let y = glyph_center_y(glyph);
+        match groups.last_mut() {
+            Some(group) if y - sorted_row_center(group) <= threshold => group.push(glyph.clone()),
+            _ => groups.push(vec![glyph.clone()]),
         }
     }
     let (mut glyphs, mut rows) = (Vec::new(), Vec::new());

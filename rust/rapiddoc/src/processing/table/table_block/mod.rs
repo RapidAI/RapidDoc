@@ -7,6 +7,7 @@ use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
 type Box4 = [f64; 4];
 pub mod commit;
+mod headers;
 pub mod images;
 pub mod media;
 pub mod output;

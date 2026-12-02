@@ -326,85 +326,106 @@ fn line_parts(glyphs: &[Glyph], height: f64) -> String {
         .collect()
 }
 
-fn ascii_word_run(s: &str, minimum: usize) -> bool {
-    let mut n = 0;
-    for c in s.bytes() {
-        if c.is_ascii_alphabetic() {
-            n += 1;
-            if n >= minimum {
-                return true;
-            }
-        } else {
-            n = 0;
-        }
-    }
-    false
-}
 pub fn row_separator(context: &str, previous: &str, next: &str) -> &'static str {
-    use rapiddoc_native::{
-        python_latin,
-        text_boundary::{python_alpha, python_digit, resolve},
-    };
-    let before = previous.trim_end_matches(python_space);
-    let after = next.trim_start_matches(python_space);
-    if before.ends_with([',', ';'])
-        && ascii_word_run(previous, 3)
-        && after.chars().next().is_some_and(python_digit)
-    {
-        return " ";
-    }
-    let left = before.chars().rev().find(|c| python_alpha(*c));
-    let right = after.chars().find(|c| python_alpha(*c));
-    if !left.is_some_and(python_latin) || !right.is_some_and(python_latin) {
-        return "";
-    }
+    use rapiddoc_native::text_boundary::resolve;
+    use std::sync::LazyLock;
+
+    static WORD: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"[A-Za-z]{3,}").unwrap());
+    static DECIMAL_TAIL: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"[0-9]\.[0-9]+$").unwrap());
+    static UNIT_PREFIX: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"[0-9][A-Za-zµμ]+/[A-Za-z]$").unwrap());
+    static UNIT_SUFFIX: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"^[a-zµμ]+[0-9²³]+$").unwrap());
+
     let (_, separator) = resolve(context, next);
-    if separator != " " {
+    if separator.is_empty() {
         return separator;
     }
-    let folded: String = after
-        .chars()
-        .flat_map(|c| {
-            if c == 'ſ' {
-                "s".chars().collect::<Vec<_>>()
-            } else {
-                c.to_lowercase().collect()
-            }
-        })
-        .collect();
-    let url = ["http://", "https://", "ftp://", "www."]
-        .iter()
-        .any(|p| folded.starts_with(p));
     let previous = previous.trim_matches(python_space);
-    let next = next.trim_matches(python_space);
-    let prefix = next.bytes().take_while(u8::is_ascii_alphabetic).count();
-    let phrase = previous.len() >= 4
-        && previous.bytes().all(|c| c.is_ascii_alphabetic())
-        && prefix >= 4
-        && next
-            .as_bytes()
-            .get(prefix)
-            .is_some_and(|c| matches!(c, b'/' | b'%'));
-    let compact = !phrase
-        && previous
-            .chars()
-            .chain(next.chars())
-            .all(|c| !python_space(c))
-        && previous
-            .chars()
-            .chain(next.chars())
-            .any(|c| python_digit(c) || "/_^%°µμ".contains(c));
-    if !url && compact {
-        ""
-    } else {
-        separator
+    let following = next.trim_matches(python_space);
+    let standalone = ["-", "−", "=", "＝"];
+    if standalone.contains(&previous) || standalone.contains(&following) {
+        return "";
     }
+    let mut tail = previous.chars().rev();
+    if let (Some(head), Some(last)) = (following.chars().next(), tail.next()) {
+        if python_decimal(head).is_some() {
+            if matches!(last, '~' | '～')
+                || matches!(last, '.' | '+') && tail.next().and_then(python_decimal).is_some()
+            {
+                return "";
+            }
+            if matches!(last, ',' | ';') {
+                return if WORD.is_match(previous) {
+                    separator
+                } else {
+                    ""
+                };
+            }
+            if python_decimal(last).is_some()
+                && (!(last.is_ascii() && head.is_ascii())
+                    || following.bytes().all(|c| c.is_ascii_digit())
+                        && (following.len() == 1 || DECIMAL_TAIL.is_match(previous)))
+            {
+                return "";
+            }
+        }
+    }
+    if UNIT_PREFIX.is_match(previous) && UNIT_SUFFIX.is_match(following) {
+        return "";
+    }
+    separator
 }
+
+fn horizontal_extent(row: &[Glyph]) -> [f64; 2] {
+    row.iter().fold(
+        [f64::INFINITY, f64::NEG_INFINITY],
+        |[left, right], glyph| [left.min(glyph.bbox[0]), right.max(glyph.bbox[2])],
+    )
+}
+
+fn identifier_wraps(
+    previous_text: &str,
+    following_text: &str,
+    previous_row: &[Glyph],
+    following_row: &[Glyph],
+    cell: Box4,
+) -> bool {
+    let identifier_byte = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit();
+    if !previous_text
+        .as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_uppercase)
+        || !previous_text.bytes().all(identifier_byte)
+        || !following_text.bytes().all(identifier_byte)
+        || !following_text.bytes().any(|b| b.is_ascii_digit())
+    {
+        return false;
+    }
+    let first = &following_row[0];
+    let width = first.bbox[2] - first.bbox[0];
+    let [left, right] = horizontal_extent(previous_row);
+    let [next_left, next_right] = horizontal_extent(following_row);
+    width > 0.
+        && (left - cell[0]).max(cell[2] - right) <= 1.1 * width
+        && (next_left - left).min(right - next_right) >= 0.5 * width
+}
+
 pub fn cell_parts(v: &Value) -> Result<Value, Error> {
     validate_tree(v)?;
     cell_parts_with_work(v, &mut Work(0))
 }
 pub(super) fn cell_parts_with_work(v: &Value, work: &mut Work) -> Result<Value, Error> {
+    cell_parts_with_visual_lines(v, work, false)
+}
+
+pub(super) fn cell_parts_with_visual_lines(
+    v: &Value,
+    work: &mut Work,
+    include_visual_lines: bool,
+) -> Result<Value, Error> {
     let glyphs: Vec<Glyph> = serde_json::from_value(v["glyphs"].clone()).map_err(|_| invalid())?;
     if glyphs.len() > crate::legacy_page::budget::records(3000)
         || glyphs.iter().any(|g| {
@@ -421,11 +442,21 @@ pub(super) fn cell_parts_with_work(v: &Value, work: &mut Work) -> Result<Value, 
         .filter(|h| *h > 0. && *h <= 1e9)
         .ok_or_else(invalid)?;
     work.charge(glyphs.len() * glyphs.len() * 2)?;
-    let use_advance = cell_writing_angle(&glyphs).is_some_and(|a| a != 0);
+    let angle = cell_writing_angle(&glyphs).unwrap_or_default();
+    let cell = match v.get("cell_bbox") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(rotation::rotated(
+            normalize_bbox(value)?.ok_or_else(invalid)?,
+            angle,
+        )),
+    };
+    let use_advance = angle != 0;
     let (glyphs, groups, height) = cell_text_rows(glyphs, height)?;
     let mut parts: Vec<(String, Option<i64>)> = Vec::new();
     let mut context = String::new();
     let mut previous = String::new();
+    let mut previous_row = Vec::new();
+    let mut line_starts = Vec::new();
     for group in &groups {
         let mut row: Vec<_> = group.iter().map(|i| glyphs[*i].clone()).collect();
         row.sort_by(|a, b| {
@@ -442,20 +473,45 @@ pub(super) fn cell_parts_with_work(v: &Value, work: &mut Work) -> Result<Value, 
         }
         if !parts.is_empty() {
             work.charge(context.len() + row_text.len() + previous.len())?;
-            let separator = row_separator(&context, &previous, &row_text);
-            if !separator.is_empty() && !context.ends_with(' ') && !row_text.starts_with(' ') {
-                parts.push((separator.into(), None));
-                context.push_str(separator);
+            if !context.chars().last().is_some_and(python_space)
+                && !row_text.chars().next().is_some_and(python_space)
+            {
+                if context.ends_with('\u{ad}') {
+                    context.pop();
+                    if let Some((text, _)) =
+                        parts.iter_mut().rev().find(|(text, _)| !text.is_empty())
+                    {
+                        text.pop();
+                    }
+                } else {
+                    let separator = row_separator(&context, &previous, &row_text);
+                    if !separator.is_empty()
+                        && !cell.is_some_and(|b| {
+                            identifier_wraps(&previous, &row_text, &previous_row, &row, b)
+                        })
+                    {
+                        parts.push((separator.into(), None));
+                        context.push_str(separator);
+                    }
+                }
             }
+        }
+        if include_visual_lines {
+            line_starts.push(parts.len());
         }
         parts.extend(row_parts);
         context.push_str(&row_text);
         previous = row_text;
+        previous_row = row;
         if context.len() > rapiddoc_core::resources::limit(1_000_000) {
             return Err(limit());
         }
     }
-    Ok(serde_json::json!({"parts":parts,"text":context,"groups":groups}))
+    let mut result = serde_json::json!({"parts":parts,"text":context,"groups":groups});
+    if include_visual_lines {
+        result["line_starts"] = serde_json::json!(line_starts);
+    }
+    Ok(result)
 }
 pub(super) fn tokens(glyphs: &[Glyph], width: f64, height: f64) -> Vec<Token> {
     if glyphs.is_empty() {
