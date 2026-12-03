@@ -4,6 +4,55 @@ mod tail;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn academic_front_matter_keeps_the_abstract_with_its_column() {
+        // Absolute page geometry from the first page of demo3.pdf.
+        let request = json!({"page_size": [596, 842], "blocks": [
+            {"type":"table", "bbox":[365,225,466,256]},
+            {"type":"table", "bbox":[334,357,496,399]},
+            {"type":"text", "bbox":[162,105,250,135]},
+            {"type":"paragraph_title", "content":"Abstract", "bbox":[157,214,203,225], "_lane_interval":[87,274]},
+            {"type":"text", "bbox":[86,238,274,570], "_lane_interval":[87,274], "_text_lines":[{},{}]},
+            {"type":"paragraph_title", "bbox":[71,583,154,594], "_lane_interval":[87,274]},
+            {"type":"text", "bbox":[70,605,290,698]},
+            {"type":"text", "bbox":[70,700,290,725]},
+            {"type":"text", "bbox":[340,107,435,133]},
+            {"type":"text", "bbox":[305,261,510,310], "_lane_interval":[302,526], "_text_lines":[{},{}]},
+            {"type":"text", "bbox":[305,314,526,343]},
+            {"type":"text", "bbox":[305,405,525,480]},
+            {"type":"text", "bbox":[305,490,524,537]},
+            {"type":"text", "bbox":[303,546,527,774]},
+            {"type":"doc_title", "bbox":[73,77,522,92]},
+            {"type":"text", "bbox":[251,107,327,133]},
+            {"type":"text", "bbox":[220,137,379,150]},
+            {"type":"text", "bbox":[255,149,343,164]},
+            {"type":"text", "bbox":[207,166,386,177]},
+            {"type":"text", "bbox":[220,179,379,191]},
+            {"type":"aside_text", "angle":270, "bbox":[17,261,37,605]}
+        ]});
+        let order = run(&request).unwrap()["order"].clone();
+        let ids = order.as_array().unwrap();
+        let position = |i| ids.iter().position(|v| v == &json!(i)).unwrap();
+        assert_eq!(position(4), position(3) + 1);
+        assert!(position(14) < position(3));
+        assert!(position(4) < position(5) && position(7) < position(0));
+        assert!(position(0) < position(1) && position(1) < position(13));
+
+        let mut controls = request["blocks"].as_array().unwrap().clone();
+        controls[19]["bbox"][3] = json!(213);
+        assert_eq!(
+            xy_page(&controls, [596., 842.], &mut Work(0)).unwrap(),
+            xy(&controls, &mut Work(0)).unwrap(),
+        );
+        controls[19]["bbox"][3] = json!(191);
+        controls[9]["_lane_interval"] = json!([87, 274]);
+        assert_eq!(
+            xy_page(&controls, [596., 842.], &mut Work(0)).unwrap(),
+            xy(&controls, &mut Work(0)).unwrap(),
+        );
+    }
+
     #[test]
     fn original_python_visual_order_contracts() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -107,6 +156,21 @@ fn heights(b: &Value) -> Result<Vec<f64>, Error> {
 }
 fn xy(bs: &[Value], w: &mut Work) -> Result<Vec<usize>, Error> {
     super::native_visual_annotations::sort_proxies(bs, w)
+}
+
+fn xy_page(bs: &[Value], page_size: [f64; 2], w: &mut Work) -> Result<Vec<usize>, Error> {
+    let Some((front, body)) = tail::academic_split(bs, page_size, w)? else {
+        return xy(bs, w);
+    };
+    let mut order = Vec::with_capacity(bs.len());
+    for region in [front, body] {
+        let proxies = region
+            .iter()
+            .map(|&i| json!({ "bbox": bs[i]["bbox"] }))
+            .collect::<Vec<_>>();
+        order.extend(xy(&proxies, w)?.into_iter().map(|i| region[i]));
+    }
+    Ok(order)
 }
 fn union(bs: &[Value], ids: &[usize]) -> Result<Box4, Error> {
     let boxes = ids
@@ -381,7 +445,7 @@ pub(super) fn sort(
         mappings.push((ids, kind))
     }
     let mut output = vec![];
-    for idx in xy(&sortable, w)? {
+    for idx in xy_page(&sortable, p, w)? {
         let (mut members, kind) = mappings[idx].clone();
         if kind == 2 {
             members.sort_by(|&i, &j| {

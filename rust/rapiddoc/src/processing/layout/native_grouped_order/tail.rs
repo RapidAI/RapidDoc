@@ -25,6 +25,83 @@ fn first_top(ids: Vec<usize>, bs: &[Value]) -> Result<Option<usize>, Error> {
     }
     Ok(first)
 }
+
+fn text_lane(block: &Value) -> Option<[f64; 2]> {
+    let [left, right] = block["_lane_interval"].as_array()?.as_slice() else {
+        return None;
+    };
+    Some([left.as_f64()?, right.as_f64()?])
+}
+
+/// Keep an independently proved title area out of the two-column body's XY-cut.
+pub(super) fn academic_split(
+    blocks: &[Value],
+    page_size: [f64; 2],
+    w: &mut Work,
+) -> Result<Option<(Vec<usize>, Vec<usize>)>, Error> {
+    for heading in blocks {
+        let label = text(heading).trim_matches(python_space);
+        if heading["type"] != "paragraph_title"
+            || !zero(heading)
+            || truth(&heading["_lane_is_span"])
+            || !(label.eq_ignore_ascii_case("abstract") || label == "摘要")
+        {
+            continue;
+        }
+        let (Some(lane), Ok(bounds)) = (text_lane(heading), bb(heading)) else {
+            continue;
+        };
+        let [_, top, _, bottom] = bounds.n;
+        let height = bottom - top;
+        if top <= 0. || top > 0.4 * page_size[1] || height <= 0. {
+            continue;
+        }
+
+        w.charge(blocks.len())?;
+        let Some(boxes) = blocks
+            .iter()
+            .map(|block| bb(block).ok())
+            .collect::<Option<Vec<_>>>()
+        else {
+            return Ok(None);
+        };
+        let (front, body): (Vec<_>, Vec<_>) = (0..blocks.len()).partition(|&i| boxes[i].n[1] < top);
+        if !front.iter().any(|&i| blocks[i]["type"] == "doc_title")
+            || front.iter().any(|&i| boxes[i].n[3] > top - 0.5 * height)
+        {
+            continue;
+        }
+        let mut paragraphs = body.iter().copied().filter(|&i| {
+            let block = &blocks[i];
+            block["type"] == "text"
+                && zero(block)
+                && !truth(&block["_lane_is_span"])
+                && block["_text_lines"]
+                    .as_array()
+                    .is_some_and(|lines| lines.len() >= 2)
+        });
+        let abstract_box = paragraphs
+            .clone()
+            .filter_map(|i| {
+                let b = &boxes[i];
+                (text_lane(&blocks[i]) == Some(lane)
+                    && (0. ..=2. * height).contains(&(b.n[1] - bottom)))
+                .then_some(b)
+            })
+            .min_by(|a, b| a.n[1].total_cmp(&b.n[1]));
+        let Some(abstract_box) = abstract_box else {
+            continue;
+        };
+        if paragraphs.any(|i| {
+            text_lane(&blocks[i]).is_some_and(|other| lane[1] < other[0] || other[1] < lane[0])
+                && axis(abstract_box, &boxes[i], 1) > 0.
+        }) {
+            return Ok(Some((front, body)));
+        }
+    }
+    Ok(None)
+}
+
 pub(super) fn stabilize(
     order: &mut [usize],
     bs: &[Value],
