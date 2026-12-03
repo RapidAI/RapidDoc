@@ -49,19 +49,22 @@ parsed = RapidDoc()(result, parse_method="auto")
 
 传入 PDF 字节仍使用原有的文档级判断。显式指定 `txt` 或 `ocr` 时使用指定模式。
 
-Rust SDK 的 `RapidDoc::parse_prepared_pdf` 也支持逐页路由。自动模式下，`metadata["page_text_routes"]` 记录每页的解析方式和分页后的页索引。
+Rust SDK 用 `paginate_long_page_pdf` 准备长页 PDF。默认使用 `LongPageStrategy::Vector`，保留文字层并校验字符坐标。可用 `Auto` 在矢量分页失败时对整份文档重试栅格分页，或用 `Raster` 直接生成图像切片。普通页沿用原页内容。
 
 ```rust
-use rapiddoc::{pagination::{prepare_long_page_pdf, RasterPaginationOptions}, ParseOptions};
+use rapiddoc::pagination::{paginate_long_page_pdf, LongPagePaginationOptions, LongPageStrategy};
+use rapiddoc::ParseOptions;
 use rapiddoc_core::Limits;
 
-let result = prepare_long_page_pdf(
-    pdfium_library, pdf_bytes, &RasterPaginationOptions::default(), &Limits::default(),
-)?;
+let options = LongPagePaginationOptions {
+    strategy: LongPageStrategy::Auto,
+    ..Default::default()
+};
+let result = paginate_long_page_pdf(pdfium_library, pdf_bytes, &options, &Limits::default())?;
 let parsed = engine.parse_prepared_pdf(&result, &ParseOptions::default(), &mut |_| Ok(()))?;
 ```
 
-需要保留长页文字层时，可改用 `rapiddoc::pagination::prepare_vector_long_page_pdf`。它用条带渲染寻找切点，输出仍保留文字、图形资源和受支持的内联段落、页眉页脚标记。遇到无法验证字符或不支持的内容结构时，返回原件和 `reason`。需要栅格分页时可显式调用 `prepare_long_page_pdf`。
+`page_mappings` 记录实际分页策略和源坐标。未能分页时，`pdf_bytes` 为原件，`reason` 说明原因。解析阶段的 `auto` 逐页选择原生文字或 OCR，结果记录在 `metadata["page_text_routes"]`。
 
 Rust 入口按同样的空带规则分页，保留普通页和可映射的外部链接。带未支持结构或无安全切点时，`reason` 说明原因，`pdf_bytes` 指向原件。
 

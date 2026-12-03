@@ -32,6 +32,46 @@ impl Default for RasterPaginationOptions {
     }
 }
 
+/// Strategy requested by the caller. Page mappings record the strategy actually used.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum LongPageStrategy {
+    /// Require verified vector slices, keeping the original PDF on failure.
+    #[default]
+    Vector,
+    /// Try vector pagination first, then retry the document with raster pagination.
+    Auto,
+    /// Render eligible long pages as lossless image slices.
+    Raster,
+}
+
+#[derive(Clone, Debug)]
+pub struct LongPagePaginationOptions {
+    pub strategy: LongPageStrategy,
+    pub dpi: f64,
+    pub target_aspect_ratio: f64,
+    pub max_pages: usize,
+}
+
+impl Default for LongPagePaginationOptions {
+    fn default() -> Self {
+        Self::from_legacy(
+            &RasterPaginationOptions::default(),
+            LongPageStrategy::default(),
+        )
+    }
+}
+
+impl LongPagePaginationOptions {
+    fn from_legacy(options: &RasterPaginationOptions, strategy: LongPageStrategy) -> Self {
+        Self {
+            strategy,
+            dpi: options.dpi,
+            target_aspect_ratio: options.target_aspect_ratio,
+            max_pages: options.max_pages,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PaginationStrategy {
@@ -63,47 +103,44 @@ impl PreparedLongPagePdf<'_> {
     }
 }
 
-/// Paginate using lossless raster slices. Text on rasterized pages requires OCR.
-/// The returned PDF is suitable for passing to the standard parser.
+/// Compatibility wrapper for raster pagination. New callers can use [paginate_long_page_pdf].
 pub fn prepare_long_page_pdf<'a>(
     library: &Path,
     bytes: &'a [u8],
     options: &RasterPaginationOptions,
     limits: &Limits,
 ) -> Result<PreparedLongPagePdf<'a>, Error> {
-    prepare_pdf(
+    paginate_long_page_pdf(
         library,
         bytes,
-        options,
+        &LongPagePaginationOptions::from_legacy(options, LongPageStrategy::Raster),
         limits,
-        PaginationStrategy::RenderPage,
     )
 }
 
-/// Preserve selectable text and vector graphics when each output slice can be
-/// verified. DPI governs whitespace detection only. Unsupported PDFs return
-/// their original bytes with a reason.
+/// Compatibility wrapper for vector pagination. New callers can use [paginate_long_page_pdf].
 pub fn prepare_vector_long_page_pdf<'a>(
     library: &Path,
     bytes: &'a [u8],
     options: &RasterPaginationOptions,
     limits: &Limits,
 ) -> Result<PreparedLongPagePdf<'a>, Error> {
-    prepare_pdf(
+    paginate_long_page_pdf(
         library,
         bytes,
-        options,
+        &LongPagePaginationOptions::from_legacy(options, LongPageStrategy::Vector),
         limits,
-        PaginationStrategy::VectorSplit,
     )
 }
 
-fn prepare_pdf<'a>(
+/// Prepare long PDF pages for parsing. DPI governs the whitespace scan and,
+/// for raster output, the slice resolution. Unsupported inputs return their
+/// original bytes with a reason. Invalid inputs and resource limits are errors.
+pub fn paginate_long_page_pdf<'a>(
     library: &Path,
     bytes: &'a [u8],
-    options: &RasterPaginationOptions,
+    options: &LongPagePaginationOptions,
     limits: &Limits,
-    strategy: PaginationStrategy,
 ) -> Result<PreparedLongPagePdf<'a>, Error> {
     limits.check_input(bytes)?;
     if !bytes.starts_with(b"%PDF-") {
@@ -121,21 +158,51 @@ fn prepare_pdf<'a>(
         ));
     }
     let mut originals = Vec::new();
-    match prepare(library, bytes, options, limits, strategy, &mut originals) {
+    let strategy = match options.strategy {
+        LongPageStrategy::Raster => PaginationStrategy::RenderPage,
+        LongPageStrategy::Auto | LongPageStrategy::Vector => PaginationStrategy::VectorSplit,
+    };
+    let result = prepare(library, bytes, options, limits, strategy, &mut originals);
+    let result = match result {
+        Err(PaginationError::VectorFallback(_)) if options.strategy == LongPageStrategy::Auto => {
+            prepare(
+                library,
+                bytes,
+                options,
+                limits,
+                PaginationStrategy::RenderPage,
+                &mut originals,
+            )
+        }
+        result => result,
+    };
+    match result {
         Ok(prepared) => Ok(prepared),
-        Err(PaginationError::Skip(reason)) => Ok(PreparedLongPagePdf {
-            pdf_bytes: Cow::Borrowed(bytes),
-            page_mappings: originals,
-            reason: Some(reason),
-            omitted_links: 0,
-        }),
+        Err(PaginationError::Skip(reason) | PaginationError::VectorFallback(reason)) => {
+            Ok(PreparedLongPagePdf {
+                pdf_bytes: Cow::Borrowed(bytes),
+                page_mappings: originals,
+                reason: Some(reason),
+                omitted_links: 0,
+            })
+        }
         Err(PaginationError::Fatal(err)) => Err(err),
     }
 }
 
 enum PaginationError {
     Skip(&'static str),
+    VectorFallback(&'static str),
     Fatal(Error),
+}
+
+impl PaginationError {
+    fn from_vector(error: Self) -> Self {
+        match error {
+            Self::Skip(reason) => Self::VectorFallback(reason),
+            other => other,
+        }
+    }
 }
 
 impl From<Error> for PaginationError {
@@ -270,7 +337,7 @@ impl SourcePage {
 fn prepare<'a>(
     library: &Path,
     bytes: &'a [u8],
-    options: &RasterPaginationOptions,
+    options: &LongPagePaginationOptions,
     limits: &Limits,
     strategy: PaginationStrategy,
     originals: &mut Vec<PagePaginationMapping>,
@@ -373,19 +440,23 @@ fn prepare<'a>(
                 }
                 let remaining = max_pages - mappings.len() - (pages.len() - index - 1);
                 if strategy == PaginationStrategy::VectorSplit {
-                    let operations = vector::read_operations(&doc, &source)?;
-                    let (ranges, checks) = native.with_page(index, |page| {
-                        Ok(vector::plan(
-                            page,
-                            &source,
-                            &links,
-                            options,
-                            limits,
-                            remaining,
-                            &mut pixels_left,
-                        ))
-                    })??;
-                    let slices = vector::split(&doc, &source, &operations, &ranges)?;
+                    let operations = vector::read_operations(&doc, &source)
+                        .map_err(PaginationError::from_vector)?;
+                    let (ranges, checks) = native
+                        .with_page(index, |page| {
+                            Ok(vector::plan(
+                                page,
+                                &source,
+                                &links,
+                                options,
+                                limits,
+                                remaining,
+                                &mut pixels_left,
+                            ))
+                        })?
+                        .map_err(PaginationError::from_vector)?;
+                    let slices = vector::split(&doc, &source, &operations, &ranges)
+                        .map_err(PaginationError::from_vector)?;
                     for ((range, content), check) in ranges.into_iter().zip(slices).zip(checks) {
                         vector_bytes += content.len();
                         if vector_bytes > limits.max_input_bytes {
@@ -451,7 +522,8 @@ fn prepare<'a>(
         return Err(limit("output_byte_budget").into());
     }
     if !vector_checks.is_empty() {
-        vector::verify(library, &output, mappings.len(), &vector_checks, limits)?;
+        vector::verify(library, &output, mappings.len(), &vector_checks, limits)
+            .map_err(PaginationError::from_vector)?;
     }
     Ok(PreparedLongPagePdf {
         pdf_bytes: Cow::Owned(output),
@@ -472,7 +544,7 @@ fn render_slices(
     page: &RasterPage<'_>,
     source: &SourcePage,
     links: &[Link],
-    options: &RasterPaginationOptions,
+    options: &LongPagePaginationOptions,
     limits: &Limits,
     remaining: usize,
     pixels_left: &mut usize,
@@ -532,7 +604,7 @@ fn find_raster_cuts(
     page: &RasterPage<'_>,
     source: &SourcePage,
     links: &[Link],
-    options: &RasterPaginationOptions,
+    options: &LongPagePaginationOptions,
     limits: &Limits,
     remaining: usize,
     pixels_left: &mut usize,
@@ -972,6 +1044,58 @@ mod tests {
         .unwrap();
         assert_eq!(result.reason, Some("unsupported_marked_content"));
         assert_eq!(result.pdf_bytes.as_ptr(), unsupported.as_ptr());
+    }
+
+    #[test]
+    fn unified_strategy_prefers_vectors_and_matches_compatibility_wrappers() {
+        let original = marked_vector_source("/P << /MCID 7 >> BDC");
+        let library = library();
+        let limits = Limits::default();
+        let legacy = RasterPaginationOptions::default();
+        let mut options = LongPagePaginationOptions::default();
+        let vector = prepare_vector_long_page_pdf(&library, &original, &legacy, &limits).unwrap();
+        let raster = prepare_long_page_pdf(&library, &original, &legacy, &limits).unwrap();
+        assert!(vector.prepared() && raster.prepared());
+        for (strategy, expected) in [
+            (LongPageStrategy::Vector, &vector),
+            (LongPageStrategy::Auto, &vector),
+            (LongPageStrategy::Raster, &raster),
+        ] {
+            options.strategy = strategy;
+            let actual = paginate_long_page_pdf(&library, &original, &options, &limits).unwrap();
+            assert_eq!(actual.page_mappings, expected.page_mappings);
+            assert_eq!(actual.pdf_bytes, expected.pdf_bytes);
+            assert_eq!(actual.omitted_links, expected.omitted_links);
+        }
+    }
+
+    #[test]
+    fn auto_retries_unsupported_vector_content_but_preserves_resource_errors() {
+        let original = marked_vector_source("/Span BMC");
+        let library = library();
+        let limits = Limits::default();
+        let mut options = LongPagePaginationOptions::default();
+        let strict = paginate_long_page_pdf(&library, &original, &options, &limits).unwrap();
+        assert_eq!(strict.reason, Some("unsupported_marked_content"));
+        assert_eq!(strict.pdf_bytes.as_ptr(), original.as_ptr());
+        options.strategy = LongPageStrategy::Auto;
+        let result = paginate_long_page_pdf(&library, &original, &options, &limits).unwrap();
+        assert!(result.prepared());
+        assert_eq!(
+            result.page_mappings[0].strategy,
+            PaginationStrategy::Passthrough
+        );
+        assert!(result.page_mappings[1..]
+            .iter()
+            .all(|page| page.strategy == PaginationStrategy::RenderPage));
+        assert_eq!(result.omitted_links, 1);
+
+        let original = marked_vector_source("/P BMC");
+        let mut limits = limits;
+        limits.max_chars_per_page = 1;
+        let error = paginate_long_page_pdf(&library, &original, &options, &limits).unwrap_err();
+        assert_eq!(error.code, ErrorCode::ResourceLimit);
+        assert_eq!(error.message, "pagination_character_budget");
     }
 
     #[test]

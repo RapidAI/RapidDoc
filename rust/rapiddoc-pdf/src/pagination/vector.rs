@@ -46,7 +46,7 @@ pub(super) fn plan(
     page: &RasterPage<'_>,
     source: &SourcePage,
     links: &[Link],
-    options: &RasterPaginationOptions,
+    options: &LongPagePaginationOptions,
     limits: &Limits,
     remaining: usize,
     pixels_left: &mut usize,
