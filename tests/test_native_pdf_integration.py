@@ -161,6 +161,17 @@ def test_diagnostic_detects_two_wide_inline_formulas_exported_as_display_blocks(
     assert docvortex_embedded_formula_diagnostics([split_line, first, same_row]) == []
 
 
+def test_native_multiline_display_formula_does_not_trigger_prose_diagnostic():
+    pdf = Path(__file__).resolve().parents[1] / "demo" / "pdfs" / "demo2.pdf"
+    page = analyze_docvortex_layout(pdf.read_bytes())[2]
+    equations = [block for block in page if block["type"] == "equation"]
+
+    assert len(equations) == 6
+    # The tall piecewise equation (7) stays a single left-column block.
+    assert sum(b["bbox"][2] < 0.5 and b["bbox"][3] - b["bbox"][1] > 0.07 for b in equations) == 1
+    assert docvortex_embedded_formula_diagnostics(page) == []
+
+
 def test_rule_plus_s_preserves_table_and_adds_seal(monkeypatch):
     monkeypatch.setattr("rapid_doc.model.layout.rapid_layout.get_device", lambda: "cpu")
     model = RapidLayoutModel({"model_type": "docvortex_rule", "docvortex_mode": "rule_plus_s"})
