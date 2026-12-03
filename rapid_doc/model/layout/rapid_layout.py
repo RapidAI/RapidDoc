@@ -3,7 +3,7 @@ from loguru import logger
 
 from rapid_doc.model.layout.rapid_layout_self import ModelType, RapidLayout, RapidLayoutInput
 from rapid_doc.model.docvortex_adapter import (
-    convert_docvortex_layout, docvortex_layout_fallback_reason,
+    convert_docvortex_layout, docvortex_embedded_formula_diagnostics, docvortex_layout_fallback_reason,
     get_docvortex_mode, merge_docvortex_supplements,
 )
 from rapid_doc.utils.config_reader import get_device
@@ -14,6 +14,7 @@ class RapidLayoutModel(object):
     def __init__(self, layout_config=None):
         layout_config = layout_config or {}
         self.docvortex_mode = get_docvortex_mode(layout_config)
+        self.docvortex_layout_diagnostics = layout_config.get("docvortex_layout_diagnostics", False)
         self.docvortex_native_only = layout_config.get("model_type") in {
             ModelType.DOCVORTEX_RULE, "docvortex_rule",
         }
@@ -107,6 +108,14 @@ class RapidLayoutModel(object):
                     fallback_indices.append(index)
                     fallback_reasons.append(f"page {index + 1}: {reason}")
                     continue
+                if self.docvortex_layout_diagnostics and not page_dict.get("_docvortex_ocr"):
+                    page_index = page_dict.get("_source_page_index", index)
+                    for finding in docvortex_embedded_formula_diagnostics(blocks):
+                        logger.info(
+                            "DocVortex layout diagnostic on page {}: {} display formula crops compete with "
+                            "{} lines within paragraph {}",
+                            page_index + 1, finding["formula_count"], finding["line_count"], finding["bbox"],
+                        )
                 results[index] = layout
             if native_unavailable_indices:
                 logger.warning(

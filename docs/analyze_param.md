@@ -57,6 +57,7 @@ os.environ['PADDLEOCRVL_VL_VL_REC_SERVER_URL'] = "http://localhost:8118/v1"
 | :-------: |:-------:|:-------------------:|:--:|
 | model_type |   模型    | PP_DOCLAYOUTv3 |  |
 | docvortex_mode | 内置 PDF 规则解析 | off | rule：原生优先，失败回退 model_type；rule_plus_s：额外补公式/印章；无需安装外部 DocVortex |
+| docvortex_layout_diagnostics | 记录原生版面的公式裁片冲突 | False | Python 的 `rule` 和 `rule_plus_s` 模式可开启，只记录日志 |
 | layout_shape_mode |  版面框形状  | PP_DOCLAYOUTv3 | "rect" / "auto" |
 | conf_thresh  |   阈值    |     0.5（_S为0.2）     |  |
 | batch_num |  批处理大小  |          1          |  |

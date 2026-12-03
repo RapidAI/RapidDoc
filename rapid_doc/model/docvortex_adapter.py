@@ -250,6 +250,67 @@ def docvortex_layout_fallback_reason(blocks: list[dict], layout: list[dict],
     return None
 
 
+def docvortex_embedded_formula_diagnostics(blocks: list[dict]) -> list[dict]:
+    """Report formula crop conflicts based on DocVortex v0.7.x layout risk checks."""
+    def box(item):
+        bbox = item.get("bbox")
+        if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
+            return None
+        if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in bbox):
+            return None
+        x0, y0, x1, y1 = bbox
+        return (x0, y0, x1, y1) if x0 < x1 and y0 < y1 else None
+
+    equations = {bbox for block in blocks if block.get("type") == "equation"
+                 and not block.get("angle") and (bbox := box(block)) is not None}
+    if len(equations) < 2:
+        return []
+
+    findings = []
+    for block in blocks:
+        if block.get("type") != "text" or block.get("angle") or (body := box(block)) is None:
+            continue
+        lines = [bbox for line in (block.get("lines") or ()) if (bbox := box(line)) is not None]
+        if len(lines) < 3:
+            continue
+        bx0, by0, bx1, by1 = body
+        matched_lines = set()
+        competing = 0
+        inline_lines = set()
+        inline_bands = []
+        for x0, y0, x1, y1 in equations:
+            width, height = x1 - x0, y1 - y0
+            overlap_x = max(0, min(x1, bx1) - max(x0, bx0))
+            overlap_y = max(0, min(y1, by1) - max(y0, by0))
+            if overlap_x * overlap_y < 0.70 * width * height:
+                continue
+            aligned = {
+                index for index, (lx0, ly0, lx1, ly1) in enumerate(lines)
+                if min(y1, ly1) - max(y0, ly0) >= 0.60 * min(height, ly1 - ly0)
+                and max(lx0 - x1, x0 - lx1, 0) <= 0.055
+            }
+            if aligned:
+                competing += 1
+                matched_lines.update(aligned)
+            if width >= 0.25 * (bx1 - bx0):
+                # A wide crop touching prose on the same line can be a sentence fragment.
+                adjacent = {
+                    index for index in aligned
+                    if -0.003 <= max(lines[index][0] - x1, x0 - lines[index][2]) <= 0.012
+                }
+                if adjacent:
+                    inline_bands.append((y0, y1))
+                    inline_lines.update(adjacent)
+        repeated_conflict = competing >= 3 and len(matched_lines) >= 2
+        inline_breaks = (
+            len(inline_lines) >= 2
+            and max(top for top, _ in inline_bands) >= min(bottom for _, bottom in inline_bands)
+        )
+        if repeated_conflict or inline_breaks:
+            findings.append({"bbox": body, "formula_count": competing, "line_count": len(matched_lines)})
+    return findings
+
+
 def convert_docvortex_layout(blocks: list[dict], width: int, height: int,
                              ignored_labels: set[str] | None = None) -> list[dict]:
     """Convert normalized DocVortex blocks to RapidDoc's pixel layout contract."""

@@ -199,9 +199,10 @@ def doc_analyze(
                             native_blocks = [{"type": "text", "bbox": [0, 0, 1, 1], "content": ""}]
                         page_dict['_docvortex_layout'] = native_blocks
                         page_dict['_docvortex_ocr'] = _ocr_enable
+                        page_dict['_source_page_index'] = page_index
                     if use_docvortex_table and not _ocr_enable and page_dict['blocks']:
                         page_dict['_source_pdf_bytes'] = pdf_bytes
-                        page_dict['_source_page_index'] = page_index
+                        page_dict.setdefault('_source_page_index', page_index)
                     if not _ocr_enable and page_dict['blocks'] and (
                         not use_docvortex_table or (table_config or {}).get('fallback_model_type')
                     ):

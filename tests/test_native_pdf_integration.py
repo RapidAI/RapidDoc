@@ -7,7 +7,8 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
 from rapid_doc.model.docvortex_adapter import (
-    analyze_docvortex_layout, convert_docvortex_layout, recover_docvortex_table,
+    analyze_docvortex_layout, convert_docvortex_layout, docvortex_embedded_formula_diagnostics,
+    recover_docvortex_table,
 )
 from rapid_doc.model.layout.rapid_layout import RapidLayoutModel
 from rapid_doc.utils.enum_class import CategoryId
@@ -91,6 +92,58 @@ def test_rule_route_keeps_good_pages_and_falls_back_only_for_missing_layout(monk
     assert results[0][0]["original_label"] == "table"
     assert results[1] == [{"fallback": True}]
     assert len(fallback.batch_predict.call_args.args[0]) == 1
+
+
+def test_embedded_formula_diagnostic_is_opt_in_and_keeps_native_layout(monkeypatch):
+    monkeypatch.setattr("rapid_doc.model.layout.rapid_layout.get_device", lambda: "cpu")
+    info = Mock()
+    monkeypatch.setattr("rapid_doc.model.layout.rapid_layout.logger.info", info)
+    body = {
+        "type": "text", "bbox": [0.1, 0.2, 0.8, 0.5], "content": "A multiline paragraph",
+        "lines": [{"bbox": [0.1, y, 0.8, y + 0.02]} for y in (0.22, 0.32, 0.42)],
+    }
+    equations = [
+        {"type": "equation", "bbox": [0.3, y, 0.4, y + 0.03], "content": ""}
+        for y in (0.22, 0.32, 0.42)
+    ]
+    blocks = [body, *equations]
+    assert docvortex_embedded_formula_diagnostics(blocks[:-1]) == []
+    outside = dict(equations[-1], bbox=[0.3, 0.6, 0.4, 0.63])
+    assert docvortex_embedded_formula_diagnostics([body, *equations[:2], outside]) == []
+
+    images = [np.zeros((160, 200, 3), dtype=np.uint8)]
+    page = {"_docvortex_layout": blocks, "_source_page_index": 6}
+    config = {"model_type": "pp_doclayoutv2", "docvortex_mode": "rule"}
+    expected = RapidLayoutModel(config).batch_predict(images, 1, [page])
+    info.assert_not_called()
+    model = RapidLayoutModel({**config, "docvortex_layout_diagnostics": True})
+    assert model.batch_predict(images, 1, [page]) == expected
+    assert model._fallback_model is None
+    info.assert_called_once()
+    assert info.call_args.args[1:4] == (7, 3, 3)
+    info.reset_mock()
+    model.batch_predict(images, 1, [{**page, "_docvortex_ocr": True}])
+    info.assert_not_called()
+
+
+def test_diagnostic_detects_two_wide_inline_formulas_exported_as_display_blocks():
+    body = {
+        "type": "text", "bbox": [0.14, 0.47, 0.91, 0.66],
+        "lines": [{"bbox": bbox} for bbox in (
+            [0.14, 0.55, 0.91, 0.565], [0.394, 0.57, 0.91, 0.585],
+            [0.14, 0.59, 0.91, 0.604], [0.14, 0.609, 0.371, 0.623], [0.627, 0.609, 0.91, 0.623],
+        )],
+    }
+    first = {"type": "equation", "bbox": [0.14, 0.567, 0.395, 0.587]}
+    second = {"type": "equation", "bbox": [0.376, 0.606, 0.628, 0.626]}
+    [finding] = docvortex_embedded_formula_diagnostics([body, first, second])
+    assert finding["formula_count"] == 2
+    assert docvortex_embedded_formula_diagnostics([body, first]) == []
+    detached = {**second, "bbox": [0.42, 0.606, 0.58, 0.626]}
+    assert docvortex_embedded_formula_diagnostics([body, first, detached]) == []
+    same_row = {**second, "bbox": [0.65, 0.568, 0.9, 0.587]}
+    split_line = {**body, "lines": [*body["lines"], {"bbox": [0.395, 0.57, 0.649, 0.585]}]}
+    assert docvortex_embedded_formula_diagnostics([split_line, first, same_row]) == []
 
 
 def test_rule_plus_s_preserves_table_and_adds_seal(monkeypatch):
