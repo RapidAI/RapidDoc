@@ -196,6 +196,9 @@ pub fn convert(v: &Value) -> Result<Value, Error> {
         if matches!(actual, 0 | 1) {
             d["native_text_region"] = json!(true)
         }
+        if actual == 14 && !rotated {
+            d["native_display_formula"] = json!(true);
+        }
         if (matches!(
             label.as_str(),
             "caption" | "table_caption" | "footnote" | "page_footnote"

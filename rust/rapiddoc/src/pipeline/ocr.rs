@@ -88,10 +88,13 @@ impl Engine {
         let plans = json!(pages.iter().map(|p| &p.plan).collect::<Vec<_>>());
         let jobs = op("plan_model_formulas", json!({"plans":plans}))?;
         let mut images = vec![];
+        let mut numbers = vec![];
         for job in array(&jobs["jobs"])? {
             let key = job["source"]
                 .as_str()
                 .ok_or_else(|| error("Invalid formula source"))?;
+            let page_index = job["page"].as_u64().unwrap() as usize;
+            numbers.push(pages[page_index].formula_numbers.get(key));
             images.push(
                 pages
                     .iter()
@@ -115,14 +118,42 @@ impl Engine {
         } else {
             self.models.with_lazy("formula_model", resolve, |model| {
                 let started = std::time::Instant::now();
-                model.recognize_formula_images_with_progress(
+                let mut results = model.recognize_formula_images_with_progress(
                     &images,
                     batch_size,
                     &mut phases,
                     &mut |done, total| {
                         progress(done, total, (preparation + started.elapsed()).as_secs_f64())
                     },
-                )
+                )?;
+                let mut retry = vec![];
+                for (i, (result, number)) in results.iter_mut().zip(numbers).enumerate() {
+                    let Some((label, original)) = number else {
+                        continue;
+                    };
+                    let body = result.trim();
+                    let body = body.strip_prefix(r"\[").unwrap_or(body);
+                    let body = body.strip_suffix(r"\]").unwrap_or(body).trim();
+                    if body.is_empty() {
+                        retry.push((i, rapiddoc_inference::formula::FormulaImage::Rgb(original)));
+                    } else if !result.contains(r"\tag") {
+                        *result = format!(r"{body}\tag{{{label}}}");
+                    }
+                }
+                if !retry.is_empty() {
+                    let (indices, originals): (Vec<_>, Vec<_>) = retry.into_iter().unzip();
+                    let mut retry_timings = rapiddoc_inference::formula::FormulaTimings::default();
+                    let retried =
+                        model.recognize_formula_images(&originals, batch_size, &mut retry_timings)?;
+                    phases.validation += retry_timings.validation;
+                    phases.preprocessing += retry_timings.preprocessing;
+                    phases.inference += retry_timings.inference;
+                    phases.decoding += retry_timings.decoding;
+                    for (i, result) in indices.into_iter().zip(retried) {
+                        results[i] = result;
+                    }
+                }
+                Ok(results)
             })
         };
         for (stage, duration) in [

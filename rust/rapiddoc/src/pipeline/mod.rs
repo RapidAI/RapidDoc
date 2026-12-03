@@ -9,8 +9,9 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
-mod ocr;
 mod export;
+mod native_formula_number;
+mod ocr;
 mod orientation;
 mod recovery;
 mod seals;
@@ -183,6 +184,8 @@ pub(super) struct Page {
     plan: Value,
     images: Images,
     formula_pixels: BTreeMap<String, rapiddoc_core::pillow_resize::Rgb>,
+    formula_numbers: BTreeMap<String, (String, rapiddoc_core::pillow_resize::Rgb)>,
+    formula_prose: Vec<[f64; 4]>,
     table_formula_probes: BTreeMap<usize, (Value, String)>,
     recognition_pixels: BTreeMap<String, rapiddoc_inference::recognition_batch::Image>,
     ocr_model_prefix: usize,
@@ -673,6 +676,16 @@ impl Engine {
                     route["page_index"] = json!(index);
                     layout_routes.push(route);
                 }
+                let formula_prose = if r.formula_enabled && native_text && rule_layout {
+                    native
+                        .as_ref()
+                        .and_then(|p| p.get(index - first))
+                        .map_or_else(Vec::new, |blocks| {
+                            native_formula_number::prose_lines(blocks, rendered.width, rendered.height)
+                        })
+                } else {
+                    Vec::new()
+                };
                 pages.push(Page {
                     index,
                     native_text,
@@ -683,6 +696,8 @@ impl Engine {
                     rule_layout,
                     plan: json!({"model":model}),
                     formula_pixels: BTreeMap::new(),
+                    formula_numbers: BTreeMap::new(),
+                    formula_prose,
                     table_formula_probes: BTreeMap::new(),
                     recognition_pixels: BTreeMap::new(),
                     ocr_model_prefix: 0,
@@ -740,6 +755,9 @@ impl Engine {
                     }
                     page.plan = crop.plan;
                     page.formula_pixels = crop.formula_pixels.into_iter().collect();
+                    if r.formula_enabled && page.native_text && page.rule_layout {
+                        native_formula_number::prepare(page);
+                    }
                     page.images = crop
                         .images
                         .into_iter()
@@ -819,6 +837,7 @@ impl Engine {
                     + formula_done;
                 for page in group.iter_mut() {
                     page.formula_pixels.clear();
+                    page.formula_numbers.clear();
                 }
                 timings.phase(
                     "formula",

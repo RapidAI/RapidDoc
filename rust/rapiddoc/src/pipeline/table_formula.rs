@@ -154,6 +154,17 @@ impl Engine {
             let label = &probe.1;
             if matches!(label.as_str(), "90" | "270") {
                 for source in sources {
+                    if let Some((_, original)) = page.formula_numbers.get_mut(&source) {
+                        let rotated = rotate_pixels(
+                            Rgb {
+                                data: std::mem::take(&mut original.data),
+                                w: original.w,
+                                h: original.h,
+                            },
+                            label,
+                        );
+                        *original = rotated;
+                    }
                     if let Some(pixels) = page.formula_pixels.remove(&source) {
                         page.formula_pixels
                             .insert(source, rotate_pixels(pixels, label));
