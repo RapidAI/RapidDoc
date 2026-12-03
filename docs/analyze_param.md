@@ -37,6 +37,20 @@ pdf_bytes = result.pdf_bytes
 
 栅格分页通过 OCR 解析文字，映射中的 `strategy` 为 `"render_page"`。自动回退会在 `fallback_reason` 中记录矢量失败的原因。
 
+Rust SDK 提供显式的栅格分页入口。返回的 PDF 字节可直接交给 `RapidDoc::parse_bytes`。
+
+```rust
+use rapiddoc::pagination::{prepare_long_page_pdf, RasterPaginationOptions};
+use rapiddoc_core::Limits;
+
+let result = prepare_long_page_pdf(
+    pdfium_library, pdf_bytes, &RasterPaginationOptions::default(), &Limits::default(),
+)?;
+let bytes = result.pdf_bytes.as_ref();
+```
+
+Rust 入口按同样的空带规则分页，保留普通页和可映射的外部链接。带未支持结构或无安全切点时，`reason` 说明原因，`pdf_bytes` 指向原件。
+
 ### 长图预处理
 
 ```python

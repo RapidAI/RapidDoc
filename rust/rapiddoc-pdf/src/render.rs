@@ -11,6 +11,115 @@ const FPDFBITMAP_BGR: i32 = 2;
 const FPDFBITMAP_BGRA: i32 = 4;
 const FPDF_ANNOT: i32 = 0x01;
 const FPDF_REVERSE_BYTE_ORDER: i32 = 0x10;
+const FPDF_RENDER_LIMITEDIMAGECACHE: i32 = 0x200;
+
+pub(crate) fn with_raster_document<T>(
+    library: &Path,
+    bytes: &[u8],
+    run: impl FnOnce(&RasterDocument<'_>) -> Result<T, Error>,
+) -> Result<T, Error> {
+    // SAFETY: The source bytes outlive the document. The runtime lock remains held
+    // through the callback and until the handles have been destroyed.
+    with_raw(library, |api| unsafe {
+        let document = api.FPDF_LoadMemDocument64(bytes, None);
+        if document.is_null() {
+            return Err(error(ErrorCode::CorruptDocument, "无法打开分页 PDF"));
+        }
+        run(&RasterDocument(RenderHandles {
+            api,
+            document,
+            page: std::ptr::null_mut(),
+            bitmap: std::ptr::null_mut(),
+        }))
+    })
+}
+
+pub(crate) struct RasterDocument<'a>(RenderHandles<'a>);
+
+impl RasterDocument<'_> {
+    pub(crate) fn page_count(&self) -> usize {
+        unsafe { self.0.api.FPDF_GetPageCount(self.0.document).max(0) as usize }
+    }
+
+    pub(crate) fn with_page<T>(
+        &self,
+        index: usize,
+        run: impl FnOnce(&RasterPage<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let page = unsafe { self.0.api.FPDF_LoadPage(self.0.document, index as i32) };
+        if page.is_null() {
+            return Err(error(ErrorCode::CorruptDocument, "无法读取分页源页"));
+        }
+        run(&RasterPage(RenderHandles {
+            api: self.0.api,
+            document: std::ptr::null_mut(),
+            page,
+            bitmap: std::ptr::null_mut(),
+        }))
+    }
+}
+
+pub(crate) struct RasterPage<'a>(RenderHandles<'a>);
+
+impl RasterPage<'_> {
+    pub(crate) fn size(&self) -> [f64; 2] {
+        unsafe {
+            [
+                self.0.api.FPDF_GetPageWidthF(self.0.page) as f64,
+                self.0.api.FPDF_GetPageHeightF(self.0.page) as f64,
+            ]
+        }
+    }
+
+    pub(crate) fn object_count(&self) -> usize {
+        unsafe { self.0.api.FPDFPage_CountObjects(self.0.page).max(0) as usize }
+    }
+
+    pub(crate) fn render_rows(
+        &self,
+        width: usize,
+        height: usize,
+        top: usize,
+        bottom: usize,
+    ) -> Result<Vec<u8>, Error> {
+        let api = self.0.api;
+        let rows = bottom - top;
+        let bitmap = unsafe {
+            api.FPDFBitmap_CreateEx(
+                width as i32,
+                rows as i32,
+                FPDFBITMAP_BGR,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if bitmap.is_null() {
+            return Err(error(ErrorCode::CorruptDocument, "无法创建分页位图"));
+        }
+        let handles = RenderHandles {
+            api,
+            bitmap,
+            document: std::ptr::null_mut(),
+            page: std::ptr::null_mut(),
+        };
+        // Keep the full viewport size and translate its origin into the stripe.
+        let pixels = unsafe {
+            api.FPDFBitmap_FillRect(handles.bitmap, 0, 0, width as i32, rows as i32, 0xffffffff);
+            api.FPDF_RenderPageBitmap(
+                handles.bitmap,
+                self.0.page,
+                0,
+                -(top as i32),
+                width as i32,
+                height as i32,
+                0,
+                FPDF_REVERSE_BYTE_ORDER | FPDF_RENDER_LIMITEDIMAGECACHE,
+            );
+            api.FPDFBitmap_GetBuffer_as_vec(handles.bitmap)
+        };
+        packed_rgb(pixels, width, rows)
+    }
+}
 
 /// 完全自有 PNG 资产，调用方无需维护 PDFium 文档或位图句柄。
 pub struct RenderedPage {

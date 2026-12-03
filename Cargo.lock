@@ -2670,6 +2670,7 @@ dependencies = [
 name = "rapiddoc-pdf"
 version = "0.1.1"
 dependencies = [
+ "flate2",
  "image",
  "libloading",
  "parking_lot",

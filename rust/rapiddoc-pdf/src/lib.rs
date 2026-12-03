@@ -31,6 +31,7 @@ pub mod link_annotations;
 mod font_weight;
 mod objects;
 pub mod original_images;
+pub mod pagination;
 pub mod parsed_document;
 pub mod render;
 pub mod signatures;

@@ -20,6 +20,7 @@ pub mod processing;
 pub use processing as legacy_model;
 pub mod operations;
 pub mod page_assembly;
+pub use rapiddoc_pdf::pagination;
 pub mod pipeline;
 pub mod sdk;
 pub use sdk::{

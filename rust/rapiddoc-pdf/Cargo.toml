@@ -30,6 +30,7 @@ unicode-normalization = "=0.1.24"
 docvortex-pdfium-paths = { package = "rapiddoc-docvortex-pdfium-paths", version = "=0.1.0", path = "../vendor/docvortex-pdfium-paths" }
 libloading = "=0.9.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
+flate2 = "1"
 sha2 = "0.10"
 parking_lot = "=0.12.5"
 lopdf = { package = "rapiddoc-lopdf", version = "=0.42.0", path = "../vendor/lopdf-f64", default-features = false }
