@@ -14,10 +14,12 @@ from tqdm import tqdm
 
 from .analyze_utils import _extract_text_from_pdf, _run_ocr_det_batch, _process_single_table, _run_ocr_rec_postprocess
 from .layout_recovery import format_image_text, recover_layout_text, recover_unread_body_lines
+from .native_formula_number import mask_native_formula_number, native_formula_numbers, trim_following_prose
 from .table_formula import prepare_table_formula_crops
 from .model_init import AtomModelSingleton
 from .model_list import AtomicModel
 from ..utils.utils import remove_layout_in_ori_images, filter_overlap_boxes, _expand_formula_crop_res
+from ..._vendor.docvortex_core.foundation._text import build_tagged_formula_content
 from ...model.custom import CustomBaseModel
 from ...utils.bbox_utils import normalize_to_int_bbox
 from ...utils.boxbase import get_rotate_image, restore_poly
@@ -224,7 +226,7 @@ class BatchAnalyze:
         formula_res_all_page = []
         
         for index, np_img in enumerate(np_images):
-            _, _, ocr_enable, _lang, _ = images_with_extra_info[index]
+            _, _, ocr_enable, _lang, pdf_page = images_with_extra_info[index]
             layout_res = images_layout_res[index]
             
             ocr_res_list, table_res_list, formula_res_list = get_res_list_from_layout_res(layout_res, np_img)
@@ -283,17 +285,29 @@ class BatchAnalyze:
                 })
 
             # 公式区域
+            numbers = []
+            if (self.formula_enable and not ocr_enable
+                    and any(f.get('native_display_formula') for f in formula_res_list)):
+                numbers = native_formula_numbers(pdf_page, np_img.shape)
             for formula_res in formula_res_list:
                 formula_crop_res = _expand_formula_crop_res(
                     formula_res, layout_res, np_img.shape, self.formula_bbox_expand_px
                 )
-                formula_img, _ = crop_img(formula_crop_res, np_img)
-                formula_res_all_page.append({
+                formula_img, crop_meta = crop_img(formula_crop_res, np_img)
+                entry = {
                     'formula_res': formula_res,
                     'lang': _lang,
                     'formula_img': formula_img,
                     'page_idx': index,
-                })
+                }
+                if numbers and formula_res.get('native_display_formula'):
+                    masked, tag = mask_native_formula_number(formula_img, crop_meta[2:6], numbers)
+                    if tag is not None:
+                        masked = trim_following_prose(
+                            masked, crop_meta[2:6], pdf_page.get('_docvortex_layout', ()), np_img.shape,
+                        )
+                        entry.update(formula_img=masked, formula_tag=tag, unmasked_formula_img=formula_img)
+                formula_res_all_page.append(entry)
 
         return ocr_res_all_page, table_res_all_page, formula_res_all_page
 
@@ -305,11 +319,26 @@ class BatchAnalyze:
         formula_results = self.model.formula_model.batch_predict(
             formula_imgs, batch_size=self.formula_base_batch_size
         )
+        retry = []
         for d, res in zip(formula_res_all_page, formula_results):
             if res:
+                tag = d.get('formula_tag')
+                if tag and r'\tag' not in res:
+                    res = build_tagged_formula_content(res, tag) or res
                 d['formula_res']['latex'] = res
+            elif 'unmasked_formula_img' in d:
+                retry.append(d)
             else:
                 logger.warning('latex recognition processing fails')
+        if retry:
+            results = self.model.formula_model.batch_predict(
+                [d['unmasked_formula_img'] for d in retry], batch_size=self.formula_base_batch_size,
+            )
+            for d, res in zip(retry, results):
+                if res:
+                    d['formula_res']['latex'] = res
+                else:
+                    logger.warning('latex recognition processing fails')
 
     def _run_custom_ocr(self, ocr_res_all_page: List[Dict]):
         """

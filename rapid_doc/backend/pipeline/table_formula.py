@@ -58,3 +58,5 @@ def prepare_table_formula_crops(formulas, tables, pages, scales, manager, table_
         if label in ('90', '270'):
             for formula in entries:
                 formula['formula_img'] = get_rotate_image(formula['formula_img'], label)
+                if 'unmasked_formula_img' in formula:
+                    formula['unmasked_formula_img'] = get_rotate_image(formula['unmasked_formula_img'], label)

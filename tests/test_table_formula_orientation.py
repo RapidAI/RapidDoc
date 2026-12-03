@@ -31,6 +31,7 @@ def test_only_owned_formula_is_oriented_and_recognized_once(monkeypatch, label, 
     crop = np.arange(18, dtype=np.uint8).reshape(3, 2, 3)
     formulas = [dict(formula_res={'bbox': box}, formula_img=crop.copy(), page_idx=page)
                 for box, page in [([1, 2, 4, 8], 0), ([12, 2, 15, 8], 0), ([1, 2, 4, 8], 1)]]
+    formulas[0]['unmasked_formula_img'] = crop + 1
     original = deepcopy([f['formula_res'] for f in formulas])
     tables = [table([0, 0, 10, 0, 10, 20, 0, 20])]
     probe = Mock(return_value=(['cached-detection'], label))
@@ -38,6 +39,7 @@ def test_only_owned_formula_is_oriented_and_recognized_once(monkeypatch, label, 
     monkeypatch.setattr(analyze_utils, '_probe_table_direction', probe)
     prepare_table_formula_crops(formulas, tables, [{}], [2], Mock(), {}, {})
     np.testing.assert_array_equal(formulas[0]['formula_img'], np.rot90(crop, turns))
+    np.testing.assert_array_equal(formulas[0]['unmasked_formula_img'], np.rot90(crop + 1, turns))
     for f in formulas[1:]:
         np.testing.assert_array_equal(f['formula_img'], crop)
     assert [f['formula_res'] for f in formulas] == original

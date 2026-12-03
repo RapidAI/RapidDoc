@@ -353,6 +353,8 @@ def convert_docvortex_layout(blocks: list[dict], width: int, height: int,
         if item["category_id"] in {CategoryId.Text, CategoryId.Title}:
             # Native ownership has already separated foreground text from images.
             item["native_text_region"] = True
+        if item["category_id"] == CategoryId.InterlineEquation_YOLO and not rotated:
+            item["native_display_formula"] = True
         if ((label in {"caption", "table_caption", "footnote", "page_footnote"}
              or (rotated and category_id in (CategoryId.Text, CategoryId.Title)))
                 and item["category_id"] != CategoryId.Abandon):
