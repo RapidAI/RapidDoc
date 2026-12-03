@@ -98,6 +98,13 @@ pub struct Request {
     pub geos_library: Option<PathBuf>,
     pub crop_sampling: rapiddoc_inference::crop::Sampling,
 }
+impl Request {
+    pub(crate) fn uses_layout_orientation(&self) -> bool {
+        self.doc_orientation_classify
+            && self.layout_model_type == "pp_doclayoutv4"
+            && self.docvortex_mode == "off"
+    }
+}
 impl Default for Request {
     fn default() -> Self {
         Self {
@@ -180,6 +187,7 @@ pub(super) struct Page {
     image: rapiddoc_pdf::render::RenderedPage,
     original_image: Option<rapiddoc_pdf::render::RenderedPage>,
     orientation_label: Option<String>,
+    layout_rotated: bool,
     rule_layout: bool,
     plan: Value,
     images: Images,
@@ -412,7 +420,7 @@ impl Engine {
             || !matches!(r.layout_shape.as_str(), "auto" | "rect" | "poly" | "quad")
             || !matches!(
                 r.layout_model_type.as_str(),
-                "pp_doclayoutv3" | "pp_doclayoutv2" | "pp_doclayout_plus_l" | "docvortex_rule"
+                "pp_doclayoutv4" | "pp_doclayoutv3" | "pp_doclayoutv2" | "pp_doclayout_plus_l" | "docvortex_rule"
             )
             || !matches!(r.rule_table_engine.as_str(), "docvortex" | "docvortex_ocr")
             || r.fallback_table_variant.as_deref().is_some_and(|v| {
@@ -471,6 +479,7 @@ impl Engine {
         }
         .resolve(count)?;
         let mut all_pages = vec![];
+        let mut layout_rotations = BTreeMap::new();
         let mut assets = Vec::<crate::legacy_page::assets::Asset>::new();
         let mut asset_indices = BTreeMap::<String, usize>::new();
         let mut native_routes = vec![];
@@ -589,7 +598,7 @@ impl Engine {
                 timings.add("render", phase_started, 1);
                 let mut original_image = None;
                 let mut orientation_label = None;
-                if r.doc_orientation_classify {
+                if r.doc_orientation_classify && !r.uses_layout_orientation() {
                     progress(
                         Progress::items("orientation", index - first, last - first)
                             .elapsed(timings.since(&batch_base, "orientation")),
@@ -653,6 +662,7 @@ impl Engine {
                     page_index: Some(index),
                     detail: None,
                 })?;
+                let mut correction = None;
                 let (model, route) = self.layout(
                     &rendered,
                     &pixels,
@@ -661,8 +671,32 @@ impl Engine {
                     native_text,
                     r,
                     resolve,
+                    &mut correction,
                 )?;
                 drop(pixels);
+                let layout_rotated = correction.is_some();
+                if let Some((image, turns)) = correction {
+                    let size = facts["size"]
+                        .as_array_mut()
+                        .filter(|size| size.len() == 2)
+                        .ok_or_else(|| error("Invalid layout page size"))?;
+                    let original_size = [
+                        size[0]
+                            .as_f64()
+                            .ok_or_else(|| error("Invalid layout width"))?
+                            as i64,
+                        size[1]
+                            .as_f64()
+                            .ok_or_else(|| error("Invalid layout height"))?
+                            as i64,
+                    ];
+                    layout_rotations.insert(index, (original_size, turns));
+                    if turns % 2 != 0 {
+                        size.swap(0, 1);
+                    }
+                    facts["rotate_label"] = json!((u16::from(turns) * 90).to_string());
+                    rendered = image;
+                }
                 timings.phase(
                     "layout",
                     phase_started,
@@ -693,6 +727,7 @@ impl Engine {
                     image: rendered,
                     original_image,
                     orientation_label,
+                    layout_rotated,
                     rule_layout,
                     plan: json!({"model":model}),
                     formula_pixels: BTreeMap::new(),
@@ -1067,7 +1102,8 @@ impl Engine {
                     Progress::items("assemble", page.index - first, last - first)
                         .elapsed(timings.since(&batch_base, "assemble")),
                 )?;
-                let originals = if r.extract_original_image {
+                let extract_original_image = r.extract_original_image && !page.layout_rotated;
+                let originals = if extract_original_image {
                     tables::originals(library, data, page.index, true)?
                 } else {
                     vec![]
@@ -1084,7 +1120,7 @@ impl Engine {
                     &q,
                     &page.image.png,
                     &originals,
-                    r.extract_original_image,
+                    extract_original_image,
                     r.extract_original_image_iou_thresh,
                     "images/",
                     &fills,
@@ -1137,6 +1173,9 @@ impl Engine {
             pages = crate::legacy_paragraphs::split(&pages)?;
         }
         pages = crate::legacy_table_merge::merge(&pages)?;
+        for (index, (size, turns)) in layout_rotations {
+            orientation::restore_page(&mut pages[index - range.start], size, turns);
+        }
         let initialized = self.models.initialization_time() - initialization_base;
         if !initialized.is_zero() {
             timings.0.insert("model_initialization", (initialized, 1));
@@ -1172,6 +1211,7 @@ impl Engine {
         native_text: bool,
         r: &Request,
         resolve: &mut Resolver<'_>,
+        correction: &mut Option<(rapiddoc_pdf::render::RenderedPage, u8)>,
     ) -> Result<(Value, Option<Value>), Error> {
         let mut ignored = r.markdown_ignore_labels.clone();
         if ignored.is_none() && r.docvortex_mode != "off" {
@@ -1191,7 +1231,37 @@ impl Engine {
         }
         let mut model_layout = |engine: &mut Self, filter| -> Result<Value, Error> {
             let regions = engine.models.with_lazy("layout_model", resolve, |m| {
-                if r.layout_shape == "rect" && r.layout_model_type == "pp_doclayoutv3" {
+                if r.layout_model_type == "pp_doclayoutv4" {
+                    let (regions, turns) = m.layout_v4_rgb_with_orientation(
+                        pixels,
+                        image.width as usize,
+                        image.height as usize,
+                        r.threshold,
+                        &r.layout_shape,
+                        r.geos_library.as_deref(),
+                    )?;
+                    if turns != 0
+                        && r.uses_layout_orientation()
+                        && !native_text
+                        && r.use_det_mode != "txt"
+                        && facts["chars"].as_array().is_some_and(Vec::is_empty)
+                    {
+                        let (upright, pixels) = orientation::rotate_quarters(image, pixels, turns)?;
+                        let corrected = m.layout_v4_rgb(
+                            pixels.as_raw(),
+                            upright.width as usize,
+                            upright.height as usize,
+                            r.threshold,
+                            &r.layout_shape,
+                            r.geos_library.as_deref(),
+                        )?;
+                        if !corrected.is_empty() {
+                            *correction = Some((upright, turns));
+                            return Ok(corrected);
+                        }
+                    }
+                    Ok(regions)
+                } else if r.layout_shape == "rect" && r.layout_model_type == "pp_doclayoutv3" {
                     m.layout_rgb(
                         pixels,
                         image.width as usize,

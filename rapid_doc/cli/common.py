@@ -293,6 +293,7 @@ def _process_pipeline(
 ):
     """处理pipeline后端逻辑"""
     from rapid_doc.backend.pipeline.model_json_to_middle_json import result_to_middle_json as pipeline_result_to_middle_json
+    from rapid_doc.backend.pipeline.page_orientation import restore_model_coordinates
     from rapid_doc.backend.pipeline.pipeline_analyze import doc_analyze as pipeline_doc_analyze
 
     local_image_dirs = []
@@ -331,7 +332,10 @@ def _process_pipeline(
         for active_idx, model_list in enumerate(infer_results):
             original_idx = active_indexes[active_idx]
             if f_dump_model_output:
-                model_json_list[original_idx].extend(copy.deepcopy(model_list))
+                output_models = copy.deepcopy(model_list)
+                for model_page in output_models:
+                    restore_model_coordinates(model_page)
+                model_json_list[original_idx].extend(output_models)
 
             tmp_middle_json = pipeline_result_to_middle_json(
                 model_list, all_image_lists[active_idx], all_pdf_docs[active_idx], image_writers[original_idx],

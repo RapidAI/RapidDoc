@@ -1,0 +1,181 @@
+import numpy as np
+from shapely import Polygon, make_valid
+
+from ...utils.typings import PP_DOCLAYOUTV2_layout_merge_bboxes_mode, RapidLayoutOutput
+
+
+def page_quarter_turns(warp):
+    roll, confidence = warp[:2]
+    if not np.isfinite([roll, confidence]).all() or not 0.9 <= confidence <= 1:
+        return 0
+    return -round(float(roll) / 90) % 4
+
+
+def _remove_cycles(edges):
+    # Remove the weakest successor edge from each cycle, as in PaddleX.
+    while True:
+        state = [0] * len(edges)
+        path = []
+
+        def visit(node):
+            state[node] = 1
+            path.append(node)
+            for target in edges[node]:
+                if state[target] == 1:
+                    cycle = path[path.index(target):]
+                    return list(zip(cycle, cycle[1:] + [target]))
+                if state[target] == 0 and (cycle := visit(target)):
+                    return cycle
+            path.pop()
+            state[node] = 2
+            return None
+
+        for node in range(len(edges)):
+            if state[node] == 0 and (cycle := visit(node)):
+                source, target = min(cycle, key=lambda edge: edges[edge[0]][edge[1]])
+                del edges[source][target]
+                break
+        else:
+            return
+
+
+def _reading_order(query_ids, relative, successor):
+    # PaddleX S2R: decode unique queries, then map ranks back to detection rows.
+    queries, inverse = np.unique(query_ids, return_inverse=True)
+    indices = np.ix_(queries, queries)
+    pairwise = relative[indices]
+    weights = np.exp(-np.abs(pairwise))
+    scores = np.where(pairwise >= 0, 1.0, weights) / (1.0 + weights)
+    np.fill_diagonal(scores, 0.0)
+    direct = successor[indices]
+    edges = [
+        {int(j): row[j] for j in np.flatnonzero(row > 0) if j != i}
+        for i, row in enumerate(direct)
+    ]
+    _remove_cycles(edges)
+
+    votes = scores.sum(axis=0)
+    parents = list(range(len(queries)))
+    indegree = [0] * len(queries)
+
+    def root(node):
+        while parents[node] != node:
+            node = parents[node]
+        return node
+
+    for source, outgoing in enumerate(edges):
+        for target in outgoing:
+            parents[root(source)] = root(target)
+            indegree[target] += 1
+    components = {}
+    for node in range(len(queries)):
+        components.setdefault(root(node), []).append(node)
+
+    order = []
+    for nodes in sorted(components.values(), key=lambda nodes: votes[nodes].mean()):
+        ready = [node for node in nodes if indegree[node] == 0]
+        while ready:
+            best = max(ready, key=lambda node: (sum(float(scores[node, j]) for j in ready), -node))
+            ready.remove(best)
+            order.append(best)
+            for target in edges[best]:
+                indegree[target] -= 1
+                if indegree[target] == 0:
+                    ready.append(target)
+    return np.argsort(order)[inverse]
+
+
+def _decode_page(rows, queries, relative, successor, image, labels, threshold, shape_mode):
+    height, width = image.shape[:2]
+    keep = []
+    for i, row in enumerate(rows):
+        if not np.isfinite(row).all() or not 0 <= row[0] < len(labels) or row[0] != int(row[0]):
+            continue
+        minimum = threshold.get(int(row[0]), 0.5) if isinstance(threshold, dict) else threshold
+        if row[1] > minimum:
+            keep.append(i)
+    if not keep:
+        return RapidLayoutOutput(img=image, boxes=[], class_names=[], scores=[], orders=[])
+
+    rows = rows[keep]
+    ranks = _reading_order(queries[keep], relative, successor)
+    classes = rows[:, 0].astype(int)
+    quads = rows[:, 2:].reshape(-1, 4, 2)
+    polygons = [make_valid(Polygon(quad)) for quad in quads]
+    areas = [polygon.area for polygon in polygons]
+    bounds = [polygon.bounds for polygon in polygons]
+    intersections = {}
+
+    def intersection(i, j):
+        x0, y0, x1, y1 = bounds[i]
+        u0, v0, u1, v1 = bounds[j]
+        if x1 <= u0 or u1 <= x0 or y1 <= v0 or v1 <= y0:
+            return 0.0
+        key = (min(i, j), max(i, j))
+        if key not in intersections:
+            intersections[key] = polygons[i].intersection(polygons[j]).area
+        return intersections[key]
+
+    selected = []
+    for i in sorted(range(len(rows)), key=lambda i: (rows[i, 1], i), reverse=True):
+        if any(
+            (overlap := intersection(i, j)) >=
+            (0.6 if classes[i] == classes[j] else 0.98) * (areas[i] + areas[j] - overlap)
+            for j in selected if areas[i] > 0 and areas[j] > 0
+        ):
+            continue
+        selected.append(i)
+
+    area_limit = width * height * (0.82 if width > height else 0.93)
+    selected = [
+        i for i in selected if labels[classes[i]] != "image" or areas[i] <= area_limit
+    ] or selected
+    large = [i for i in selected if PP_DOCLAYOUTV2_layout_merge_bboxes_mode.get(classes[i]) == "large"]
+    selected = [
+        i for i in selected
+        if areas[i] > 0 and not any(i != j and intersection(i, j) >= 0.9 * areas[i] for j in large)
+    ]
+    selected.sort(key=lambda i: (ranks[i], -rows[i, 1], i))
+
+    boxes, points, names, scores = [], [], [], []
+    for i in selected:
+        quad = np.clip(quads[i], [0, 0], [width, height])
+        x0, y0 = np.clip(np.rint(quads[i].min(axis=0)), [0, 0], [width, height])
+        x1, y1 = np.clip(np.rint(quads[i].max(axis=0)), [0, 0], [width, height])
+        if x0 >= x1 or y0 >= y1:
+            continue
+        boxes.append([x0, y0, x1, y1])
+        points.append(quad.tolist())
+        names.append(labels[classes[i]])
+        scores.append(float(rows[i, 1]))
+    return RapidLayoutOutput(
+        img=image, boxes=boxes, polygon_points=None if shape_mode == "rect" else points,
+        class_names=names, scores=scores, orders=list(range(len(boxes))),
+    )
+
+
+def decode_v4(outputs, images, labels, threshold, shape_mode):
+    if len(outputs) != 6:
+        raise ValueError("PP-DocLayoutV4 requires six ONNX outputs")
+    rows, counts, queries, relative, successor, warp = outputs
+    batch = len(images)
+    if (
+        rows.ndim != 2 or rows.shape[1] != 10 or counts.shape != (batch,)
+        or queries.ndim != 2 or queries.shape[0] != batch
+        or relative.shape != (batch, queries.shape[1], queries.shape[1])
+        or successor.shape != relative.shape or warp.shape != (batch, 5) or sum(counts) != len(rows)
+        or np.any(counts < 0) or np.any(counts > queries.shape[1])
+        or np.any(queries < 0) or np.any(queries >= queries.shape[1])
+    ):
+        raise ValueError("Invalid PP-DocLayoutV4 ONNX output dimensions or query indices")
+
+    results = []
+    start = 0
+    for i, count in enumerate(counts):
+        end = start + int(count)
+        results.append(_decode_page(
+            rows[start:end], queries[i, :count], relative[i], successor[i],
+            images[i], labels, threshold, shape_mode,
+        ))
+        start = end
+    return results

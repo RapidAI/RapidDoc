@@ -162,7 +162,11 @@ impl ModelPlan {
         let layout = text(l, "model_type", "pp_doclayoutv3");
         if !matches!(
             layout,
-            "pp_doclayoutv3" | "pp_doclayoutv2" | "pp_doclayout_plus_l" | "docvortex_rule"
+            "pp_doclayoutv4"
+                | "pp_doclayoutv3"
+                | "pp_doclayoutv2"
+                | "pp_doclayout_plus_l"
+                | "docvortex_rule"
         ) {
             return Err(unsupported(format!("Unsupported layout model: {layout}")));
         }
@@ -247,6 +251,9 @@ impl ModelPlan {
             if !matches!(layout, "pp_doclayoutv3" | "docvortex_rule") {
                 m.model_id = layout.into();
             }
+            if layout == "pp_doclayoutv4" {
+                m.optimize = false;
+            }
             let m = models.get_mut("formula_model").unwrap();
             m.path = option_path(f, "model_dir_or_path");
             if formula != "pp_formulanet_plus_m" {
@@ -320,7 +327,10 @@ impl ModelPlan {
                 roles.push("fallback_table_model");
             }
         }
-        if r.doc_orientation_classify && !roles.contains(&"orientation") {
+        if r.doc_orientation_classify
+            && !r.uses_layout_orientation()
+            && !roles.contains(&"orientation")
+        {
             roles.push("orientation");
         }
         if r.seal_enabled {

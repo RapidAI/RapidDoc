@@ -104,7 +104,7 @@ class OpenVINOInferSession(InferSession):
                         self.infer_request.set_tensor(name, ov.Tensor(scale_factor))
                     elif name == "im_shape":
                         h, w = input_content.shape[-2:]
-                        im_shape = np.array([[h, w]], dtype=np.float32)
+                        im_shape = np.tile(np.array([[h, w]], dtype=np.float32), (input_content.shape[0], 1))
                         self.infer_request.set_tensor(name, ov.Tensor(im_shape))
             else:
                 input_tensor_name = self.input_tensor.get_any_name()

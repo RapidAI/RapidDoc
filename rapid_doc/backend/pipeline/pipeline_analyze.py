@@ -290,6 +290,9 @@ def doc_analyze(
         result = results[i]
 
         page_info_dict = {'page_no': page_idx, 'width': pil_img.width, 'height': pil_img.height}
+        quarter_turns = all_pdf_docs[pdf_idx][page_idx].pop("_layout_quarter_turns", 0)
+        if quarter_turns:
+            page_info_dict["_layout_quarter_turns"] = quarter_turns
         page_dict = {'layout_dets': result, 'page_info': page_info_dict}
 
         infer_results[pdf_idx].append(page_dict)

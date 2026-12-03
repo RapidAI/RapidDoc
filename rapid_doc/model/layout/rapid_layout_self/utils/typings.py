@@ -144,6 +144,7 @@ class ModelType(Enum):
     PP_DOCLAYOUT_PLUS_L = "pp_doclayout_plus_l"
     PP_DOCLAYOUTV2 = "pp_doclayoutv2"
     PP_DOCLAYOUTV3 = "pp_doclayoutv3"
+    PP_DOCLAYOUTV4 = "pp_doclayoutv4"
     PP_DOCLAYOUT_L = "pp_doclayout_l"
     PP_DOCLAYOUT_M = "pp_doclayout_m"
     PP_DOCLAYOUT_S = "pp_doclayout_s"
@@ -179,6 +180,7 @@ class RapidLayoutOutput:
     scores: Optional[List[float]] = None
     orders: Optional[List[int]] = None
     elapse: Optional[float] = None
+    quarter_turns: int = 0
 
     def vis(self, save_path: Union[str, Path, None] = None) -> Optional[np.ndarray]:
         if self.img is None or self.boxes is None:

@@ -16,6 +16,7 @@ type Polygon = unsafe extern "C" fn(Ptr, Ptr, *mut Ptr, c_uint) -> Ptr;
 type Destroy = unsafe extern "C" fn(Ptr, Ptr);
 type Valid = unsafe extern "C" fn(Ptr, Ptr) -> c_char;
 type Buffer = unsafe extern "C" fn(Ptr, Ptr, f64, c_int) -> Ptr;
+type MakeValid = unsafe extern "C" fn(Ptr, Ptr) -> Ptr;
 type Binary = unsafe extern "C" fn(Ptr, Ptr, Ptr) -> Ptr;
 type Area = unsafe extern "C" fn(Ptr, Ptr, *mut f64) -> c_int;
 fn error(message: impl ToString) -> Error {
@@ -48,6 +49,7 @@ pub struct Context {
     destroy_seq: Destroy,
     valid: Valid,
     buffer: Buffer,
+    make_valid: Option<MakeValid>,
     intersection: Binary,
     union: Binary,
     area: Area,
@@ -104,6 +106,10 @@ impl Context {
             let destroy_seq = symbol!("GEOSCoordSeq_destroy_r", Destroy);
             let valid = symbol!("GEOSisValid_r", Valid);
             let buffer = symbol!("GEOSBuffer_r", Buffer);
+            let make_valid = library
+                .get::<MakeValid>(b"GEOSMakeValid_r\0")
+                .ok()
+                .map(|symbol| *symbol);
             let intersection = symbol!("GEOSIntersection_r", Binary);
             let union = symbol!("GEOSUnion_r", Binary);
             let area = symbol!("GEOSArea_r", Area);
@@ -124,6 +130,7 @@ impl Context {
                 destroy_seq,
                 valid,
                 buffer,
+                make_valid,
                 intersection,
                 union,
                 area,
@@ -194,6 +201,24 @@ impl Context {
             }
         }
     }
+    pub(super) fn repaired_polygon(&self, points: &[[f64; 2]]) -> Result<Geometry<'_>, Error> {
+        let mut polygon = self.make_polygon(points, false)?;
+        unsafe {
+            if (self.valid)(self.context, polygon.ptr) == 0 {
+                let repaired = if let Some(make_valid) = self.make_valid {
+                    make_valid(self.context, polygon.ptr)
+                } else {
+                    (self.buffer)(self.context, polygon.ptr, 0., 16)
+                };
+                if repaired.is_null() {
+                    return Err(error("Polygon repair failed"));
+                }
+                (self.destroy)(self.context, polygon.ptr);
+                polygon.ptr = repaired;
+            }
+        }
+        Ok(polygon)
+    }
     /// Seal crops deliberately retain the original invalid-polygon rectangle fallback.
     pub fn seal_overlap(&self, a: &[[f64; 2]], b: &[[f64; 2]]) -> Result<Option<f64>, Error> {
         unsafe {
@@ -262,9 +287,23 @@ impl Context {
         }
     }
 }
-struct Geometry<'a> {
+pub(super) struct Geometry<'a> {
     ptr: Ptr,
     context: &'a Context,
+}
+impl Geometry<'_> {
+    pub(super) fn area(&self) -> Result<f64, Error> {
+        self.context.area(self.ptr)
+    }
+
+    pub(super) fn intersection_area(&self, other: &Self) -> Result<f64, Error> {
+        let context = self.context;
+        let ptr = unsafe { (context.intersection)(context.context, self.ptr, other.ptr) };
+        if ptr.is_null() {
+            return Err(error("Intersection failed"));
+        }
+        Self { ptr, context }.area()
+    }
 }
 impl Drop for Geometry<'_> {
     fn drop(&mut self) {

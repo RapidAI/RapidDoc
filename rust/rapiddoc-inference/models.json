@@ -38,6 +38,11 @@
       "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/layout/PP-DocLayoutV3/pp_doclayoutv3.onnx",
       "sha256": "b9a2759e51ee2cc9d98f10cea21caf5862043b882b5f57c683eaf6fa247196a3"
     },
+    "pp_doclayoutv4": {
+      "filename": "pp_doclayoutv4.onnx",
+      "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/layout/PP-DocLayoutV4/pp_doclayoutv4.onnx",
+      "sha256": "2b91b34bb858f50abb36a7ee180f261b20fbdd4a113c8fa60975d9e72456024c"
+    },
     "pp_formulanet_plus_m": {
       "filename": "pp_formulanet_plus_m.onnx",
       "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/v1.0.1/formula/PP-FormulaNet_plus-M/pp_formulanet_plus_m.onnx",

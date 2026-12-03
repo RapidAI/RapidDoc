@@ -11,14 +11,16 @@ InputType = Union[str, np.ndarray, bytes, Path]
 class PPPreProcess:
     def __init__(self, img_size: Tuple[int, int], model_type: ModelType):
         self.size = img_size
-        if model_type in [ModelType.PP_DOCLAYOUT_L, ModelType.PP_DOCLAYOUT_PLUS_L, ModelType.PP_DOCLAYOUTV2, ModelType.PP_DOCLAYOUTV3]:
+        self.identity_normalization = model_type in (
+            ModelType.PP_DOCLAYOUTV2, ModelType.PP_DOCLAYOUTV3, ModelType.PP_DOCLAYOUTV4,
+        )
+        if self.identity_normalization or model_type in (ModelType.PP_DOCLAYOUT_L, ModelType.PP_DOCLAYOUT_PLUS_L):
             self.mean = np.array([0, 0, 0])
             self.std = np.array([1.0, 1.0, 1.0])
         else:
             self.mean = np.array([0.485, 0.456, 0.406])
             self.std = np.array([0.229, 0.224, 0.225])
         self.scale = 1 / 255.0
-        self.identity_normalization = model_type in (ModelType.PP_DOCLAYOUTV2, ModelType.PP_DOCLAYOUTV3)
 
     def __call__(self, img: Optional[np.ndarray] = None) -> np.ndarray:
         if img is None:

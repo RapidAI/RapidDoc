@@ -10,6 +10,10 @@ pp_doclayoutv3:
   model_dir_or_path: https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/layout/PP-DocLayoutV3/pp_doclayoutv3.onnx
   SHA256: b9a2759e51ee2cc9d98f10cea21caf5862043b882b5f57c683eaf6fa247196a3
 
+pp_doclayoutv4:
+  model_dir_or_path: https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/layout/PP-DocLayoutV4/pp_doclayoutv4.onnx
+  SHA256: 2b91b34bb858f50abb36a7ee180f261b20fbdd4a113c8fa60975d9e72456024c
+
 pp_doclayout_l:
   model_dir_or_path: https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/v1.0.0/layout/PP-DocLayout-L/pp_doclayout_l.onnx
   SHA256: 116d4a65052187be1ed408d6286fc5a5a07de361a1c85969d633d7ca56a73c05

@@ -10,6 +10,8 @@ from rapid_doc.utils.config_reader import get_device
 from rapid_doc.utils.enum_class import CategoryId
 from rapid_doc.utils.boxbase import calculate_iou
 
+ORDERED_PP_MODELS = (ModelType.PP_DOCLAYOUTV2, ModelType.PP_DOCLAYOUTV3, ModelType.PP_DOCLAYOUTV4)
+
 class RapidLayoutModel(object):
     def __init__(self, layout_config=None):
         layout_config = layout_config or {}
@@ -73,7 +75,7 @@ class RapidLayoutModel(object):
         return self.batch_predict(images=[image], batch_size=1)[0]
 
     def batch_predict(self, images: list, batch_size: int, page_dicts: list | None = None,
-                      include_formula: bool = True, include_seal: bool = True) -> list:
+                      include_formula: bool = True, include_seal: bool = True, *, orient_pages=None) -> list:
         if self.docvortex_mode != "off":
             if page_dicts is None or len(page_dicts) != len(images):
                 raise ValueError("docvortex_rule requires one PDF page dictionary per image")
@@ -161,8 +163,14 @@ class RapidLayoutModel(object):
         #     path = output_dir / f"{ii}.png"
         #     cv2.imwrite(str(path), image)
 
-        all_results = self.model(img_contents=images, batch_size=batch_size, tqdm_enable=True)
+        orientation = {"orient_pages": orient_pages} if orient_pages is not None else {}
+        all_results = self.model(img_contents=images, batch_size=batch_size, tqdm_enable=True, **orientation)
         for img_idx, results in enumerate(all_results):
+            if results.quarter_turns:
+                # The OCR and assembly stages consume the same upright frame as layout.
+                images[img_idx] = results.img
+                page_dicts[img_idx]["_layout_quarter_turns"] = results.quarter_turns
+                page_dicts[img_idx]["rotate_label"] = str(results.quarter_turns * 90)
             # results.vis(r"layout_vis.png")
             layout_res = []
             boxes, scores, class_names = results.boxes, results.scores, results.class_names
@@ -174,7 +182,7 @@ class RapidLayoutModel(object):
                 xmin, ymin, xmax, ymax = [p for p in xyxy]
                 if self.model_type == ModelType.PP_DOCLAYOUT_PLUS_L:
                     category_id = self.pp_doclayout_plus_cls_dict[cla]
-                elif self.model_type in [ModelType.PP_DOCLAYOUTV2, ModelType.PP_DOCLAYOUTV3]:
+                elif self.model_type in ORDERED_PP_MODELS:
                     category_id = self.pp_doclayoutv2_cls_dict[cla]
                 elif self.model_type == ModelType.DOCLAYOUT_DOCSTRUCTBENCH:
                     if cla == 'isolate_formula':
@@ -192,7 +200,7 @@ class RapidLayoutModel(object):
                     "score": round(float(conf), 3)
                 })
 
-            if self.model_type not in [ModelType.PP_DOCLAYOUTV2, ModelType.PP_DOCLAYOUTV3]:
+            if self.model_type not in ORDERED_PP_MODELS:
                 # 行内公式判断
                 temp_results = self.check_inline_formula(temp_results)
 

@@ -47,6 +47,8 @@ pub mod layout_geos;
 pub mod layout_polygons;
 #[path = "layout/post.rs"]
 pub mod layout_post;
+#[path = "layout/v4.rs"]
+mod layout_v4;
 pub mod magika;
 pub mod model_store;
 #[path = "runtime/named.rs"]
@@ -276,6 +278,37 @@ impl Model {
             pixel.swap(0, 2);
         }
         self.layout_raw_rgb(&rgb, width, height)
+    }
+
+    pub fn layout_v4_rgb(
+        &mut self,
+        rgb: &[u8],
+        width: usize,
+        height: usize,
+        threshold: f32,
+        mode: &str,
+        geos: Option<&Path>,
+    ) -> Result<Vec<serde_json::Value>, Error> {
+        self.layout_v4_rgb_with_orientation(rgb, width, height, threshold, mode, geos)
+            .map(|(regions, _)| regions)
+    }
+
+    /// Returns V4 regions and the number of counterclockwise quarter turns to apply.
+    pub fn layout_v4_rgb_with_orientation(
+        &mut self,
+        rgb: &[u8],
+        width: usize,
+        height: usize,
+        threshold: f32,
+        mode: &str,
+        geos: Option<&Path>,
+    ) -> Result<(Vec<serde_json::Value>, u8), Error> {
+        let dictionary = self.character_dictionary()?;
+        let labels = dictionary.lines().collect::<Vec<_>>();
+        let inputs = self.layout_inputs_rgb(rgb, width, height)?;
+        self.run_named_with(inputs, |outputs| {
+            layout_v4::decode(outputs, &labels, width, height, threshold, mode, geos)
+        })
     }
 
     /// Layout tensor preparation from the original RGB byte order, without PNG decode.

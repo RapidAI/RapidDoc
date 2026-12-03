@@ -4,6 +4,7 @@
 """
 import os
 import re
+from contextlib import nullcontext
 from tqdm import tqdm
 from rapid_doc.backend.utils.html_image_utils import replace_inline_base64_img_src
 
@@ -13,6 +14,7 @@ from rapid_doc.utils.char_utils import full_to_half
 from rapid_doc.utils.config_reader import get_device, get_formula_enable
 from rapid_doc.backend.pipeline.model_init import AtomModelSingleton
 from rapid_doc.backend.pipeline.para_split import para_split
+from rapid_doc.backend.pipeline.page_orientation import upright_page, restore_page_coordinates
 from rapid_doc.utils.block_pre_proc import prepare_block_bboxes, process_groups
 from rapid_doc.utils.block_sort import sort_blocks_by_bbox
 from rapid_doc.utils.cut_image import cut_image_and_table
@@ -438,6 +440,7 @@ def result_to_middle_json(
         ocr_config=ocr_config,
     )
     use_vl_ocr = isinstance(ocr_model, CustomBaseModel)
+    rotated_pages = {}
     
     try:
         for page_index, page_model_info in tqdm(enumerate(model_list), total=len(model_list), desc="Processing pages"):
@@ -445,11 +448,20 @@ def result_to_middle_json(
             image_dict = images_list[page_index]
             page_ocr_enabled = ocr_enable[page_index] if isinstance(ocr_enable, tuple) else ocr_enable
 
-            page_info = page_model_info_to_page_info(
-                page_model_info, image_dict, page_dict, image_writer, page_index + batch_idx * pdf_pages_batch,
-                ocr_enable=page_ocr_enabled, formula_enabled=formula_enabled,
-                image_config=image_config, use_vl_ocr=use_vl_ocr
-            )
+            turns = page_model_info.get("page_info", {}).get("_layout_quarter_turns", 0)
+            image_context = nullcontext()
+            if turns:
+                rotated_pages[page_index] = (tuple(map(int, page_dict["size"])), turns)
+                image, page_dict = upright_page(image_dict["img_pil"], page_dict, turns)
+                image_context = image
+                image_dict = {**image_dict, "img_pil": image}
+
+            with image_context:
+                page_info = page_model_info_to_page_info(
+                    page_model_info, image_dict, page_dict, image_writer, page_index + batch_idx * pdf_pages_batch,
+                    ocr_enable=page_ocr_enabled, formula_enabled=formula_enabled,
+                    image_config=image_config, use_vl_ocr=use_vl_ocr
+                )
 
             if page_info is None:
                 page_w, page_h = map(int, page_dict['size'])
@@ -490,6 +502,9 @@ def result_to_middle_json(
     
     # 表格跨页合并
     cross_page_table_merge(middle_json["pdf_info"])
+
+    for page_index, (original_size, turns) in rotated_pages.items():
+        restore_page_coordinates(middle_json["pdf_info"][page_index], original_size, turns)
     
     # 清理内存
     if os.getenv('MINERU_DONOT_CLEAN_MEM') is None:

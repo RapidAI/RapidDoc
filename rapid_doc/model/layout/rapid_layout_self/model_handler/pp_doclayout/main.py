@@ -8,6 +8,7 @@ from ...utils.typings import RapidLayoutOutput, PP_DOCLAYOUT_PLUS_L_layout_merge
 from ..base import BaseModelHandler
 from .post_process import PPPostProcess
 from .pre_process import PPPreProcess
+from .v4 import decode_v4, page_quarter_turns
 from ..utils import ModelType
 
 class PPDocLayoutModelHandler(BaseModelHandler):
@@ -22,6 +23,8 @@ class PPDocLayoutModelHandler(BaseModelHandler):
             target_size = (800, 800)
             layout_unclip_ratio = [1.0, 1.0]
             layout_merge_bboxes_mode = PP_DOCLAYOUTV2_layout_merge_bboxes_mode
+        elif model_type == ModelType.PP_DOCLAYOUTV4:
+            target_size = (800, 800)
         elif model_type == ModelType.PP_DOCLAYOUT_S:
             target_size = (480, 480)
         else:
@@ -35,8 +38,7 @@ class PPDocLayoutModelHandler(BaseModelHandler):
 
         self.session = session
 
-    def __call__(self, ori_img_list: List[np.ndarray]) -> List[RapidLayoutOutput]:
-        s1 = time.perf_counter()
+    def _infer(self, ori_img_list):
         # 1、前置处理
         img_inputs = []
         scale_factor_inputs = []
@@ -52,7 +54,34 @@ class PPDocLayoutModelHandler(BaseModelHandler):
         img_inputs = np.concatenate(img_inputs, axis=0) # 拼接 batch
         scale_factor_inputs = np.array(scale_factor_inputs, np.float32)
         # 2、推理
-        batch_preds = self.session(img_inputs, scale_factor_inputs)
+        return self.session(img_inputs, scale_factor_inputs)
+
+    def __call__(self, ori_img_list: List[np.ndarray], orient_pages=None) -> List[RapidLayoutOutput]:
+        s1 = time.perf_counter()
+        batch_preds = self._infer(ori_img_list)
+        if self.model_type == ModelType.PP_DOCLAYOUTV4:
+            outputs = decode_v4(
+                batch_preds, ori_img_list, self.pp_postprocess.labels,
+                self.pp_postprocess.conf_thres, self.layout_shape_mode,
+            )
+            if orient_pages is not None:
+                turns = [
+                    (i, k) for i, enabled in enumerate(orient_pages)
+                    if enabled and (k := page_quarter_turns(batch_preds[5][i]))
+                ]
+                if turns:
+                    rotated = [np.ascontiguousarray(np.rot90(ori_img_list[i], k)) for i, k in turns]
+                    corrected = decode_v4(
+                        self._infer(rotated), rotated, self.pp_postprocess.labels,
+                        self.pp_postprocess.conf_thres, self.layout_shape_mode,
+                    )
+                    for (i, k), output in zip(turns, corrected):
+                        if output.boxes:
+                            output.quarter_turns = k
+                            outputs[i] = output
+            for output in outputs:
+                output.elapse = time.perf_counter() - s1
+            return outputs
         # 3、后处理
         batch_outputs = self._format_output(batch_preds)
         result_list = []

@@ -21,6 +21,7 @@ from .model_list import AtomicModel
 from ..utils.utils import remove_layout_in_ori_images, filter_overlap_boxes, _expand_formula_crop_res
 from ..._vendor.docvortex_core.foundation._text import build_tagged_formula_content
 from ...model.custom import CustomBaseModel
+from ...model.layout.rapid_layout_self import ModelType
 from ...utils.bbox_utils import normalize_to_int_bbox
 from ...utils.boxbase import get_rotate_image, restore_poly
 from ...utils.checkbox_det_cls import checkbox_predict
@@ -118,7 +119,15 @@ class BatchAnalyze:
 
         # 图片方向矫正
         img_ori_orientation_list = []
-        if self.use_doc_orientation_classify:
+        orient_pages = None
+        if (self.use_doc_orientation_classify
+                and self.layout_config.get("model_type") in (ModelType.PP_DOCLAYOUTV4, "pp_doclayoutv4")
+                and self.model.layout_model.docvortex_mode == "off"):
+            orient_pages = [
+                bool(ocr_enable and self.use_det_mode != "txt" and not page.get("chars"))
+                for _, _, ocr_enable, _, page in images_with_extra_info
+            ]
+        elif self.use_doc_orientation_classify:
             img_orientation_cls_model = atom_model_manager.get_atom_model(
                 atom_model_name=AtomicModel.ImgOrientationCls,
             )
@@ -131,7 +140,7 @@ class BatchAnalyze:
                 img_ori_orientation_list.append((h, w, rotate_label))
 
         # 1. 版面识别
-        images_layout_res = self._run_layout_detection(np_images, pdf_dict_list, scale_list)
+        images_layout_res = self._run_layout_detection(np_images, pdf_dict_list, scale_list, orient_pages)
         # 2. 收集各类型检测区域
         ocr_res_all_page, table_res_all_page, formula_res_all_page = self._collect_detection_regions(
             images_layout_res, np_images, images_with_extra_info
@@ -186,12 +195,15 @@ class BatchAnalyze:
         self,
         np_images: List[np.ndarray],
         pdf_dict_list: List[Dict],
-        scale_list: List[float]
+        scale_list: List[float],
+        orient_pages=None,
     ) -> List[List[Dict]]:
         """执行版面检测"""
+        kwargs = {"orient_pages": orient_pages} if orient_pages and any(orient_pages) else {}
         images_layout_res = self.model.layout_model.batch_predict(
             np_images, self.layout_base_batch_size, page_dicts=pdf_dict_list,
             include_formula=self.formula_enable, include_seal=self.seal_enable,
+            **kwargs,
         )
         images_layout_res = [
             item if '_docvortex_layout' in page_dict else filter_overlap_boxes(item, self.use_custom_ocr)

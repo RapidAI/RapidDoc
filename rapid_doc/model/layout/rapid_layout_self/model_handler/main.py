@@ -30,5 +30,7 @@ class ModelHandler:
 
         raise ValueError(f"{model_type.value} is not supported!")
 
-    def __call__(self, img_list: List[np.ndarray]) -> List[RapidLayoutOutput]:
-        return self.model_processors(img_list)
+    def __call__(self, img_list: List[np.ndarray], orient_pages=None) -> List[RapidLayoutOutput]:
+        if orient_pages is None:
+            return self.model_processors(img_list)
+        return self.model_processors(img_list, orient_pages=orient_pages)
