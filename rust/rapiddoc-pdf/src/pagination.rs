@@ -8,6 +8,7 @@ use rapiddoc_core::{Error, ErrorCode, Limits, Rect};
 use serde::Serialize;
 use std::{borrow::Cow, collections::HashSet, io::Write, path::Path};
 mod vector;
+mod single_image;
 
 const MAX_WIDTH: f64 = 1440.;
 const MAX_PIXELS: usize = 100_000_000;
@@ -38,7 +39,8 @@ pub enum LongPageStrategy {
     /// Require verified vector slices, keeping the original PDF on failure.
     #[default]
     Vector,
-    /// Try vector pagination first, then retry the document with raster pagination.
+    /// Extract eligible full-page images, try vectors on other long pages, and
+    /// retry those other pages with raster pagination if necessary.
     Auto,
     /// Render eligible long pages as lossless image slices.
     Raster,
@@ -78,6 +80,7 @@ pub enum PaginationStrategy {
     Passthrough,
     RenderPage,
     VectorSplit,
+    ExtractImage,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -439,7 +442,19 @@ fn prepare<'a>(
                     continue;
                 }
                 let remaining = max_pages - mappings.len() - (pages.len() - index - 1);
-                if strategy == PaginationStrategy::VectorSplit {
+                let extracted = if options.strategy == LongPageStrategy::Auto {
+                    single_image::prepare(
+                        &doc,
+                        &source,
+                        &links,
+                        options,
+                        remaining,
+                        &mut pixels_left,
+                    )?
+                } else {
+                    None
+                };
+                if extracted.is_none() && strategy == PaginationStrategy::VectorSplit {
                     let operations = vector::read_operations(&doc, &source)
                         .map_err(PaginationError::from_vector)?;
                     let (ranges, checks) = native
@@ -486,27 +501,27 @@ fn prepare<'a>(
                     omitted_links += omitted;
                     continue;
                 }
-                let slices = native.with_page(index, |page| {
-                    Ok(render_slices(
-                        page,
-                        &source,
-                        &links,
-                        options,
-                        limits,
-                        remaining,
-                        &mut pixels_left,
-                    ))
-                })??;
+                let (slices, image_strategy) = if let Some(slices) = extracted {
+                    (slices, PaginationStrategy::ExtractImage)
+                } else {
+                    let slices = native.with_page(index, |page| {
+                        Ok(render_slices(
+                            page,
+                            &source,
+                            &links,
+                            options,
+                            limits,
+                            remaining,
+                            &mut pixels_left,
+                        ))
+                    })??;
+                    (slices, PaginationStrategy::RenderPage)
+                };
                 for slice in slices {
                     let range = slice.range;
                     let id = write_slice(&mut doc, root, source.width, slice, &links);
                     kids.push(id.into());
-                    mappings.push(mapping(
-                        mappings.len(),
-                        index,
-                        range,
-                        PaginationStrategy::RenderPage,
-                    ));
+                    mappings.push(mapping(mappings.len(), index, range, image_strategy));
                 }
                 omitted_links += omitted;
             }

@@ -202,7 +202,7 @@ mod pagination_tests {
         let mappings: Vec<_> = [
             PaginationStrategy::Passthrough,
             PaginationStrategy::Passthrough,
-            PaginationStrategy::RenderPage,
+            PaginationStrategy::ExtractImage,
         ]
         .into_iter()
         .enumerate()
@@ -320,7 +320,7 @@ fn classify_prepared_pages(
         .map(|mapping| {
             let index = mapping.output_page_index;
             match mapping.strategy {
-                PaginationStrategy::RenderPage => Ok(false),
+                PaginationStrategy::RenderPage | PaginationStrategy::ExtractImage => Ok(false),
                 PaginationStrategy::Passthrough | PaginationStrategy::VectorSplit => {
                     classify_native_text(library, data, index, index + 1, progress)
                 }

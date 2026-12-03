@@ -49,7 +49,7 @@ parsed = RapidDoc()(result, parse_method="auto")
 
 传入 PDF 字节仍使用原有的文档级判断。显式指定 `txt` 或 `ocr` 时使用指定模式。
 
-Rust SDK 用 `paginate_long_page_pdf` 准备长页 PDF。默认使用 `LongPageStrategy::Vector`，保留文字层并校验字符坐标。可用 `Auto` 在矢量分页失败时对整份文档重试栅格分页，或用 `Raster` 直接生成图像切片。普通页沿用原页内容。
+Rust SDK 用 `paginate_long_page_pdf` 准备长页 PDF。默认使用 `LongPageStrategy::Vector`，保留文字层并校验字符坐标。`Auto` 优先无损切分符合条件的整页单图 PDF，并对其他长页尝试矢量分页，失败时重试栅格分页。`Raster` 直接生成图像切片。普通页沿用原页内容。
 
 ```rust
 use rapiddoc::pagination::{paginate_long_page_pdf, LongPagePaginationOptions, LongPageStrategy};
@@ -65,6 +65,8 @@ let parsed = engine.parse_prepared_pdf(&result, &ParseOptions::default(), &mut |
 ```
 
 `page_mappings` 记录实际分页策略和源坐标。未能分页时，`pdf_bytes` 为原件，`reason` 说明原因。解析阶段的 `auto` 逐页选择原生文字或 OCR，结果记录在 `metadata["page_text_routes"]`。
+
+单图无损提取支持铺满页面、等比例放置的 8 位 RGB 或灰度图像，接受无压缩、Flate 和符合条件的 JPEG。切片沿贯穿全宽的近白空带切分，`strategy` 为 `extract_image`，解析时走 OCR。多张图、裁剪或文字叠层由其他分页路径处理。
 
 Rust 入口按同样的空带规则分页，保留普通页和可映射的外部链接。带未支持结构或无安全切点时，`reason` 说明原因，`pdf_bytes` 指向原件。
 

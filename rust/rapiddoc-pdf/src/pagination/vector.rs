@@ -165,6 +165,13 @@ pub(super) fn read_operations(
             }
         }
     }
+    read_content_operations(doc, page)
+}
+
+pub(super) fn read_content_operations(
+    doc: &Document,
+    page: &Dictionary,
+) -> ResultOrOriginal<Vec<Operation>> {
     let contents = page
         .get_deref(b"Contents", doc)
         .map_err(|_| Skip("empty_long_page"))?;
@@ -233,7 +240,7 @@ pub(super) fn read_operations(
     Ok(content.operations)
 }
 
-fn decode_ascii85(input: &[u8]) -> ResultOrOriginal<Vec<u8>> {
+pub(super) fn decode_ascii85(input: &[u8]) -> ResultOrOriginal<Vec<u8>> {
     let input = input.trim_ascii();
     let input = input.strip_prefix(b"<~").unwrap_or(input);
     let input = input
