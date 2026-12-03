@@ -106,11 +106,12 @@ def _has_widespread_sampled_page_issue(text_samples, is_bad_page) -> bool:
     return sum(bool(is_bad_page(sample)) for sample in text_samples) >= required_pages
 
 
-def classify(pdf_bytes):
+def classify(pdf_bytes, *, page_index=None):
     """
     Fast PDF classification path.
 
     The path uses pdfium + pypdf to detect text PDFs and garbled PDFs.
+    When page_index is supplied, apply the same evidence checks to that page.
 
     Returns:
         "txt" if the PDF can be parsed as text, otherwise "ocr".
@@ -125,7 +126,10 @@ def classify(pdf_bytes):
             if page_count == 0:
                 return "ocr"
 
-            page_indices = get_sample_page_indices(page_count, MAX_SAMPLE_PAGES)
+            page_indices = (
+                get_sample_page_indices(page_count, MAX_SAMPLE_PAGES)
+                if page_index is None else [page_index]
+            )
             if not page_indices:
                 return "ocr"
 

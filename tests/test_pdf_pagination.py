@@ -163,6 +163,53 @@ def test_raster_budget_applies_before_rendering(monkeypatch):
         prepare_long_page_pdf(_pdf(), native_strategy="raster")
 
 
+@pytest.mark.parametrize("method", ["auto", "txt", "ocr"])
+def test_prepared_pdf_routes_each_page_through_both_pipeline_stages(monkeypatch, method):
+    from rapid_doc import RapidDoc
+    from rapid_doc.backend.pipeline import model_json_to_middle_json as middle
+    from rapid_doc.backend.pipeline import pipeline_analyze
+
+    short = PdfReader(BytesIO(_pdf(size=(240, 300))))
+    long = PdfReader(BytesIO(_pdf()))
+    with Image.new("RGB", (240, 300), "#808080") as scan, BytesIO() as scan_pdf, BytesIO() as data:
+        scan.save(scan_pdf, format="PDF")
+        writer = PdfWriter()
+        writer.add_page(short.pages[0])
+        writer.add_page(short.pages[0])
+        writer.add_page(PdfReader(scan_pdf).pages[0])
+        writer.add_page(long.pages[0])
+        writer.add_page(short.pages[0])
+        writer.write(data)
+        prepared = prepare_long_page_pdf(data.getvalue(), native_strategy="raster")
+    assert prepared.prepared
+    modes = []
+    output_modes = []
+
+    def infer(pages, *args):
+        modes.append([page[2] for page in pages])
+        return [[] for _ in pages]
+
+    def assemble(model, image, page, writer, index, *, ocr_enable, **kwargs):
+        output_modes.append((index, ocr_enable))
+        return None
+
+    if method != "auto":
+        def unexpected_classify(*args, **kwargs):
+            pytest.fail("Explicit parsing modes must bypass automatic classification")
+        monkeypatch.setattr(pipeline_analyze, "classify", unexpected_classify)
+    monkeypatch.setattr(pipeline_analyze, "batch_image_analyze", infer)
+    monkeypatch.setattr(middle, "page_model_info_to_page_info", assemble)
+    monkeypatch.setattr(middle.AtomModelSingleton, "get_atom_model", lambda *args, **kwargs: None)
+    parser = RapidDoc(pdf_pages_batch=2, formula_enable=False, table_enable=False)
+    result = parser(prepared, start_page_id=1, parse_method=method)
+    expected = [False] + [True] * (len(prepared.page_mappings) - 3) + [False]
+    if method != "auto":
+        expected = [method == "ocr"] * len(expected)
+    assert modes == [expected[i:i + 2] for i in range(0, len(expected), 2)]
+    assert output_modes == list(enumerate(expected))
+    assert [p["page_idx"] for p in result.middle_json["pdf_info"]] == list(range(len(expected)))
+
+
 def test_long_png_slices_stitch_back_to_the_original_pixels():
     with _long_image() as image, BytesIO() as encoded:
         image.save(encoded, format="PNG")

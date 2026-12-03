@@ -358,7 +358,7 @@ def result_to_middle_json(
         page_dict_list: PDF 页面字典列表
         image_writer: 图像写入器
         lang: 语言
-        ocr_enable: 是否启用 OCR
+        ocr_enable: 整份文档的 OCR 标志，或按当前批次页序排列的标志元组
         formula_enabled: 是否启用公式识别
         ocr_config: OCR 配置
         image_config: 图像配置
@@ -387,10 +387,11 @@ def result_to_middle_json(
         for page_index, page_model_info in tqdm(enumerate(model_list), total=len(model_list), desc="Processing pages"):
             page_dict = page_dict_list[page_index]
             image_dict = images_list[page_index]
+            page_ocr_enabled = ocr_enable[page_index] if isinstance(ocr_enable, tuple) else ocr_enable
 
             page_info = page_model_info_to_page_info(
                 page_model_info, image_dict, page_dict, image_writer, page_index + batch_idx * pdf_pages_batch,
-                ocr_enable=ocr_enable, formula_enabled=formula_enabled,
+                ocr_enable=page_ocr_enabled, formula_enabled=formula_enabled,
                 image_config=image_config, use_vl_ocr=use_vl_ocr
             )
 

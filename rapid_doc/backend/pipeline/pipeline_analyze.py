@@ -118,6 +118,7 @@ def doc_analyze(
     """
     # -------- 参数归一化 --------
     original_image_list = []
+    page_strategies_list = []
     # 先判断是否有 dict
     contains_dict = any(isinstance(item, dict) for item in pdf_bytes_list)
     if contains_dict:
@@ -126,11 +127,12 @@ def doc_analyze(
             if isinstance(item, dict):
                 normalized_pdf_bytes_list.append(item["pdf_bytes"])
                 original_image_list.append(item.get("original_image"))
+                page_strategies_list.append(item.get("page_strategies"))
             else:
                 normalized_pdf_bytes_list.append(item)
                 original_image_list.append(None)
-        # 原地修改
-        pdf_bytes_list[:] = normalized_pdf_bytes_list
+                page_strategies_list.append(None)
+        pdf_bytes_list = normalized_pdf_bytes_list
 
     if lang_list is None:
         lang_list = ["ch"] * len(pdf_bytes_list)
@@ -145,16 +147,22 @@ def doc_analyze(
     use_docvortex_layout = get_docvortex_mode(layout_config) != "off"
     use_docvortex_table = use_docvortex_table_rules(table_config)
     for pdf_idx, pdf_bytes in enumerate(pdf_bytes_list):
-        # 确定OCR设置
+        strategies = page_strategies_list[pdf_idx] if page_strategies_list else None
         _ocr_enable = False
-        if parse_method == 'auto':
-            if classify(pdf_bytes) == 'ocr':
-                _ocr_enable = True
+        page_ocr_enabled = None
+        if parse_method == 'auto' and strategies is not None:
+            page_ocr_enabled = tuple(
+                strategy in {"extract_image", "render_page"} or classify(pdf_bytes, page_index=i) == 'ocr'
+                for i, strategy in enumerate(strategies)
+            )
+            logger.info(f"Page OCR routing: {page_ocr_enabled}  pdf_id: {pdf_idx}")
+        elif parse_method == 'auto':
+            _ocr_enable = classify(pdf_bytes) == 'ocr'
         elif parse_method == 'ocr':
             _ocr_enable = True
-        logger.info(f"_ocr_enable result: {_ocr_enable}  pdf_id: {pdf_idx}")
-
-        ocr_enabled_list.append(_ocr_enable)
+        if page_ocr_enabled is None:
+            logger.info(f"_ocr_enable result: {_ocr_enable}  pdf_id: {pdf_idx}")
+        ocr_enabled_list.append(_ocr_enable if page_ocr_enabled is None else page_ocr_enabled)
         _lang = lang_list[pdf_idx]
 
         native_layout_pages = None
@@ -184,7 +192,10 @@ def doc_analyze(
         try:
             with PyPDFium2Parser.lock:
                 pdf_page_count = len(pdf_doc_list)
+            if page_ocr_enabled is not None and len(page_ocr_enabled) != pdf_page_count:
+                raise ValueError("Pagination mapping count differs from the PDF page count")
             for page_index in range(pdf_page_count):
+                use_ocr = _ocr_enable if page_ocr_enabled is None else page_ocr_enabled[page_index]
                 pdf_page = None
                 try:
                     with PyPDFium2Parser.lock:
@@ -193,17 +204,17 @@ def doc_analyze(
                     page_dict = get_page(pdf_page)
                     if native_layout_pages is not None and page_index < len(native_layout_pages):
                         native_blocks = native_layout_pages[page_index]
-                        if _ocr_enable and not page_dict['blocks']:
+                        if use_ocr and not page_dict['blocks']:
                             # Scanned pages have no native text geometry. Supply an OCR region,
                             # rather than classifying the entire scan as an unread image.
                             native_blocks = [{"type": "text", "bbox": [0, 0, 1, 1], "content": ""}]
                         page_dict['_docvortex_layout'] = native_blocks
-                        page_dict['_docvortex_ocr'] = _ocr_enable
+                        page_dict['_docvortex_ocr'] = use_ocr
                         page_dict['_source_page_index'] = page_index
-                    if use_docvortex_table and not _ocr_enable and page_dict['blocks']:
+                    if use_docvortex_table and not use_ocr and page_dict['blocks']:
                         page_dict['_source_pdf_bytes'] = pdf_bytes
                         page_dict.setdefault('_source_page_index', page_index)
-                    if not _ocr_enable and page_dict['blocks'] and (
+                    if not use_ocr and page_dict['blocks'] and (
                         not use_docvortex_table or (table_config or {}).get('fallback_model_type')
                     ):
                         from rapid_doc.utils.pdf_text_tool import get_page_vector_lines
@@ -236,7 +247,8 @@ def doc_analyze(
             img_dict = images_list[page_idx]
             all_pages_info.append((
                 pdf_idx, page_idx,
-                img_dict['img_pil'], img_dict['scale'], _ocr_enable, _lang,
+                img_dict['img_pil'], img_dict['scale'],
+                _ocr_enable if page_ocr_enabled is None else page_ocr_enabled[page_idx], _lang,
             ))
 
     # 准备批处理

@@ -21,6 +21,7 @@ from rapid_doc.backend.pipeline.pipeline_middle_json_mkcontent import union_make
 from rapid_doc.cli.common import image_suffixes, office_suffixes, prepare_env
 from rapid_doc.data.data_reader_writer import FileBasedDataWriter
 from rapid_doc.data.data_reader_writer.base import DataWriter
+from rapid_doc.pdf_pagination import PreparedLongPagePdf
 from rapid_doc.utils.draw_bbox import draw_layout_bbox, draw_span_bbox
 from rapid_doc.utils.empty_office import normalize_empty_office_bytes
 from rapid_doc.utils.enum_class import MakeMode
@@ -28,6 +29,7 @@ from rapid_doc.utils.config_reader import get_processing_window_size
 from rapid_doc.utils.guess_suffix_or_lang import guess_suffix_by_bytes
 from rapid_doc.utils.pdf_image_tools import images_bytes_to_pdf_bytes
 
+DocumentInput = str | bytes | Path | BinaryIO | PreparedLongPagePdf
 
 @dataclass
 class RapidDocOutput:
@@ -143,7 +145,7 @@ class RapidDoc:
 
     def __call__(
         self,
-        inputs: str | bytes | Path | BinaryIO | list[str | bytes | Path | BinaryIO],
+        inputs: DocumentInput | list[DocumentInput],
         output_dir: str | Path | None = None,
         image_writer: DataWriter | None = None,
         md_writer: DataWriter | None = None,
@@ -544,7 +546,7 @@ class RapidDoc:
 
     def _normalize_inputs(
         self,
-        inputs: list[str | bytes | Path | BinaryIO],
+        inputs: list[DocumentInput],
     ) -> list[dict[str, Any]]:
         normalized_docs: list[dict[str, Any]] = []
         for index, item in enumerate(inputs):
@@ -554,9 +556,23 @@ class RapidDoc:
 
     def _normalize_single_input(
         self,
-        item: str | bytes | Path,
+        item: DocumentInput,
         index: int,
     ) -> dict[str, Any]:
+        if isinstance(item, PreparedLongPagePdf):
+            name = f"document_{index + 1}"
+            doc = self._build_normalized_doc(item.pdf_bytes, name, "pdf", index)
+            if item.prepared:
+                if not item.page_mappings or any(
+                    mapping.output_page_index != i for i, mapping in enumerate(item.page_mappings)
+                ):
+                    raise ValueError("Expected one ordered pagination mapping per output page")
+                doc["pdf_bytes"] = {
+                    "pdf_bytes": item.pdf_bytes,
+                    "page_strategies": tuple(mapping.strategy for mapping in item.page_mappings),
+                }
+            return doc
+
         if isinstance(item, str) and self._is_url(item):
             return self._normalize_url_input(item, index)
 

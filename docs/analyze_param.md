@@ -37,6 +37,16 @@ pdf_bytes = result.pdf_bytes
 
 栅格分页通过 OCR 解析文字，映射中的 `strategy` 为 `"render_page"`。自动回退会在 `fallback_reason` 中记录矢量失败的原因。
 
+将分页结果直接传入 Python 的 `RapidDoc` 可在 `auto` 模式下逐页选择解析方式。渲染页和整页单图切片走 OCR，其他页分别根据文字和图像证据判断。也可以在同一批次中传入分页结果和普通文件。页范围使用分页后的页索引。
+
+```python
+from rapid_doc import RapidDoc
+
+parsed = RapidDoc()(result, parse_method="auto")
+```
+
+传入 PDF 字节仍使用原有的文档级判断。显式指定 `txt` 或 `ocr` 时使用指定模式。
+
 Rust SDK 提供显式的栅格分页入口。返回的 PDF 字节可直接交给 `RapidDoc::parse_bytes`。
 
 ```rust
