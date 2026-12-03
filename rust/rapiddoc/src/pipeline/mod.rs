@@ -1,6 +1,7 @@
 //! Production PDF model scheduling. No language-runtime objects or callbacks for algorithms.
 use rapiddoc_core::{Error, ErrorCode, Limits, PageRange};
 use rapiddoc_inference::registry::{Descriptor, Models};
+use rapiddoc_pdf::pagination::{PagePaginationMapping, PaginationStrategy};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -173,6 +174,7 @@ pub struct Output {
 }
 pub(super) struct Page {
     index: usize,
+    native_text: bool,
     facts: Value,
     image: rapiddoc_pdf::render::RenderedPage,
     original_image: Option<rapiddoc_pdf::render::RenderedPage>,
@@ -184,6 +186,66 @@ pub(super) struct Page {
     table_formula_probes: BTreeMap<usize, (Value, String)>,
     recognition_pixels: BTreeMap<String, rapiddoc_inference::recognition_batch::Image>,
     ocr_model_prefix: usize,
+}
+
+#[cfg(test)]
+mod pagination_tests {
+    use super::*;
+
+    #[test]
+    fn uses_original_page_index_and_keeps_explicit_override() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let data = std::fs::read(root.join("tests/migration/inputs/pdf_mixed.pdf")).unwrap();
+        let library = std::env::var_os("RAPIDDOC_PDFIUM_LIBRARY")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| root.join(".venv/Lib/site-packages/pypdfium2_raw/pdfium.dll"));
+        let mappings: Vec<_> = [
+            PaginationStrategy::Passthrough,
+            PaginationStrategy::Passthrough,
+            PaginationStrategy::RenderPage,
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, strategy)| PagePaginationMapping {
+            output_page_index: index,
+            source_page_index: index,
+            source_y_range_pt: [0., 841.89],
+            strategy,
+        })
+        .collect();
+        assert_eq!(
+            classify_prepared_pages(&library, &data, &mappings, &mut |_| Ok(())).unwrap(),
+            vec![true, false, false]
+        );
+        assert!(classify_native_text(&library, &data, 2, 3, &mut |_| Ok(())).unwrap());
+        for (auto, expected) in [(true, "(3-3, ocr)"), (false, "(3-3, txt)")] {
+            let request = Request {
+                start_page: 2,
+                end_page: Some(3),
+                auto_classify: auto,
+                native_text: true,
+                ..Default::default()
+            };
+            let stop = Engine::new(BTreeMap::new())
+                .parse_with_pagination(
+                    &library,
+                    &data,
+                    &request,
+                    Some(&mappings),
+                    &mut |_| panic!("should stop before loading models"),
+                    &mut |event| {
+                        if event.stage == "batch" {
+                            assert!(event.detail.unwrap().ends_with(expected));
+                            return Err(error("stop after routing"));
+                        }
+                        Ok(())
+                    },
+                )
+                .err()
+                .expect("progress cancellation did not propagate");
+            assert_eq!(stop.message, "stop after routing");
+        }
+    }
 }
 #[derive(Default)]
 struct RecognitionMemory {
@@ -225,6 +287,47 @@ pub(super) fn image<'a>(images: &'a Images, key: &Value) -> Result<&'a Arc<Vec<u
         .get(key.as_str().ok_or_else(|| error("Invalid image key"))?)
         .ok_or_else(|| error("Pipeline image is missing"))
 }
+
+fn classify_native_text(
+    library: &Path,
+    data: &[u8],
+    first: usize,
+    last: usize,
+    progress: &mut dyn FnMut(Progress<'_>) -> Result<(), Error>,
+) -> Result<bool, Error> {
+    let classified = rapiddoc_pdf::classification::classify(library, data, first, Some(last));
+    if let Some(reason) = classified["error"].as_str() {
+        progress(Progress {
+            completed: None,
+            elapsed_seconds: None,
+            total: None,
+            stage: "classification_fallback",
+            page_index: Some(first),
+            detail: Some(reason.to_owned()),
+        })?;
+    }
+    Ok(classified["method"] == "txt")
+}
+
+fn classify_prepared_pages(
+    library: &Path,
+    data: &[u8],
+    mappings: &[PagePaginationMapping],
+    progress: &mut dyn FnMut(Progress<'_>) -> Result<(), Error>,
+) -> Result<Vec<bool>, Error> {
+    mappings
+        .iter()
+        .map(|mapping| {
+            let index = mapping.output_page_index;
+            match mapping.strategy {
+                PaginationStrategy::RenderPage => Ok(false),
+                PaginationStrategy::Passthrough => {
+                    classify_native_text(library, data, index, index + 1, progress)
+                }
+            }
+        })
+        .collect()
+}
 impl Engine {
     pub fn retain_model_roles(&mut self, roles: &[&str]) {
         self.models.retain_roles(roles);
@@ -256,9 +359,20 @@ impl Engine {
         resolve: &mut Resolver<'_>,
         progress: &mut dyn FnMut(Progress<'_>) -> Result<(), Error>,
     ) -> Result<Output, Error> {
+        self.parse_with_pagination(library, data, request, None, resolve, progress)
+    }
+    pub(crate) fn parse_with_pagination(
+        &mut self,
+        library: &Path,
+        data: &[u8],
+        request: &Request,
+        mappings: Option<&[PagePaginationMapping]>,
+        resolve: &mut Resolver<'_>,
+        progress: &mut dyn FnMut(Progress<'_>) -> Result<(), Error>,
+    ) -> Result<Output, Error> {
         crate::legacy_page::with_host_page_budget(|| {
             rapiddoc_inference::crop::with_sampling(request.crop_sampling, || {
-                self.parse_inner(library, data, request, resolve, progress)
+                self.parse_inner(library, data, request, mappings, resolve, progress)
             })
         })
     }
@@ -267,6 +381,7 @@ impl Engine {
         library: &Path,
         data: &[u8],
         r: &Request,
+        mappings: Option<&[PagePaginationMapping]>,
         resolve: &mut Resolver<'_>,
         progress: &mut dyn FnMut(Progress<'_>) -> Result<(), Error>,
     ) -> Result<Output, Error> {
@@ -319,6 +434,15 @@ impl Engine {
         let initialization_base = self.models.initialization_time();
         let limits = Limits::pdf_host();
         let count = rapiddoc_pdf::page_count(library, data, None, &limits)?;
+        if mappings.is_some_and(|items| {
+            items.len() != count
+                || items
+                    .iter()
+                    .enumerate()
+                    .any(|(i, m)| m.output_page_index != i)
+        }) {
+            return Err(error("Expected one ordered pagination mapping per output page"));
+        }
         progress(Progress {
             stage: "document_opened",
             detail: None,
@@ -348,28 +472,32 @@ impl Engine {
         let mut asset_indices = BTreeMap::<String, usize>::new();
         let mut native_routes = vec![];
         let mut layout_routes = vec![];
+        let mut text_routes = vec![];
         for first in (range.start..range.end).step_by(r.window) {
             let batch_base = timings.clone();
             let last = range.end.min(first + r.window);
-            // The Python public API classifies each sliced processing window.
-            // A final electronic-only window can differ from the mixed PDF.
-            let mut batch_request = r.clone();
-            if r.auto_classify {
-                let classified =
-                    rapiddoc_pdf::classification::classify(library, data, first, Some(last));
-                batch_request.native_text = classified["method"] == "txt";
-                if let Some(error) = classified["error"].as_str() {
-                    progress(Progress {
-                        completed: None,
-                        elapsed_seconds: None,
-                        total: None,
-                        stage: "classification_fallback",
-                        page_index: Some(first),
-                        detail: Some(error.to_owned()),
-                    })?;
+            // Keep the existing window classification for inputs without pagination metadata.
+            let (batch_native_text, page_modes) = match (r.auto_classify, mappings) {
+                (true, Some(items)) => (
+                    r.native_text,
+                    Some(classify_prepared_pages(
+                        library, data, &items[first..last], progress,
+                    )?),
+                ),
+                (true, None) => (classify_native_text(library, data, first, last, progress)?, None),
+                (false, _) => (r.native_text, None),
+            };
+            let batch_mode = if let Some(modes) = &page_modes {
+                match modes.iter().filter(|&&native| native).count() {
+                    0 => "ocr",
+                    n if n == modes.len() => "txt",
+                    _ => "mixed",
                 }
-            }
-            let r = &batch_request;
+            } else if batch_native_text {
+                "txt"
+            } else {
+                "ocr"
+            };
             let mut pages = vec![];
             progress(Progress {
                 completed: None,
@@ -385,7 +513,7 @@ impl Engine {
                     range.len(),
                     first + 1,
                     last,
-                    if r.native_text { "txt" } else { "ocr" }
+                    batch_mode
                 )),
             })?;
             let native_started = std::time::Instant::now();
@@ -430,6 +558,15 @@ impl Engine {
                 timings.add("native_analysis", native_started, last - first);
             }
             for index in first..last {
+                let native_text = page_modes
+                    .as_ref()
+                    .map_or(batch_native_text, |modes| modes[index - first]);
+                if page_modes.is_some() {
+                    text_routes.push(json!({
+                        "page_index": index,
+                        "method": if native_text { "txt" } else { "ocr" },
+                    }));
+                }
                 progress(Progress {
                     completed: None,
                     elapsed_seconds: None,
@@ -518,6 +655,7 @@ impl Engine {
                     &pixels,
                     &facts,
                     native.as_ref().and_then(|p| p.get(index - first)),
+                    native_text,
                     r,
                     resolve,
                 )?;
@@ -537,6 +675,7 @@ impl Engine {
                 }
                 pages.push(Page {
                     index,
+                    native_text,
                     facts,
                     image: rendered,
                     original_image,
@@ -863,7 +1002,7 @@ impl Engine {
                     page.orientation_label.as_deref(),
                     Some("90" | "180" | "270")
                 );
-                let needs_ocr = !r.native_text || r.use_det_mode == "ocr" || rotated;
+                let needs_ocr = !page.native_text || r.use_det_mode == "ocr" || rotated;
                 let recover_body = needs_ocr && !page.rule_layout;
                 if recover_body || r.image_ocr {
                     self.recover_ocr_text(
@@ -918,7 +1057,7 @@ impl Engine {
                     &page.plan["model"],
                 )?;
                 let mut q = json!({"model":page.plan["model"],"page_width":page.facts["size"][0],"page_height":page.facts["size"][1],"page_index":page.index,"scale":page.image.scale,"formula_enabled":r.formula_enabled});
-                if r.native_text {
+                if page.native_text {
                     q["native_page"] = page.facts.clone();
                 }
                 let output = crate::legacy_page::assets::assemble_with_table_images(
@@ -996,15 +1135,20 @@ impl Engine {
                 )),
             })?;
         }
-        let metadata = json!({"source_page_count":count,"page_range":[range.start,range.end],"pages":pages,"native_table_routes":native_routes,"native_layout_routes":layout_routes,"timings":timings.rows()});
+        let mut metadata = json!({"source_page_count":count,"page_range":[range.start,range.end],"pages":pages,"native_table_routes":native_routes,"native_layout_routes":layout_routes,"timings":timings.rows()});
+        if r.auto_classify && mappings.is_some() {
+            metadata["page_text_routes"] = json!(text_routes);
+        }
         Ok(Output { metadata, assets })
     }
+    #[allow(clippy::too_many_arguments)]
     fn layout(
         &mut self,
         image: &rapiddoc_pdf::render::RenderedPage,
         pixels: &[u8],
         facts: &Value,
         blocks: Option<&Value>,
+        native_text: bool,
         r: &Request,
         resolve: &mut Resolver<'_>,
     ) -> Result<(Value, Option<Value>), Error> {
@@ -1066,7 +1210,7 @@ impl Engine {
             return Ok((model_layout(self, true)?, None));
         }
         let scan = json!([{"type":"text","bbox":[0.,0.,1.,1.],"content":""}]);
-        let blocks = if !r.native_text && array(&facts["blocks"])?.is_empty() {
+        let blocks = if !native_text && array(&facts["blocks"])?.is_empty() {
             &scan
         } else {
             blocks.unwrap_or(&Value::Null)
@@ -1080,7 +1224,7 @@ impl Engine {
         } else {
             json!([])
         };
-        if !r.native_text {
+        if !native_text {
             for d in layout.as_array_mut().unwrap() {
                 d.as_object_mut().unwrap().remove("html");
                 d.as_object_mut().unwrap().remove("native_text");
@@ -1109,7 +1253,7 @@ impl Engine {
                 .retain(|d| d["category_id"] != 13)
         }
         let mut route = json!({"method":"native","reason":if nonempty{"accepted"}else{"native_unavailable"}});
-        if r.docvortex_layout_diagnostics && r.native_text && nonempty {
+        if r.docvortex_layout_diagnostics && native_text && nonempty {
             let findings = crate::legacy_model::native_adapter::embedded_formula_diagnostics(blocks);
             if !findings.is_empty() {
                 route["layout_diagnostics"] = json!(findings);

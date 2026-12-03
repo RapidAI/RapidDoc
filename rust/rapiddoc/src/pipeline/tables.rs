@@ -397,7 +397,7 @@ impl Engine {
         }
         let mut rows = json!([]);
         if !array(&boxes)?.is_empty()
-            && r.native_text
+            && page.native_text
             && !r.table_force_ocr
             && label == "0"
             && !matches!(
@@ -1418,7 +1418,7 @@ impl Engine {
         let mut geometry = None;
         let started = std::time::Instant::now();
         let guard = if r.use_rule_table
-            && r.native_text
+            && page.native_text
             && !array(&page.facts["blocks"])?.is_empty()
             && !array(&page.plan["tables"])?.is_empty()
         {
@@ -1451,7 +1451,7 @@ impl Engine {
             let table = page.plan["model"]["layout_dets"][index].clone();
             let plan = op(
                 "plan_native_table_rule",
-                json!({"table":table,"scale":page.image.scale,"config":{"use_rule_table":r.use_rule_table},"rotate_label":page.facts["rotate_label"],"ocr_enable":!r.native_text,"has_source_pdf":r.native_text&&!array(&page.facts["blocks"])?.is_empty(),"formulas":formulas,"checkboxes":checkboxes,"images":guard}),
+                json!({"table":table,"scale":page.image.scale,"config":{"use_rule_table":r.use_rule_table},"rotate_label":page.facts["rotate_label"],"ocr_enable":!page.native_text,"has_source_pdf":page.native_text&&!array(&page.facts["blocks"])?.is_empty(),"formulas":formulas,"checkboxes":checkboxes,"images":guard}),
             )?;
             let mut accepted = false;
             let mut reason = plan["reason"].clone();
@@ -1576,7 +1576,7 @@ impl Engine {
             }
             let started = std::time::Instant::now();
             let vectors = if r.fallback_table_variant.is_some()
-                && r.native_text
+                && page.native_text
                 && !matches!(
                     page.facts["rotate_label"].as_str(),
                     Some("90" | "180" | "270")

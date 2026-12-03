@@ -47,16 +47,16 @@ parsed = RapidDoc()(result, parse_method="auto")
 
 传入 PDF 字节仍使用原有的文档级判断。显式指定 `txt` 或 `ocr` 时使用指定模式。
 
-Rust SDK 提供显式的栅格分页入口。返回的 PDF 字节可直接交给 `RapidDoc::parse_bytes`。
+Rust SDK 的 `RapidDoc::parse_prepared_pdf` 也支持逐页路由。自动模式下，`metadata["page_text_routes"]` 记录每页的解析方式和分页后的页索引。
 
 ```rust
-use rapiddoc::pagination::{prepare_long_page_pdf, RasterPaginationOptions};
+use rapiddoc::{pagination::{prepare_long_page_pdf, RasterPaginationOptions}, ParseOptions};
 use rapiddoc_core::Limits;
 
 let result = prepare_long_page_pdf(
     pdfium_library, pdf_bytes, &RasterPaginationOptions::default(), &Limits::default(),
 )?;
-let bytes = result.pdf_bytes.as_ref();
+let parsed = engine.parse_prepared_pdf(&result, &ParseOptions::default(), &mut |_| Ok(()))?;
 ```
 
 Rust 入口按同样的空带规则分页，保留普通页和可映射的外部链接。带未支持结构或无安全切点时，`reason` 说明原因，`pdf_bytes` 指向原件。

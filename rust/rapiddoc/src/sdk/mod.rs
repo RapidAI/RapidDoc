@@ -1,6 +1,7 @@
 //! Public seven-format native SDK. Language adapters do not schedule algorithms.
 use crate::pipeline;
 use rapiddoc_core::{Error, ErrorCode};
+use rapiddoc_pdf::pagination::{PagePaginationMapping, PreparedLongPagePdf};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -185,7 +186,7 @@ impl RapidDoc {
                 .and_then(|s| s.to_str())
                 .map(str::to_lowercase);
         }
-        let mut document = self.parse_inner(&data, &options, progress, &mut |_| Ok(()))?;
+        let mut document = self.parse_inner(&data, &options, None, progress, &mut |_| Ok(()))?;
         if remote.is_some() {
             document.metadata["source_name"] = name.into();
         }
@@ -199,6 +200,26 @@ impl RapidDoc {
     ) -> Result<Document, Error> {
         self.parse_with_host(data, options, progress, &mut |_| Ok(()))
     }
+    /// Parse the paginated PDF. Auto mode uses its mapping to route each page.
+    /// Page ranges refer to the prepared PDF's output indices.
+    pub fn parse_prepared_pdf(
+        &self,
+        prepared: &PreparedLongPagePdf<'_>,
+        options: &ParseOptions,
+        progress: &mut dyn FnMut(Progress<'_>) -> Result<(), Error>,
+    ) -> Result<Document, Error> {
+        let _request = concurrency::Request::enter(&self.identity)?;
+        let mappings = prepared
+            .prepared()
+            .then_some(prepared.page_mappings.as_slice());
+        self.parse_inner(
+            &prepared.pdf_bytes,
+            options,
+            mappings,
+            progress,
+            &mut |_| Ok(()),
+        )
+    }
     pub fn parse_with_host(
         &self,
         data: &[u8],
@@ -207,18 +228,22 @@ impl RapidDoc {
         device: &mut DeviceHook<'_>,
     ) -> Result<Document, Error> {
         let _request = concurrency::Request::enter(&self.identity)?;
-        self.parse_inner(data, options, progress, device)
+        self.parse_inner(data, options, None, progress, device)
     }
     fn parse_inner(
         &self,
         data: &[u8],
         options: &ParseOptions,
+        mappings: Option<&[PagePaginationMapping]>,
         progress: &mut dyn FnMut(Progress<'_>) -> Result<(), Error>,
         device: &mut DeviceHook<'_>,
     ) -> Result<Document, Error> {
         let prefix = options.image_dir_name.as_deref().unwrap_or("images");
         if prefix.is_empty() || prefix == "." || prefix == ".." || prefix.contains(['/', '\\']) {
             return Err(invalid("image_dir_name must be a directory name"));
+        }
+        if mappings.is_some() && !data.starts_with(b"%PDF-") {
+            return Err(invalid("Expected a prepared PDF"));
         }
         if data.is_empty()
             || data.starts_with(b"PK\x03\x04")
@@ -256,10 +281,11 @@ impl RapidDoc {
         // Events and resource discovery share one synchronous callback without
         // holding language-runtime objects or invoking host algorithms.
         let progress = std::cell::RefCell::new(progress);
-        let mut output = self.pdf.clone().parse(
+        let mut output = self.pdf.clone().parse_with_pagination(
             &library,
             data,
             &request,
+            mappings,
             &mut |role| {
                 resolve(
                     &plan,
