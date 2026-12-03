@@ -546,6 +546,14 @@ class RapidDoc:
                 parsed = json.loads(metadata)
                 for message in parsed["diagnostics"]:
                     logger.warning("{}: {}", name, message)
+                for route in parsed["metadata"].get("native_layout_routes", []):
+                    for finding in route.get("layout_diagnostics", []):
+                        logger.info(
+                            "{}: DocVortex layout diagnostic on page {}: {} display formula crops "
+                            "compete with {} lines within paragraph {}",
+                            name, route["page_index"] + 1, finding["formula_count"],
+                            finding["line_count"], finding["bbox"],
+                        )
                 for route in parsed["metadata"].get("native_table_routes", []):
                     quality = route.get("text_retention") or {}
                     if quality:

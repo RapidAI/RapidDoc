@@ -76,6 +76,7 @@ pub struct Request {
     pub rule_table_engine: String,
     pub threshold: f32,
     pub docvortex_mode: String,
+    pub docvortex_layout_diagnostics: bool,
     pub native_only: bool,
     pub lang: Option<String>,
     pub use_det_mode: String,
@@ -116,6 +117,7 @@ impl Default for Request {
             rule_table_engine: "docvortex".into(),
             threshold: 0.3,
             docvortex_mode: "off".into(),
+            docvortex_layout_diagnostics: false,
             native_only: false,
             lang: Some("ch".into()),
             use_det_mode: "auto".into(),
@@ -529,8 +531,9 @@ impl Engine {
                 let rule_layout = route
                     .as_ref()
                     .is_some_and(|route| route["method"] == "native");
-                if let Some(route) = route {
-                    layout_routes.push(json!({"page_index":index,"method":route["method"],"reason":route["reason"]}));
+                if let Some(mut route) = route {
+                    route["page_index"] = json!(index);
+                    layout_routes.push(route);
                 }
                 pages.push(Page {
                     index,
@@ -1105,11 +1108,13 @@ impl Engine {
                 .unwrap()
                 .retain(|d| d["category_id"] != 13)
         }
-        Ok((
-            json!({"layout_dets":layout}),
-            Some(
-                json!({"method":"native","reason":if nonempty{"accepted"}else{"native_unavailable"}}),
-            ),
-        ))
+        let mut route = json!({"method":"native","reason":if nonempty{"accepted"}else{"native_unavailable"}});
+        if r.docvortex_layout_diagnostics && r.native_text && nonempty {
+            let findings = crate::legacy_model::native_adapter::embedded_formula_diagnostics(blocks);
+            if !findings.is_empty() {
+                route["layout_diagnostics"] = json!(findings);
+            }
+        }
+        Ok((json!({"layout_dets":layout}), Some(route)))
     }
 }

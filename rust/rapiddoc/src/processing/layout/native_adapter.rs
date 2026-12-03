@@ -303,6 +303,101 @@ pub fn fallback(v: &Value) -> Result<Value, Error> {
         Value::Null
     })
 }
+
+/// Report native formula crop conflicts using the same normalized geometry as the Python adapter.
+pub fn embedded_formula_diagnostics(blocks: &Value) -> Vec<Value> {
+    fn bounds(block: &Value) -> Option<[f64; 4]> {
+        let values = block["bbox"].as_array()?;
+        let [x0, y0, x1, y1] = values.as_slice() else {
+            return None;
+        };
+        let bbox = [x0.as_f64()?, y0.as_f64()?, x1.as_f64()?, y1.as_f64()?];
+        (bbox[0] < bbox[2] && bbox[1] < bbox[3]).then_some(bbox)
+    }
+
+    fn horizontal(block: &Value) -> bool {
+        matches!(&block["angle"], Value::Null | Value::Bool(false))
+            || block["angle"].as_f64() == Some(0.)
+            || block["angle"].as_str() == Some("")
+    }
+
+    let Some(blocks) = blocks.as_array() else {
+        return Vec::new();
+    };
+    let mut equations: Vec<_> = blocks
+        .iter()
+        .filter(|block| block["type"] == "equation" && horizontal(block))
+        .filter_map(bounds)
+        .collect();
+    equations.sort_unstable_by(|left, right| {
+        left.iter()
+            .zip(right)
+            .map(|(a, b)| a.partial_cmp(b).unwrap())
+            .find(|order| !order.is_eq())
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    equations.dedup();
+    if equations.len() < 2 {
+        return Vec::new();
+    }
+
+    let mut findings = Vec::new();
+    for block in blocks {
+        if block["type"] != "text" || !horizontal(block) {
+            continue;
+        }
+        let Some(body @ [bx0, by0, bx1, by1]) = bounds(block) else {
+            continue;
+        };
+        let lines: Vec<_> = block["lines"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(bounds)
+            .collect();
+        if lines.len() < 3 {
+            continue;
+        }
+        let mut matched_lines = vec![false; lines.len()];
+        let mut inline_lines = vec![false; lines.len()];
+        let mut competing = 0;
+        let mut latest_inline_top = f64::NEG_INFINITY;
+        let mut earliest_inline_bottom = f64::INFINITY;
+        for &[x0, y0, x1, y1] in &equations {
+            let (width, height) = (x1 - x0, y1 - y0);
+            let overlap_x = (x1.min(bx1) - x0.max(bx0)).max(0.);
+            let overlap_y = (y1.min(by1) - y0.max(by0)).max(0.);
+            if overlap_x * overlap_y < 0.70 * width * height {
+                continue;
+            }
+            let mut aligned = false;
+            for (index, &[lx0, ly0, lx1, ly1]) in lines.iter().enumerate() {
+                let gap = (lx0 - x1).max(x0 - lx1);
+                if y1.min(ly1) - y0.max(ly0) < 0.60 * height.min(ly1 - ly0) || gap > 0.055 {
+                    continue;
+                }
+                aligned = true;
+                matched_lines[index] = true;
+                if width >= 0.25 * (bx1 - bx0) && (-0.003..=0.012).contains(&gap) {
+                    inline_lines[index] = true;
+                    latest_inline_top = latest_inline_top.max(y0);
+                    earliest_inline_bottom = earliest_inline_bottom.min(y1);
+                }
+            }
+            competing += usize::from(aligned);
+        }
+        let line_count = matched_lines.into_iter().filter(|hit| *hit).count();
+        let repeated_conflict = competing >= 3 && line_count >= 2;
+        let inline_breaks = inline_lines.into_iter().filter(|hit| *hit).count() >= 2
+            && latest_inline_top >= earliest_inline_bottom;
+        if repeated_conflict || inline_breaks {
+            findings
+                .push(json!({"bbox": body, "formula_count": competing, "line_count": line_count}));
+        }
+    }
+    findings
+}
+
 pub fn direction(v: &Value) -> Result<Value, Error> {
     validate_tree(v)?;
     let b = array(&v["table_bbox"], 4)?;

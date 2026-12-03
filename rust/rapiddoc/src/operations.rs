@@ -253,6 +253,12 @@ pub fn run(operation: &str, value: Value) -> Result<Value, Error> {
         "plan_native_glyph_weight" => crate::legacy_model::native_glyph_weight::plan(&value)?,
         "convert_native_pdf_layout" => crate::legacy_model::native_adapter::convert(&value)?,
         "native_pdf_layout_fallback" => crate::legacy_model::native_adapter::fallback(&value)?,
+        "native_pdf_layout_diagnostics" => {
+            crate::legacy_page::validate_tree(&value)?;
+            serde_json::json!(
+                crate::legacy_model::native_adapter::embedded_formula_diagnostics(&value["blocks"])
+            )
+        }
         "merge_native_pdf_supplements" => crate::legacy_model::native_adapter::supplements(&value)?,
         "native_pdf_table_text_angle" => crate::legacy_model::native_adapter::direction(&value)?,
         "recover_native_pdf_table_region" => {
