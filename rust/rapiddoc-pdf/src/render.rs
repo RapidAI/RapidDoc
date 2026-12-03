@@ -61,6 +61,12 @@ impl RasterDocument<'_> {
 
 pub(crate) struct RasterPage<'a>(RenderHandles<'a>);
 
+pub(crate) struct PaginationChar {
+    pub code: u32,
+    pub origin: [f64; 2],
+    pub bounds: [f64; 4],
+}
+
 impl RasterPage<'_> {
     pub(crate) fn size(&self) -> [f64; 2] {
         unsafe {
@@ -73,6 +79,55 @@ impl RasterPage<'_> {
 
     pub(crate) fn object_count(&self) -> usize {
         unsafe { self.0.api.FPDFPage_CountObjects(self.0.page).max(0) as usize }
+    }
+
+    pub(crate) fn characters(&self, limit: usize) -> Result<Vec<PaginationChar>, Error> {
+        let api = self.0.api;
+        // The page and its text handle stay within the same runtime lock.
+        unsafe {
+            let text = api.FPDFText_LoadPage(self.0.page);
+            if text.is_null() {
+                return Err(error(
+                    ErrorCode::CorruptDocument,
+                    "Cannot read PDF text page",
+                ));
+            }
+            let result = (|| {
+                let count = api.FPDFText_CountChars(text);
+                if count < 0 || count as usize > limit {
+                    return Err(error(
+                        ErrorCode::ResourceLimit,
+                        "pagination_character_budget",
+                    ));
+                }
+                let mut chars = Vec::new();
+                for i in 0..count {
+                    let code = api.FPDFText_GetUnicode(text, i);
+                    if api.FPDFText_IsGenerated(text, i) == 1
+                        || char::from_u32(code).is_some_and(char::is_whitespace)
+                    {
+                        continue;
+                    }
+                    let (mut x, mut y, mut l, mut b, mut r, mut t) = (0., 0., 0., 0., 0., 0.);
+                    if api.FPDFText_GetCharOrigin(text, i, &mut x, &mut y) == 0
+                        || api.FPDFText_GetCharBox(text, i, &mut l, &mut r, &mut b, &mut t) == 0
+                    {
+                        return Err(error(
+                            ErrorCode::CorruptDocument,
+                            "Cannot read character geometry",
+                        ));
+                    }
+                    chars.push(PaginationChar {
+                        code,
+                        origin: [x, y],
+                        bounds: [l, b, r, t],
+                    });
+                }
+                Ok(chars)
+            })();
+            api.FPDFText_ClosePage(text);
+            result
+        }
     }
 
     pub(crate) fn render_rows(

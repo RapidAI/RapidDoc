@@ -1,4 +1,4 @@
-//! Explicit long-page raster pagination. Cut planning follows the Python preprocessor.
+//! Explicit long-page pagination.
 
 use crate::render::{with_raster_document, RasterPage};
 use flate2::{write::ZlibEncoder, Compression};
@@ -7,6 +7,7 @@ use rapiddoc_core::geometry::{intersect, page_transform, Affine};
 use rapiddoc_core::{Error, ErrorCode, Limits, Rect};
 use serde::Serialize;
 use std::{borrow::Cow, collections::HashSet, io::Write, path::Path};
+mod vector;
 
 const MAX_WIDTH: f64 = 1440.;
 const MAX_PIXELS: usize = 100_000_000;
@@ -36,6 +37,7 @@ impl Default for RasterPaginationOptions {
 pub enum PaginationStrategy {
     Passthrough,
     RenderPage,
+    VectorSplit,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -69,6 +71,40 @@ pub fn prepare_long_page_pdf<'a>(
     options: &RasterPaginationOptions,
     limits: &Limits,
 ) -> Result<PreparedLongPagePdf<'a>, Error> {
+    prepare_pdf(
+        library,
+        bytes,
+        options,
+        limits,
+        PaginationStrategy::RenderPage,
+    )
+}
+
+/// Preserve selectable text and vector graphics when each output slice can be
+/// verified. DPI governs whitespace detection only. Unsupported PDFs return
+/// their original bytes with a reason.
+pub fn prepare_vector_long_page_pdf<'a>(
+    library: &Path,
+    bytes: &'a [u8],
+    options: &RasterPaginationOptions,
+    limits: &Limits,
+) -> Result<PreparedLongPagePdf<'a>, Error> {
+    prepare_pdf(
+        library,
+        bytes,
+        options,
+        limits,
+        PaginationStrategy::VectorSplit,
+    )
+}
+
+fn prepare_pdf<'a>(
+    library: &Path,
+    bytes: &'a [u8],
+    options: &RasterPaginationOptions,
+    limits: &Limits,
+    strategy: PaginationStrategy,
+) -> Result<PreparedLongPagePdf<'a>, Error> {
     limits.check_input(bytes)?;
     if !bytes.starts_with(b"%PDF-") {
         return Err(error(ErrorCode::InvalidInput, "Expected PDF bytes"));
@@ -81,11 +117,11 @@ pub fn prepare_long_page_pdf<'a>(
     {
         return Err(error(
             ErrorCode::InvalidInput,
-            "Invalid raster pagination options",
+            "Invalid PDF pagination options",
         ));
     }
     let mut originals = Vec::new();
-    match prepare(library, bytes, options, limits, &mut originals) {
+    match prepare(library, bytes, options, limits, strategy, &mut originals) {
         Ok(prepared) => Ok(prepared),
         Err(PaginationError::Skip(reason)) => Ok(PreparedLongPagePdf {
             pdf_bytes: Cow::Borrowed(bytes),
@@ -236,6 +272,7 @@ fn prepare<'a>(
     bytes: &'a [u8],
     options: &RasterPaginationOptions,
     limits: &Limits,
+    strategy: PaginationStrategy,
     originals: &mut Vec<PagePaginationMapping>,
 ) -> ResultOrOriginal<PreparedLongPagePdf<'a>> {
     let mut doc = match Document::load_mem(bytes) {
@@ -310,6 +347,8 @@ fn prepare<'a>(
     let mut kids = Vec::new();
     let mut omitted_links = 0;
     let mut pixels_left = MAX_PIXELS;
+    let mut vector_checks = Vec::new();
+    let mut vector_bytes = 0usize;
     // Preserve the explicit fallback result through the shared PDFium lock.
     with_raster_document(library, bytes, |native| {
         Ok((|| -> ResultOrOriginal<()> {
@@ -333,6 +372,49 @@ fn prepare<'a>(
                     continue;
                 }
                 let remaining = max_pages - mappings.len() - (pages.len() - index - 1);
+                if strategy == PaginationStrategy::VectorSplit {
+                    let operations = vector::read_operations(&doc, &source)?;
+                    let (ranges, checks) = native.with_page(index, |page| {
+                        Ok(vector::plan(
+                            page,
+                            &source,
+                            &links,
+                            options,
+                            limits,
+                            remaining,
+                            &mut pixels_left,
+                        ))
+                    })??;
+                    let slices = vector::split(&doc, &source, &operations, &ranges)?;
+                    for ((range, content), check) in ranges.into_iter().zip(slices).zip(checks) {
+                        vector_bytes += content.len();
+                        if vector_bytes > limits.max_input_bytes {
+                            return Err(limit("slice_content_byte_budget").into());
+                        }
+                        let mut stream = Stream::new(Dictionary::new(), content);
+                        stream.compress()?;
+                        let contents = doc.add_object(stream);
+                        let resources = source
+                            .dictionary
+                            .get(b"Resources")
+                            .cloned()
+                            .unwrap_or_else(|_| Dictionary::new().into());
+                        let id = write_page(
+                            &mut doc,
+                            root,
+                            source.width,
+                            range,
+                            contents,
+                            resources,
+                            &links,
+                        );
+                        vector_checks.push((mappings.len(), range, source.width, check));
+                        kids.push(id.into());
+                        mappings.push(mapping(mappings.len(), index, range, strategy));
+                    }
+                    omitted_links += omitted;
+                    continue;
+                }
                 let slices = native.with_page(index, |page| {
                     Ok(render_slices(
                         page,
@@ -368,6 +450,9 @@ fn prepare<'a>(
     if output.len() > limits.max_input_bytes {
         return Err(limit("output_byte_budget").into());
     }
+    if !vector_checks.is_empty() {
+        vector::verify(library, &output, mappings.len(), &vector_checks, limits)?;
+    }
     Ok(PreparedLongPagePdf {
         pdf_bytes: Cow::Owned(output),
         page_mappings: mappings,
@@ -392,6 +477,67 @@ fn render_slices(
     remaining: usize,
     pixels_left: &mut usize,
 ) -> ResultOrOriginal<Vec<Slice>> {
+    let (width, height, scale, cuts) = find_raster_cuts(
+        page,
+        source,
+        links,
+        options,
+        limits,
+        remaining,
+        pixels_left,
+        &[],
+    )?;
+    cuts.windows(2)
+        .map(|cut| {
+            let [start, end] = [cut[0], cut[1]];
+            let range = range_points(start, end, scale, height, source.height);
+            let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
+            visit_stripes(page, width, height, start, end, |_, rows| {
+                encoder
+                    .write_all(rows)
+                    .map_err(|e| error(ErrorCode::CorruptDocument, &e.to_string()))
+            })?;
+            let encoded = encoder
+                .finish()
+                .map_err(|e| error(ErrorCode::CorruptDocument, &e.to_string()))?;
+            Ok(Slice {
+                width,
+                rows: end - start,
+                range,
+                encoded,
+            })
+        })
+        .collect()
+}
+
+fn range_points(
+    start: usize,
+    end: usize,
+    scale: f64,
+    height: usize,
+    source_height: f64,
+) -> [f64; 2] {
+    [
+        start as f64 / scale,
+        if end == height {
+            source_height
+        } else {
+            end as f64 / scale
+        },
+    ]
+}
+
+#[allow(clippy::too_many_arguments)]
+fn find_raster_cuts(
+    page: &RasterPage<'_>,
+    source: &SourcePage,
+    links: &[Link],
+    options: &RasterPaginationOptions,
+    limits: &Limits,
+    remaining: usize,
+    pixels_left: &mut usize,
+    protected: &[[f64; 2]],
+) -> ResultOrOriginal<(usize, usize, f64, Vec<usize>)> {
     let [w, h] = page.size();
     if !w.is_finite()
         || !h.is_finite()
@@ -433,43 +579,23 @@ fn render_slices(
         Ok(())
     })?;
     let points_per_pixel = 1. / scale;
-    for link in links {
-        let [_, top, _, bottom] = link.rect;
+    for [top, bottom] in links
+        .iter()
+        .map(|link| [link.rect[1], link.rect[3]])
+        .chain(protected.iter().copied())
+    {
         if bottom > 0. && top < source.height {
             let first = ((top / points_per_pixel).floor() as usize).min(height);
             let end = ((bottom / points_per_pixel).ceil() as usize).min(height);
             occupied[first..end].fill(true);
         }
     }
-    let cuts = plan_cuts(&occupied, target, remaining)?;
-    cuts.windows(2)
-        .map(|cut| {
-            let [start, end] = [cut[0], cut[1]];
-            let range = [
-                start as f64 / scale,
-                if end == height {
-                    source.height
-                } else {
-                    end as f64 / scale
-                },
-            ];
-            let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
-            visit_stripes(page, width, height, start, end, |_, rows| {
-                encoder
-                    .write_all(rows)
-                    .map_err(|e| error(ErrorCode::CorruptDocument, &e.to_string()))
-            })?;
-            let encoded = encoder
-                .finish()
-                .map_err(|e| error(ErrorCode::CorruptDocument, &e.to_string()))?;
-            Ok(Slice {
-                width,
-                rows: end - start,
-                range,
-                encoded,
-            })
-        })
-        .collect()
+    Ok((
+        width,
+        height,
+        scale,
+        plan_cuts(&occupied, target, remaining)?,
+    ))
 }
 
 fn visit_stripes(
@@ -548,13 +674,34 @@ fn write_slice(
     }, slice.encoded));
     let commands = format!("q\n{width:.10} 0 0 {height:.10} 0 0 cm\n/image Do\nQ\n");
     let contents = doc.add_object(Stream::new(Dictionary::new(), commands.into_bytes()));
+    let resources = dictionary! {"XObject" => dictionary! {"image" => image}};
+    write_page(
+        doc,
+        parent,
+        width,
+        slice.range,
+        contents,
+        resources.into(),
+        links,
+    )
+}
+
+fn write_page(
+    doc: &mut Document,
+    parent: ObjectId,
+    width: f64,
+    range: [f64; 2],
+    contents: ObjectId,
+    resources: Object,
+    links: &[Link],
+) -> ObjectId {
+    let [top, bottom] = range;
+    let height = bottom - top;
     let bounds = Object::Array(vec![0.into(), 0.into(), width.into(), height.into()]);
     let id = doc.new_object_id();
     let mut page = dictionary! {
         "Type" => "Page", "Parent" => parent, "MediaBox" => bounds.clone(), "CropBox" => bounds,
-        "Rotate" => 0, "Contents" => contents, "Resources" => dictionary! {
-            "XObject" => dictionary! { "image" => image },
-        },
+        "Rotate" => 0, "Contents" => contents, "Resources" => resources,
     };
     let annotations: Vec<_> = links.iter().filter_map(|link| {
         let [left, start, right, end] = link.rect;
@@ -758,6 +905,73 @@ mod tests {
             assert_eq!(result.pdf_bytes.as_ptr(), original.as_ptr());
             assert_eq!(result.page_mappings.len(), 2);
         }
+    }
+
+    fn marked_vector_source(first_tag: &str) -> Vec<u8> {
+        let commands = format!(
+            "{first_tag}\n/Artifact << /Type /Pagination /Subtype /Header >> BDC\nBT /F1 12 Tf 1 0 0 1 20 1155 Tm (Header) Tj ET EMC\nBT /F1 12 Tf 1 0 0 1 20 150 Tm /P BMC (Tail) Tj EMC ET EMC"
+        );
+        let mut document = Document::load_mem(&source(1200, commands.as_bytes())).unwrap();
+        let id = document.page_iter().nth(1).unwrap();
+        let page = document.get_object_mut(id).unwrap().as_dict_mut().unwrap();
+        page.set("Resources", dictionary! {
+            "Font" => dictionary! {
+                "F1" => dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" }
+            },
+        });
+        let mut bytes = Vec::new();
+        document.save_to(&mut bytes).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn vector_pagination_keeps_text_and_balances_nested_marks() {
+        let original = marked_vector_source("/P << /MCID 7 /Lang (en-US) >> BDC");
+        let result = prepare_vector_long_page_pdf(
+            &library(),
+            &original,
+            &RasterPaginationOptions::default(),
+            &Limits::default(),
+        )
+        .unwrap();
+        assert!(result.prepared(), "{:?}", result.reason);
+        assert_eq!(result.omitted_links, 1);
+        let output = Document::load_mem(&result.pdf_bytes).unwrap();
+        let mut shown = Vec::new();
+        for (index, id) in output.page_iter().enumerate().skip(1) {
+            let mapping = &result.page_mappings[index];
+            assert_eq!(mapping.strategy, PaginationStrategy::VectorSplit);
+            let operations = output.get_and_decode_page_content(id).unwrap().operations;
+            let mut marks = 0;
+            let mut words = Vec::new();
+            for op in operations {
+                match op.operator.as_str() {
+                    "BMC" | "BDC" => marks += 1,
+                    "EMC" => {
+                        assert!(marks > 0);
+                        marks -= 1;
+                    }
+                    "Tj" => {
+                        assert_eq!(marks, 2);
+                        words.push(op.operands[0].as_str().unwrap().to_vec());
+                    }
+                    _ => (),
+                }
+            }
+            assert_eq!(marks, 0);
+            shown.extend(words);
+        }
+        assert_eq!(shown, [b"Header".to_vec(), b"Tail".to_vec()]);
+        let unsupported = marked_vector_source("/OC /Layer BDC");
+        let result = prepare_vector_long_page_pdf(
+            &library(),
+            &unsupported,
+            &RasterPaginationOptions::default(),
+            &Limits::default(),
+        )
+        .unwrap();
+        assert_eq!(result.reason, Some("unsupported_marked_content"));
+        assert_eq!(result.pdf_bytes.as_ptr(), unsupported.as_ptr());
     }
 
     #[test]

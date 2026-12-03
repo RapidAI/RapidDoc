@@ -61,6 +61,8 @@ let result = prepare_long_page_pdf(
 let parsed = engine.parse_prepared_pdf(&result, &ParseOptions::default(), &mut |_| Ok(()))?;
 ```
 
+需要保留长页文字层时，可改用 `rapiddoc::pagination::prepare_vector_long_page_pdf`。它用条带渲染寻找切点，输出仍保留文字、图形资源和受支持的内联段落、页眉页脚标记。遇到无法验证字符或不支持的内容结构时，返回原件和 `reason`。需要栅格分页时可显式调用 `prepare_long_page_pdf`。
+
 Rust 入口按同样的空带规则分页，保留普通页和可映射的外部链接。带未支持结构或无安全切点时，`reason` 说明原因，`pdf_bytes` 指向原件。
 
 ### 长图预处理

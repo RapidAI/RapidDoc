@@ -321,7 +321,7 @@ fn classify_prepared_pages(
             let index = mapping.output_page_index;
             match mapping.strategy {
                 PaginationStrategy::RenderPage => Ok(false),
-                PaginationStrategy::Passthrough => {
+                PaginationStrategy::Passthrough | PaginationStrategy::VectorSplit => {
                     classify_native_text(library, data, index, index + 1, progress)
                 }
             }
