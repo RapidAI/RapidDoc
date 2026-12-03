@@ -3,6 +3,7 @@
 模型输出转换为中间 JSON 格式
 """
 import os
+import re
 from tqdm import tqdm
 from rapid_doc.backend.utils.html_image_utils import replace_inline_base64_img_src
 
@@ -337,6 +338,61 @@ def _optimize_formula_number_blocks(pdf_info_list):
         page_info["preproc_blocks"] = optimized_blocks
 
 
+_STANDALONE_FORMULA_NUMBER = re.compile(r"\(\s*([0-9]{1,4})\s*\)")
+_NUMERIC_FORMULA_TAG = re.compile(r"\\tag\{([0-9]{1,4})\}\s*$")
+
+
+def _recover_ocr_formula_numbers(page_info):
+    """Recover a detached number in a single column using an existing preceding tag."""
+    blocks = page_info["preproc_blocks"]
+    page_width = page_info["page_size"][0]
+    remove = set()
+    previous_tag = None
+    for i, equation in enumerate(blocks):
+        if equation["type"] != BlockType.INTERLINE_EQUATION:
+            continue
+        span = _get_interline_equation_span(equation)
+        content = span.get("content", "") if span else ""
+        anchor = previous_tag
+        match = _NUMERIC_FORMULA_TAG.search(content)
+        # Use recognized tags as anchors. A recovered tag cannot seed another recovery.
+        previous_tag = (int(match[1]), equation["bbox"]) if match else None
+        if not anchor or not content or "\\tag{" in content or i + 2 >= len(blocks):
+            continue
+        number, prose = blocks[i + 1:i + 3]
+        if (number["type"] != BlockType.TEXT or prose["type"] != BlockType.TEXT
+                or len(number.get("lines", ())) != 1 or len(_extract_text_from_block(prose)) < 8):
+            continue
+        spans = number["lines"][0].get("spans", ())
+        if not spans or any(span.get("type") != ContentType.TEXT for span in spans):
+            continue
+        label = _STANDALONE_FORMULA_NUMBER.fullmatch(full_to_half(_extract_text_from_block(number)))
+        if not label or int(label[1]) != anchor[0] + 1:
+            continue
+        eq_left, eq_top, eq_right, eq_bottom = equation["bbox"]
+        nx, ny, nr, nb = number["bbox"]
+        px, py, pr, _ = prose["bbox"]
+        height = nb - ny
+        eq_center = (eq_left + eq_right) / 2
+        anchor_box = anchor[1]
+        anchor_center = (anchor_box[0] + anchor_box[2]) / 2
+        if (
+            height > 0 and 0 < nr - nx <= 3 * height
+            and pr - px >= 0.55 * page_width
+            and abs(eq_center - page_width / 2) <= 0.12 * page_width
+            and abs(anchor_center - eq_center) <= 0.15 * page_width
+            and anchor_box[3] <= eq_top
+            and 0 < ny - eq_bottom <= 1.6 * height
+            and 0 < py - nb <= 2.5 * height
+            and 0.15 * height <= nx - px <= 1.5 * height
+            and nr < eq_center
+            and _append_formula_number_tag(equation, number)
+        ):
+            remove.add(i + 1)
+    if remove:
+        page_info["preproc_blocks"] = [block for i, block in enumerate(blocks) if i not in remove]
+
+
 def result_to_middle_json(
     model_list,
     images_list,
@@ -424,6 +480,10 @@ def result_to_middle_json(
         _post_process_ocr(middle_json, lang, ocr_config)
     
     _optimize_formula_number_blocks(middle_json["pdf_info"])
+    for i, page_info in enumerate(middle_json["pdf_info"]):
+        page_ocr_enabled = ocr_enable[i] if isinstance(ocr_enable, tuple) else ocr_enable
+        if page_ocr_enabled:
+            _recover_ocr_formula_numbers(page_info)
     
     # 分段处理
     para_split(middle_json["pdf_info"])
