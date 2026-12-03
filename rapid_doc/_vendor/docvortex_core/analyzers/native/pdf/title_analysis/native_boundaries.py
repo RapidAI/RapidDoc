@@ -147,6 +147,55 @@ def classify_appendix_title_bands(lines, page_size):
             _set_native_title_band(members, lines)
 
 
+def split_academic_front_matter(blocks, page_size):
+    """Separate a paper's shared title area from its two-column body before XY-cut."""
+    for heading in blocks:
+        if (
+            heading.get("type") != "paragraph_title"
+            or heading.get("angle", 0) != 0
+            or heading.get("_lane_is_span")
+            or heading["content"].strip().casefold() not in {"abstract", "摘要"}
+        ):
+            continue
+        lane = heading.get("_lane_interval")
+        _, top, _, bottom = heading["bbox"]
+        height = bottom - top
+        if lane is None or not 0 < top <= 0.4 * page_size[1] or height <= 0:
+            continue
+
+        front = [block for block in blocks if block["bbox"][1] < top]
+        body = [block for block in blocks if block["bbox"][1] >= top]
+        if not any(block.get("type") == "doc_title" for block in front) or any(
+            block["bbox"][3] > top - 0.5 * height for block in front
+        ):
+            continue
+
+        paragraphs = [
+            block for block in body
+            if block.get("type") == "text"
+            and block.get("angle", 0) == 0
+            and not block.get("_lane_is_span")
+            and len(block.get("_text_lines", ())) >= 2
+        ]
+        abstract = min(
+            (
+                block for block in paragraphs
+                if block.get("_lane_interval") == lane and 0 <= block["bbox"][1] - bottom <= 2 * height
+            ),
+            key=lambda block: block["bbox"][1],
+            default=None,
+        )
+        if abstract is None:
+            continue
+        for block in paragraphs:
+            other_lane = block.get("_lane_interval")
+            if other_lane is None or not (lane[1] < other_lane[0] or other_lane[1] < lane[0]):
+                continue
+            if min(abstract["bbox"][3], block["bbox"][3]) > max(abstract["bbox"][1], block["bbox"][1]):
+                return front, body
+    return (blocks,)
+
+
 def order_leading_title_bands(blocks, page_size):
     """给居中页首标题与其紧邻同栏首节建立先后约束，不改动整页多栏序列。"""
     result = list(blocks)

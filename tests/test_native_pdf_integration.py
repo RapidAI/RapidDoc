@@ -1,4 +1,5 @@
 from io import BytesIO
+from pathlib import Path
 from unittest.mock import Mock
 
 import numpy as np
@@ -7,7 +8,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
 from rapid_doc.model.docvortex_adapter import (
-    analyze_docvortex_layout, convert_docvortex_layout, docvortex_embedded_formula_diagnostics,
+    _block_text, analyze_docvortex_layout, convert_docvortex_layout, docvortex_embedded_formula_diagnostics,
     recover_docvortex_table,
 )
 from rapid_doc.model.layout.rapid_layout import RapidLayoutModel
@@ -51,6 +52,20 @@ def test_document_native_tables_convert_to_pixel_contract():
     for item in layout:
         x0, y0, x1, _, _, y1, *_ = item["poly"]
         assert 0 <= x0 < x1 <= 400 and 0 <= y0 < y1 <= 320
+
+
+def test_native_academic_abstract_keeps_left_column_before_right_examples():
+    pdf = Path(__file__).resolve().parents[1] / "demo" / "pdfs" / "demo3.pdf"
+    blocks = analyze_docvortex_layout(pdf.read_bytes())[0]
+    texts = [_block_text(block.get("content")) for block in blocks]
+
+    def position(prefix):
+        return next(i for i, text in enumerate(texts) if text.startswith(prefix))
+
+    assert position("Understanding tables") == position("Abstract") + 1
+    assert position("Understanding tables") < position("1 Introduction") < position("In a nutshell")
+    assert position("In a nutshell") < position("Question: Of all song lengths") < position("tables or rows")
+    assert sum(block["type"] == "table" for block in blocks) == 2
 
 
 def test_mixed_document_preserves_pages_and_text_rotation():

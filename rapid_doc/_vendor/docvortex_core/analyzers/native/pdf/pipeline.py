@@ -1719,7 +1719,13 @@ def _sort_blocks_with_visual_row_groups(
 
     sortable_blocks = [block for index, block in enumerate(body_blocks) if index not in consumed_indices]
     sortable_blocks.extend(virtual_groups)
-    sorted_payloads = sort_entries(sortable_blocks)
+    from .title_analysis.native_boundaries import order_leading_title_bands, split_academic_front_matter
+
+    sorted_payloads = [
+        payload
+        for region in split_academic_front_matter(sortable_blocks, page_size)
+        for payload in sort_entries(region)
+    ]
     output: list[dict[str, Any]] = []
     for payload in sorted_payloads:
         members = payload.get("_members")
@@ -1747,8 +1753,6 @@ def _sort_blocks_with_visual_row_groups(
         )
         output.extend(members)
     output = _stabilize_overlapping_lane_order(output, page_size)
-    from .title_analysis.native_boundaries import order_leading_title_bands
-
     output = order_leading_title_bands(output, page_size)
     from .formulas import order_equation_markers
 
