@@ -341,6 +341,7 @@ impl Engine {
     pub(super) fn finalize(
         &mut self,
         pages: Value,
+        ocr_pages: &[bool],
         images: Images,
         resolve: &mut Resolver<'_>,
     ) -> Result<Value, Error> {
@@ -361,7 +362,12 @@ impl Engine {
             .map(|r| (&r.text, r.confidence))
             .collect::<Vec<_>>();
         let pages = crate::legacy_post_ocr::apply(&json!({"pages":pages,"results":rows}))?;
-        let pages = crate::legacy_page::optimize_formula_numbers(&pages)?;
+        let mut pages = crate::legacy_page::optimize_formula_numbers(&pages)?;
+        for (page, &ocr) in pages.as_array_mut().unwrap().iter_mut().zip(ocr_pages) {
+            if ocr {
+                crate::legacy_page::recover_ocr_formula_numbers(page)?;
+            }
+        }
         crate::legacy_paragraphs::split(&pages)
     }
 }

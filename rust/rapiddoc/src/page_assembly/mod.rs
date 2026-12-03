@@ -30,6 +30,7 @@ pub mod inline;
 mod magic;
 pub(crate) mod native_text;
 pub use formula::optimize as optimize_formula_numbers;
+pub(crate) use formula::recover_ocr_numbers as recover_ocr_formula_numbers;
 mod output;
 pub(crate) use output::merge_caption as merge_table_caption;
 pub use output::render;

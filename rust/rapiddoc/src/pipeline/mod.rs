@@ -892,6 +892,7 @@ impl Engine {
             self.recognize_body(&mut pages, resolve, progress)?;
             timings.add("ocr_recognition", phase_started, recognition_count);
             let mut assembled = vec![];
+            let mut ocr_pages = Vec::with_capacity(last - first);
             let mut post_images = Images::new();
             let table_total = pages
                 .iter()
@@ -1089,6 +1090,7 @@ impl Engine {
                     }
                 }
                 assembled.push(if output.page.is_null(){json!({"preproc_blocks":[],"page_idx":page.index,"page_size":[page.facts["size"][0].as_f64().unwrap()as i64,page.facts["size"][1].as_f64().unwrap()as i64],"discarded_blocks":[]})}else{output.page});
+                ocr_pages.push(!page.native_text);
                 timings.add("assemble", phase_started, 1);
                 progress(
                     Progress::items("assemble", page.index - first + 1, last - first)
@@ -1104,7 +1106,7 @@ impl Engine {
                 detail: None,
             })?;
             let phase_started = std::time::Instant::now();
-            let finalized = self.finalize(json!(assembled), post_images, resolve)?;
+            let finalized = self.finalize(json!(assembled), &ocr_pages, post_images, resolve)?;
             timings.add("finalize", phase_started, array(&finalized)?.len());
             all_pages.extend(array(&finalized)?.iter().cloned());
         }
