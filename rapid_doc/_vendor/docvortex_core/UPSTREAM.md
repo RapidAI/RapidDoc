@@ -116,3 +116,4 @@ out-of-range PDFium font weights before layout heuristics.
 ## Selective vector pagination from v0.8.0
 
 - `c5aa46c` supplies the bounded vector content-stream splitter and character-coordinate verification. RapidDoc exposes it as an opt-in Python preprocessor with native-geometry cut planning and external URI remapping.
+- RapidDoc also supports lossless slices for long images and extracts compatible full-page RGB or grayscale images directly from PDFs. Cuts require a near-white band across the image width.

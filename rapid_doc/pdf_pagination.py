@@ -11,6 +11,7 @@ from typing import Literal
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, DictionaryObject, FloatObject, NameObject, NumberObject, TextStringObject
 
+from ._pagination_image import extract_full_page_image, image_color_space, normalized_image, occupied_rows, write_image_page
 from ._vendor.docvortex_core.document.pdf import PDFDocument
 from ._vendor.docvortex_core.document.pdf.long_page_vector import (
     PaginationLimitError, VectorUnsupported, _geometry, build_slices, check_resources,
@@ -29,7 +30,7 @@ class PagePaginationMapping:
     output_page_index: int
     source_page_index: int
     source_y_range_pt: tuple[float, float]
-    strategy: Literal["passthrough", "vector_split"]
+    strategy: Literal["passthrough", "vector_split", "extract_image"]
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,20 @@ class PreparedLongPagePdf:
     page_mappings: tuple[PagePaginationMapping, ...] = ()
     reason: str | None = None
     omitted_links: int = 0
+
+    @property
+    def prepared(self) -> bool:
+        return self.reason is None
+
+
+@dataclass(frozen=True)
+class PreparedImagePdf:
+    """A PDF containing exact normalized RGB slices and their half-open source row intervals."""
+
+    pdf_bytes: bytes
+    source_size_px: tuple[int, int]
+    source_y_ranges_px: tuple[tuple[int, int], ...]
+    reason: str | None = None
 
     @property
     def prepared(self) -> bool:
@@ -86,8 +101,8 @@ def _protected_ranges(document, index, links):
     char_boxes = sorted(boxes, key=lambda box: box[1])
     tops = [box[1] for box in char_boxes]
     boxes.extend(rect for rect, _, _ in links)
-    boxes.extend(box for box in document.get_page_image_bboxes(index)
-                 if box[2] - box[0] < 0.95 * width or box[3] - box[1] < 0.95 * height)
+    # A scan that could not be extracted must not be cut by vector geometry alone.
+    boxes.extend(document.get_page_image_bboxes(index))
 
     # Keep a large heading with the next aligned body line.
     sizes = [char["font"]["size"] for char in chars if char["char"].strip() and char["font"]["size"] > 0]
@@ -125,10 +140,13 @@ def _protected_ranges(document, index, links):
                 continue
         boxes.append(path.bbox)
 
-    intervals = sorted((max(0., y0 - 1), min(height, y1 + 1)) for _, y0, _, y1 in boxes
-                       if y1 > 0 and y0 < height and y0 <= y1)
+    return _merge_intervals((max(0., y0 - 1), min(height, y1 + 1)) for _, y0, _, y1 in boxes
+                            if y1 > 0 and y0 < height and y0 <= y1)
+
+
+def _merge_intervals(intervals):
     merged = []
-    for start, end in intervals:
+    for start, end in sorted(intervals):
         if merged and start <= merged[-1][1]:
             merged[-1] = merged[-1][0], max(end, merged[-1][1])
         else:
@@ -159,6 +177,57 @@ def _plan_cuts(height, target, protected, max_pages):
     return (*cuts, height)
 
 
+def _validate_options(target_aspect_ratio, max_pages):
+    if not math.isfinite(target_aspect_ratio) or target_aspect_ratio <= 0:
+        raise ValueError("target_aspect_ratio must be finite and positive")
+    if type(max_pages) is not int or max_pages < 2:
+        raise ValueError("max_pages must be an integer of at least 2")
+
+
+def _image_cuts(image, target_aspect_ratio, max_pages, link_rows=()):
+    target = image.width * target_aspect_ratio
+    if image.height > 1.5 * target * max_pages:
+        raise PaginationLimitError("output_page_budget")
+    protected = _merge_intervals([*occupied_rows(image), *link_rows])
+    cuts = _plan_cuts(image.height, target, protected, max_pages)
+    return tuple(round(cut) for cut in cuts)
+
+
+def prepare_image_pdf(image_bytes: bytes, *, dpi: float = 200, target_aspect_ratio: float = math.sqrt(2),
+                      max_pages: int = 128) -> PreparedImagePdf:
+    """Convert one image to a PDF, splitting only across full-width near-white gaps."""
+    if not isinstance(image_bytes, bytes):
+        raise ValueError("Expected image bytes")
+    if len(image_bytes) > _MAX_BYTES:
+        raise PaginationLimitError("input_byte_budget")
+    _validate_options(target_aspect_ratio, max_pages)
+    if not math.isfinite(dpi) or dpi <= 0:
+        raise ValueError("dpi must be finite and positive")
+    image, profile = normalized_image(image_bytes)
+    with image, PdfWriter() as writer, BytesIO() as output:
+        reason = None
+        cuts = (0, image.height)
+        if image.height > 1.5 * image.width * target_aspect_ratio:
+            try:
+                cuts = _image_cuts(image, target_aspect_ratio, max_pages)
+            except VectorUnsupported as exc:
+                reason = str(exc)
+        else:
+            reason = "not_long"
+        mapping = tuple(zip(cuts, cuts[1:]))
+        color = image_color_space(writer, profile)
+        points_per_pixel = 72 / dpi
+        if not (0 < points_per_pixel < math.inf and math.isfinite(points_per_pixel * max(image.size))):
+            raise ValueError("Invalid physical page size for the requested dpi")
+        for start, end in mapping:
+            write_image_page(writer, image, start, end,
+                             image.width * points_per_pixel, (end - start) * points_per_pixel, color)
+        writer.write(output)
+        if output.tell() > _MAX_BYTES:
+            raise PaginationLimitError("output_byte_budget")
+        return PreparedImagePdf(output.getvalue(), image.size, mapping, reason)
+
+
 def _write_links(writer, page_index, links, top, bottom, width):
     for (x0, y0, x1, y1), target, flags in links:
         left, right = max(0., x0), min(width, x1)
@@ -177,13 +246,10 @@ def _write_links(writer, page_index, links, top, bottom, width):
 
 def prepare_long_page_pdf(pdf_bytes: bytes, *, target_aspect_ratio: float = math.sqrt(2),
                           max_pages: int = 128) -> PreparedLongPagePdf:
-    """Split long electronic PDF pages while preserving verified text and vector content."""
+    """Split long PDF pages with verified vectors or lossless full-page image extraction."""
     if not isinstance(pdf_bytes, bytes) or not pdf_bytes.startswith(b"%PDF-"):
         raise ValueError("Expected PDF bytes")
-    if not math.isfinite(target_aspect_ratio) or target_aspect_ratio <= 0:
-        raise ValueError("target_aspect_ratio must be finite and positive")
-    if type(max_pages) is not int or max_pages < 2:
-        raise ValueError("max_pages must be an integer of at least 2")
+    _validate_options(target_aspect_ratio, max_pages)
     if len(pdf_bytes) > _MAX_BYTES:
         raise PaginationLimitError("input_byte_budget")
     reader = PdfReader(BytesIO(pdf_bytes), strict=True)
@@ -223,6 +289,22 @@ def prepare_long_page_pdf(pdf_bytes: bytes, *, target_aspect_ratio: float = math
                 if not operations:
                     raise VectorUnsupported("empty_long_page")
                 reserved = len(result_mappings) + len(sizes) - i - 1
+                image = extract_full_page_image(page, operations)
+                if image is not None:
+                    with image:
+                        scale = height / image.height
+                        link_rows = [(max(0, math.floor(y0 / scale)), min(image.height, math.ceil(y1 / scale)))
+                                     for (_, y0, _, y1), _, _ in links if y1 > 0 and y0 < height]
+                        cuts_px = _image_cuts(image, target_aspect_ratio, max_pages - reserved, link_rows)
+                        color = image_color_space(writer)
+                        for start, end in zip(cuts_px, cuts_px[1:]):
+                            top = start * scale
+                            bottom = height if end == image.height else end * scale
+                            output_index = len(result_mappings)
+                            write_image_page(writer, image, start, end, width, bottom - top, color)
+                            _write_links(writer, output_index, links, top, bottom, width)
+                            result_mappings.append(PagePaginationMapping(output_index, i, (top, bottom), "extract_image"))
+                    continue
                 cuts = _plan_cuts(height, width * target_aspect_ratio, _protected_ranges(native, i, links), max_pages - reserved)
                 slices = build_slices(page, reader, cuts, operations)
                 verify_slices(native, i, slices, cuts, width)

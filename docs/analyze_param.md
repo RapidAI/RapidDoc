@@ -31,7 +31,19 @@ pdf_bytes = result.pdf_bytes
 
 将 `pdf_bytes` 交给原有 Python 解析入口。`page_mappings` 记录输出页、源页和从源页顶部向下的点坐标区间，页索引从零开始。`prepared` 为 `False` 时，返回原件字节和 `reason`。
 
-当前支持可验证的矢量切分。拆分页保留普通外部链接，其他 URI 方案计入 `omitted_links`。带表单、目录书签或内部跳转等未支持结构的文档沿用原件。
+当前支持可验证的矢量切分，以及兼容的整页单图 PDF 提取。单图切片使用无损编码，页宽和源页点坐标保持一致。拆分页保留普通外部链接，其他 URI 方案计入 `omitted_links`。带表单、目录书签或内部跳转等未支持结构的文档沿用原件。
+
+### 长图预处理
+
+```python
+from pathlib import Path
+from rapid_doc import prepare_image_pdf
+
+result = prepare_image_pdf(Path("screenshot.png").read_bytes(), dpi=200)
+pdf_bytes = result.pdf_bytes
+```
+
+长图仅在贯穿全宽的近白色空带切分。`source_y_ranges_px` 记录转正后图片的像素行区间，切片保留归一化后的 RGB 像素。找不到安全切点时保留整图为一页，`reason` 为 `no_safe_cut`。
 
 #### 0、环境变量
 ```bash

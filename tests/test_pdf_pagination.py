@@ -1,10 +1,12 @@
 from io import BytesIO
 
 import pytest
+from PIL import Image, ImageCms, ImageDraw
 from pypdf import PdfReader, PdfWriter
 from reportlab.pdfgen.canvas import Canvas
+from reportlab.lib.utils import ImageReader
 
-from rapid_doc import prepare_long_page_pdf
+from rapid_doc import prepare_image_pdf, prepare_long_page_pdf
 from rapid_doc.pdf_pagination import PaginationLimitError
 
 
@@ -83,3 +85,86 @@ def test_does_not_cut_through_a_tall_local_vector_object():
     data = output.getvalue()
     result = prepare_long_page_pdf(data)
     assert result.pdf_bytes is data and result.reason == "no_safe_cut"
+
+
+def _long_image():
+    image = Image.new("RGB", (180, 900), (255, 255, 255))
+    draw = ImageDraw.Draw(image)
+    for y in (40, 270, 490, 760):
+        draw.rectangle((12, y, 150, y + 60), fill=(42, 93, 147))
+    return image
+
+
+def _stitch_images(pdf_bytes):
+    source = PdfReader(BytesIO(pdf_bytes))
+    images = [page["/Resources"]["/XObject"]["/image"] for page in source.pages]
+    return b"".join(image.get_data() for image in images)
+
+
+def test_long_png_slices_stitch_back_to_the_original_pixels():
+    with _long_image() as image, BytesIO() as encoded:
+        image.save(encoded, format="PNG")
+        result = prepare_image_pdf(encoded.getvalue(), dpi=144)
+        assert result.prepared
+        assert result.source_size_px == image.size
+        assert result.source_y_ranges_px[0][0] == 0 and result.source_y_ranges_px[-1][1] == image.height
+        assert len(result.source_y_ranges_px) > 2
+        assert _stitch_images(result.pdf_bytes) == image.tobytes()
+        for page, (top, bottom) in zip(PdfReader(BytesIO(result.pdf_bytes)).pages, result.source_y_ranges_px, strict=True):
+            assert float(page.mediabox.height) == pytest.approx((bottom - top) / 2)
+
+
+def test_dense_image_keeps_one_page_with_an_explicit_reason():
+    with Image.new("RGB", (100, 600), "black") as image, BytesIO() as data:
+        image.save(data, format="PNG")
+        result = prepare_image_pdf(data.getvalue())
+        assert not result.prepared and result.reason == "no_safe_cut"
+        assert result.source_y_ranges_px == ((0, 600),)
+        assert _stitch_images(result.pdf_bytes) == image.tobytes()
+
+
+def test_long_single_image_pdf_keeps_decoded_jpeg_pixels_and_physical_size():
+    with _long_image() as image, BytesIO() as encoded:
+        image.save(encoded, format="PDF", resolution=144, quality=95)
+        original = encoded.getvalue()
+    page = PdfReader(BytesIO(original)).pages[0]
+    jpeg = page["/Resources"]["/XObject"]["/image"]._data
+    with Image.open(BytesIO(jpeg)) as original_image:
+        result = prepare_long_page_pdf(original)
+        assert result.prepared
+        assert _stitch_images(result.pdf_bytes) == original_image.tobytes()
+    assert len(result.page_mappings) > 2
+    assert all(item.strategy == "extract_image" for item in result.page_mappings)
+    assert result.page_mappings[-1].source_y_range_pt[1] == float(page.mediabox.height)
+    assert all(float(part.mediabox.width) == 90 for part in PdfReader(BytesIO(result.pdf_bytes)).pages)
+
+
+def test_dense_single_image_pdf_keeps_the_original_pdf():
+    with Image.new("RGB", (100, 600), "black") as image, BytesIO() as data:
+        image.save(data, format="PDF")
+        original = data.getvalue()
+    result = prepare_long_page_pdf(original)
+    assert not result.prepared and result.reason == "no_safe_cut"
+    assert result.pdf_bytes is original
+
+
+def test_reportlab_wrapper_preserves_flate_pixels():
+    with _long_image() as image, BytesIO() as data:
+        canvas = Canvas(data, pagesize=image.size)
+        canvas.drawImage(ImageReader(image), 0, 0, *image.size)
+        canvas.save()
+        result = prepare_long_page_pdf(data.getvalue())
+        assert result.prepared
+        assert all(item.strategy == "extract_image" for item in result.page_mappings)
+        assert _stitch_images(result.pdf_bytes) == image.tobytes()
+
+
+def test_image_output_preserves_rgb_icc_profile():
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    with _long_image() as image, BytesIO() as data:
+        image.save(data, format="PNG", icc_profile=profile)
+        result = prepare_image_pdf(data.getvalue())
+        reader = PdfReader(BytesIO(result.pdf_bytes))
+        for page in reader.pages:
+            color = page["/Resources"]["/XObject"]["/image"]["/ColorSpace"]
+            assert color[0] == "/ICCBased" and color[1].get_object().get_data() == profile
