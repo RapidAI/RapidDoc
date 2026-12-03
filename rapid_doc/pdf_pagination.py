@@ -1,5 +1,5 @@
 # Native protection adapted from DocVortex c5aa46c (MIT).
-"""Opt-in vector pagination for PDFs with unusually tall pages."""
+"""Opt-in pagination for PDFs with unusually tall pages."""
 
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
@@ -11,7 +11,11 @@ from typing import Literal
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, DictionaryObject, FloatObject, NameObject, NumberObject, TextStringObject
 
-from ._pagination_image import extract_full_page_image, image_color_space, normalized_image, occupied_rows, write_image_page
+from ._pagination_image import (
+    extract_full_page_image, image_color_space, normalized_image, occupied_rows,
+    write_encoded_image_page, write_image_page,
+)
+from ._pagination_raster import MAX_RASTER_PIXELS, RasterPage
 from ._vendor.docvortex_core.document.pdf import PDFDocument
 from ._vendor.docvortex_core.document.pdf.long_page_vector import (
     PaginationLimitError, VectorUnsupported, _geometry, build_slices, check_resources,
@@ -30,7 +34,8 @@ class PagePaginationMapping:
     output_page_index: int
     source_page_index: int
     source_y_range_pt: tuple[float, float]
-    strategy: Literal["passthrough", "vector_split", "extract_image"]
+    strategy: Literal["passthrough", "vector_split", "extract_image", "render_page"]
+    fallback_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -244,12 +249,48 @@ def _write_links(writer, page_index, links, top, bottom, width):
         }))
 
 
+def _link_rows(links, points_per_pixel, height_px, height_pt):
+    return [(max(0, math.floor(y0 / points_per_pixel)), min(height_px, math.ceil(y1 / points_per_pixel)))
+            for (_, y0, _, y1), _, _ in links if y1 > 0 and y0 < height_pt]
+
+
+def _write_raster_slices(writer, native, index, size, links, target_aspect_ratio, max_pages,
+                         dpi, pixel_budget, mappings, fallback_reason):
+    width, height = size
+    with native._open_page(index) as page:
+        raster = RasterPage(page, width, height, dpi, pixel_budget)
+        target = width * target_aspect_ratio * raster.scale
+        if max_pages < 2 or raster.height - 1 >= 1.5 * target * max_pages:
+            raise PaginationLimitError("output_page_budget")
+        link_rows = _link_rows(links, 1 / raster.scale, raster.height, height)
+        protected = _merge_intervals([*raster.occupied_rows(), *link_rows])
+        cuts = tuple(round(cut) for cut in _plan_cuts(raster.height, target, protected, max_pages))
+        if len(cuts) < 3 or any(start >= end for start, end in zip(cuts, cuts[1:])):
+            raise VectorUnsupported("no_safe_cut")
+        color = image_color_space(writer)
+        for start, end in zip(cuts, cuts[1:]):
+            top = start / raster.scale
+            bottom = height if end == raster.height else end / raster.scale
+            output_index = len(mappings)
+            write_encoded_image_page(writer, raster.encode(start, end), raster.width, end - start,
+                                     width, bottom - top, color)
+            _write_links(writer, output_index, links, top, bottom, width)
+            mappings.append(PagePaginationMapping(output_index, index, (top, bottom), "render_page", fallback_reason))
+        return raster.width * raster.height
+
+
 def prepare_long_page_pdf(pdf_bytes: bytes, *, target_aspect_ratio: float = math.sqrt(2),
-                          max_pages: int = 128) -> PreparedLongPagePdf:
-    """Split long PDF pages with verified vectors or lossless full-page image extraction."""
+                          max_pages: int = 128,
+                          native_strategy: Literal["vector", "auto", "raster"] = "vector",
+                          raster_dpi: float = 144) -> PreparedLongPagePdf:
+    """Split long PDF pages, optionally rendering them in bounded stripes."""
     if not isinstance(pdf_bytes, bytes) or not pdf_bytes.startswith(b"%PDF-"):
         raise ValueError("Expected PDF bytes")
     _validate_options(target_aspect_ratio, max_pages)
+    if native_strategy not in ("vector", "auto", "raster"):
+        raise ValueError("native_strategy must be vector, auto, or raster")
+    if not math.isfinite(raster_dpi) or raster_dpi <= 0:
+        raise ValueError("raster_dpi must be finite and positive")
     if len(pdf_bytes) > _MAX_BYTES:
         raise PaginationLimitError("input_byte_budget")
     reader = PdfReader(BytesIO(pdf_bytes), strict=True)
@@ -275,6 +316,7 @@ def prepare_long_page_pdf(pdf_bytes: bytes, *, target_aspect_ratio: float = math
 
         result_mappings = []
         omitted_links = 0
+        pixel_budget = MAX_RASTER_PIXELS
         with PDFDocument(pdf_bytes) as native, PdfWriter() as writer:
             writer.pdf_header = max(writer.pdf_header, reader.pdf_header)
             copy_metadata(reader, writer)
@@ -285,17 +327,19 @@ def prepare_long_page_pdf(pdf_bytes: bytes, *, target_aspect_ratio: float = math
                     continue
                 links, omitted = _source_links(page)
                 omitted_links += omitted
-                operations = check_resources(page, reader)
+                operations, has_form_text = check_resources(page, reader)
+                if has_form_text and native_strategy == "vector":
+                    raise VectorUnsupported("text_in_form")
                 if not operations:
                     raise VectorUnsupported("empty_long_page")
                 reserved = len(result_mappings) + len(sizes) - i - 1
-                image = extract_full_page_image(page, operations)
+                remaining = max_pages - reserved
+                image = extract_full_page_image(page, operations) if native_strategy != "raster" else None
                 if image is not None:
                     with image:
                         scale = height / image.height
-                        link_rows = [(max(0, math.floor(y0 / scale)), min(image.height, math.ceil(y1 / scale)))
-                                     for (_, y0, _, y1), _, _ in links if y1 > 0 and y0 < height]
-                        cuts_px = _image_cuts(image, target_aspect_ratio, max_pages - reserved, link_rows)
+                        link_rows = _link_rows(links, scale, image.height, height)
+                        cuts_px = _image_cuts(image, target_aspect_ratio, remaining, link_rows)
                         color = image_color_space(writer)
                         for start, end in zip(cuts_px, cuts_px[1:]):
                             top = start * scale
@@ -305,9 +349,24 @@ def prepare_long_page_pdf(pdf_bytes: bytes, *, target_aspect_ratio: float = math
                             _write_links(writer, output_index, links, top, bottom, width)
                             result_mappings.append(PagePaginationMapping(output_index, i, (top, bottom), "extract_image"))
                     continue
-                cuts = _plan_cuts(height, width * target_aspect_ratio, _protected_ranges(native, i, links), max_pages - reserved)
-                slices = build_slices(page, reader, cuts, operations)
-                verify_slices(native, i, slices, cuts, width)
+                raster_reason = None
+                if native_strategy != "raster":
+                    try:
+                        if has_form_text:
+                            raise VectorUnsupported("text_in_form")
+                        cuts = _plan_cuts(height, width * target_aspect_ratio,
+                                          _protected_ranges(native, i, links), remaining)
+                        slices = build_slices(page, reader, cuts, operations)
+                        verify_slices(native, i, slices, cuts, width)
+                    except VectorUnsupported as exc:
+                        if native_strategy == "vector":
+                            raise
+                        raster_reason = str(exc)
+                if native_strategy == "raster" or raster_reason is not None:
+                    pixel_budget -= _write_raster_slices(writer, native, i, (width, height), links,
+                                                         target_aspect_ratio, remaining, raster_dpi, pixel_budget,
+                                                         result_mappings, raster_reason)
+                    continue
                 resources = clone_resources(page, writer)
                 segmented = PdfReader(BytesIO(slices))
                 for segment, (top, bottom) in zip(segmented.pages, zip(cuts, cuts[1:]), strict=True):

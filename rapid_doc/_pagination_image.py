@@ -142,13 +142,18 @@ def image_color_space(writer, profile=None):
 
 
 def write_image_page(writer, image, start, end, width_pt, height_pt, color_space):
+    with image.crop((0, start, image.width, end)) as part:
+        payload = zlib.compress(part.tobytes(), level=1)
+    write_encoded_image_page(writer, payload, image.width, end - start, width_pt, height_pt, color_space)
+
+
+def write_encoded_image_page(writer, payload, width_px, height_px, width_pt, height_pt, color_space):
     page = writer.add_blank_page(width_pt, height_pt)
     stream = StreamObject()
-    with image.crop((0, start, image.width, end)) as part:
-        stream._data = zlib.compress(part.tobytes(), level=1)
+    stream._data = payload
     stream.update({
         NameObject("/Type"): NameObject("/XObject"), NameObject("/Subtype"): NameObject("/Image"),
-        NameObject("/Width"): NumberObject(image.width), NameObject("/Height"): NumberObject(end - start),
+        NameObject("/Width"): NumberObject(width_px), NameObject("/Height"): NumberObject(height_px),
         NameObject("/BitsPerComponent"): NumberObject(8), NameObject("/ColorSpace"): color_space,
         NameObject("/Filter"): NameObject("/FlateDecode"),
     })

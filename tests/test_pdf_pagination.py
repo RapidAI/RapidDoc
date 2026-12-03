@@ -1,5 +1,7 @@
+from contextlib import closing
 from io import BytesIO
 
+import pypdfium2
 import pytest
 from PIL import Image, ImageCms, ImageDraw
 from pypdf import PdfReader, PdfWriter
@@ -10,7 +12,7 @@ from rapid_doc import prepare_image_pdf, prepare_long_page_pdf
 from rapid_doc.pdf_pagination import PaginationLimitError
 
 
-def _pdf(*, size=(240, 1200), mixed=False):
+def _pdf(*, size=(240, 1200), mixed=False, form_text=False):
     stream = BytesIO()
     pdf = Canvas(stream, pagesize=size)
     if mixed:
@@ -21,7 +23,16 @@ def _pdf(*, size=(240, 1200), mixed=False):
     for index, y in enumerate((size[1] - 40, size[1] - 390, size[1] - 720), start=1):
         if y <= 0:
             break
-        pdf.drawString(20, y, f"Source row {index}")
+        if form_text:
+            pdf.saveState()
+            pdf.translate(20, y)
+            pdf.beginForm(f"row{index}")
+            pdf.drawString(0, 0, f"Source row {index}")
+            pdf.endForm()
+            pdf.doForm(f"row{index}")
+            pdf.restoreState()
+        else:
+            pdf.drawString(20, y, f"Source row {index}")
         pdf.rect(20, y - 45, 100, 12, stroke=1)
     if size[1] > 600:
         pdf.linkURL("https://example.org/section", (19, size[1] - 405, 130, size[1] - 382), thickness=0)
@@ -99,6 +110,57 @@ def _stitch_images(pdf_bytes):
     source = PdfReader(BytesIO(pdf_bytes))
     images = [page["/Resources"]["/XObject"]["/image"] for page in source.pages]
     return b"".join(image.get_data() for image in images)
+
+
+def test_raster_stripes_match_full_render_across_seams(monkeypatch):
+    monkeypatch.setattr("rapid_doc._pagination_raster._STRIPE_ROWS", 127)
+    original = _pdf()
+    dpi = 123
+    result = prepare_long_page_pdf(original, native_strategy="raster", raster_dpi=dpi)
+    assert result.prepared
+    assert len(result.page_mappings) > 2
+    assert all(page.strategy == "render_page" and page.fallback_reason is None for page in result.page_mappings)
+    with pypdfium2.PdfDocument(original) as source, closing(source[0]) as page:
+        with closing(page.render(scale=dpi / 72, draw_annots=False, limit_image_cache=True)) as bitmap:
+            with bitmap.to_pil() as expected:
+                assert _stitch_images(result.pdf_bytes) == expected.tobytes()
+
+
+def test_auto_raster_fallback_for_form_text_keeps_mapping_and_links():
+    original = _pdf(mixed=True, form_text=True)
+    vector = prepare_long_page_pdf(original)
+    assert vector.reason == "text_in_form" and vector.pdf_bytes is original
+    result = prepare_long_page_pdf(original, native_strategy="auto")
+    assert result.prepared and result.omitted_links == 1
+    first, *slices = result.page_mappings
+    assert first.strategy == "passthrough"
+    assert all(item.source_page_index == 1 and item.strategy == "render_page" and item.fallback_reason == "text_in_form"
+               for item in slices)
+    assert slices[0].source_y_range_pt[0] == 0 and slices[-1].source_y_range_pt[1] == 1200
+    assert all(a.source_y_range_pt[1] == b.source_y_range_pt[0] for a, b in zip(slices, slices[1:]))
+    reader = PdfReader(BytesIO(result.pdf_bytes))
+    assert "Ordinary page" in reader.pages[0].extract_text()
+    assert all(not page.extract_text() for page in reader.pages[1:])
+    [(index, link)] = [(i, a.get_object()) for i, page in enumerate(reader.pages) for a in page.get("/Annots", [])]
+    _, bottom = result.page_mappings[index].source_y_range_pt
+    assert link["/A"]["/URI"] == "https://example.org/section"
+    assert list(link["/Rect"]) == pytest.approx([19, bottom - 405, 130, bottom - 382])
+
+
+def test_raster_returns_original_without_a_safe_cut():
+    output = BytesIO()
+    canvas = Canvas(output, pagesize=(240, 1200))
+    canvas.rect(40, 20, 160, 1160, fill=1)
+    canvas.save()
+    original = output.getvalue()
+    result = prepare_long_page_pdf(original, native_strategy="raster")
+    assert result.pdf_bytes is original and result.reason == "no_safe_cut"
+
+
+def test_raster_budget_applies_before_rendering(monkeypatch):
+    monkeypatch.setattr("rapid_doc.pdf_pagination.MAX_RASTER_PIXELS", 1_000)
+    with pytest.raises(PaginationLimitError, match="raster_pixel_budget"):
+        prepare_long_page_pdf(_pdf(), native_strategy="raster")
 
 
 def test_long_png_slices_stitch_back_to_the_original_pixels():

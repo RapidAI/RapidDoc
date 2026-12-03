@@ -122,7 +122,7 @@ def _parse(contents, reader, budget, visit):
 
 
 def _check_forms(resources, reader, budget, seen, reasons, ancestors=()):
-    """递归核对资源中的 Form，拒绝文字、循环或过深结构。"""
+    """递归核对 Form 并记录文字、循环或过深结构。"""
     if len(ancestors) > 16:
         reasons.append("form_depth")
         return
@@ -209,7 +209,7 @@ def _corners(x0, y0, x1, y1):
 
 
 def check_resources(page, reader):
-    """在分配位图前核对页面和 Form 共用的字节、操作预算，并返回已解析的页面操作。"""
+    """核对页面和 Form 的解析预算，返回页面操作及 Form 是否包含文字。"""
     budget = _Budget(_MAX_STREAM, _MAX_STREAM, _MAX_OPS)
     operations = []
 
@@ -221,11 +221,12 @@ def check_resources(page, reader):
     resources = _entry(page, "/Resources", {})
     reasons = []
     _check_forms(resources, reader, budget, set(), reasons)
-    if reasons:
-        raise VectorUnsupported(reasons[0])
+    for reason in reasons:
+        if reason != "text_in_form":
+            raise VectorUnsupported(reason)
     if "/Group" in page or "/Pattern" in resources:
         raise VectorUnsupported("page_group_or_pattern")
-    return operations
+    return operations, bool(reasons)
 
 
 def _segments(page, norm, height, cuts, operations):

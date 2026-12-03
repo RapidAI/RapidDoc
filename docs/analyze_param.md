@@ -33,6 +33,10 @@ pdf_bytes = result.pdf_bytes
 
 当前支持可验证的矢量切分，以及兼容的整页单图 PDF 提取。单图切片使用无损编码，页宽和源页点坐标保持一致。拆分页保留普通外部链接，其他 URI 方案计入 `omitted_links`。带表单、目录书签或内部跳转等未支持结构的文档沿用原件。
 
+`native_strategy="auto"` 优先使用上述方式，矢量切分失败时尝试条带渲染。`native_strategy="raster"` 可直接对符合条件的长页使用条带渲染。默认 `"vector"`。条带渲染默认 144 DPI，宽度最多 1440 像素，可用 `raster_dpi` 指定 DPI。切分位置必须有贯穿全宽的近白空带，找不到安全切点时返回原件。
+
+栅格分页通过 OCR 解析文字，映射中的 `strategy` 为 `"render_page"`。自动回退会在 `fallback_reason` 中记录矢量失败的原因。
+
 ### 长图预处理
 
 ```python
