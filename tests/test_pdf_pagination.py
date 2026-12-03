@@ -98,6 +98,59 @@ def test_does_not_cut_through_a_tall_local_vector_object():
     assert result.pdf_bytes is data and result.reason == "no_safe_cut"
 
 
+def test_vector_pagination_preserves_nested_marks_on_their_visible_slices():
+    with BytesIO() as output:
+        pdf = Canvas(output, pagesize=(240, 1200))
+        pdf.addLiteral("/P << /MCID 7 /Lang (en-US) >> BDC")
+        pdf.addLiteral("/Artifact << /Type /Pagination /Subtype /Header /Attached [/Top] >> BDC")
+        pdf.drawString(20, 1160, "Header")
+        pdf.addLiteral("EMC")
+        pdf.addLiteral("BT /F1 12 Tf 1 0 0 1 20 820 Tm /P BMC (Middle) Tj EMC ET")
+        pdf.drawString(20, 170, "Tail")
+        pdf.addLiteral("EMC")
+        pdf.save()
+        original = output.getvalue()
+    result = prepare_long_page_pdf(original)
+    assert result.prepared and all(m.strategy == "vector_split" for m in result.page_mappings)
+    markers_by_text = {}
+    for page in PdfReader(BytesIO(result.pdf_bytes)).pages:
+        marks = [
+            (op, args[0] if args else None)
+            for args, op in page.get_contents().operations if op in (b"BDC", b"BMC", b"EMC")
+        ]
+        text = page.extract_text().strip()
+        if text:
+            markers_by_text[text] = marks
+        else:
+            assert not marks
+    assert markers_by_text == {
+        "Header": [(b"BDC", "/P"), (b"BDC", "/Artifact"), (b"EMC", None), (b"EMC", None)],
+        "Middle": [(b"BDC", "/P"), (b"BMC", "/P"), (b"EMC", None), (b"EMC", None)],
+        "Tail": [(b"BDC", "/P"), (b"EMC", None)],
+    }
+
+
+@pytest.mark.parametrize(("before", "after", "reason"), [
+    ("/OC /Layer BDC", "EMC", "unsupported_marked_content"),
+    ("/P /NamedProperties BDC", "EMC", "unsupported_marked_content"),
+    ("/P << /ActualText (replacement) >> BDC", "EMC", "unsupported_marked_content"),
+    ("/P BMC", "", "unbalanced_marked_content"),
+    ("q /P BMC", "Q q EMC Q", "unbalanced_marked_content"),
+    ("", "EMC", "unbalanced_marked_content"),
+])
+def test_vector_pagination_rejects_unsupported_or_crossed_marks(before, after, reason):
+    with BytesIO() as output:
+        pdf = Canvas(output, pagesize=(240, 1200))
+        pdf.addLiteral(before)
+        pdf.drawString(20, 1160, "First line")
+        pdf.drawString(20, 170, "Last line")
+        pdf.addLiteral(after)
+        pdf.save()
+        original = output.getvalue()
+    result = prepare_long_page_pdf(original)
+    assert result.pdf_bytes is original and result.reason == reason
+
+
 def _long_image():
     image = Image.new("RGB", (180, 900), (255, 255, 255))
     draw = ImageDraw.Draw(image)

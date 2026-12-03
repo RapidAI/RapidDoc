@@ -7,13 +7,16 @@ import base64
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from contextlib import closing
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from io import BytesIO
 import math
 import zlib
 
 from pypdf import PdfWriter
-from pypdf.generic import ContentStream, DictionaryObject, NameObject, NumberObject, StreamObject
+from pypdf.generic import (
+    ArrayObject, ByteStringObject, ContentStream, DictionaryObject, NameObject, NumberObject,
+    StreamObject, TextStringObject,
+)
 
 from .native_coordinates import _multiply_pdf_matrices as _compose
 
@@ -196,6 +199,51 @@ class _State:
                 raise VectorUnsupported("complex_graphics_state")
 
 
+@dataclass
+class _MarkedContent:
+    start: int
+    graphics_depth: int
+    in_text: bool
+    ranges: list[tuple[int, int]] = field(default_factory=list)
+
+    def merge_ranges(self):
+        merged = []
+        for first, end in sorted(self.ranges):
+            if merged and first <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+            else:
+                merged.append((first, end))
+        self.ranges = merged
+
+    def __contains__(self, index):
+        i = bisect_right(self.ranges, (index, math.inf)) - 1
+        return i >= 0 and index < self.ranges[i][1]
+
+
+def _check_mark(op, args):
+    """Accept inline paragraph and artifact metadata with no external dependencies."""
+    if (len(args) != (2 if op == b"BDC" else 1) or not isinstance(args[0], NameObject)
+            or args[0] not in {"/P", "/Artifact"}):
+        raise VectorUnsupported("unsupported_marked_content")
+    if op == b"BMC":
+        return
+    tag, props = args
+    if type(props) is not DictionaryObject:
+        raise VectorUnsupported("unsupported_marked_content")
+    if tag == "/P":
+        mcid = props.get("/MCID")
+        valid = (set(props) <= {"/MCID", "/Lang"}
+                 and ("/MCID" not in props or isinstance(mcid, NumberObject) and mcid >= 0)
+                 and ("/Lang" not in props or isinstance(props.get("/Lang"), (TextStringObject, ByteStringObject))))
+    else:
+        attached = props.get("/Attached", ArrayObject())
+        valid = (set(props) <= {"/Attached", "/Type", "/Subtype"}
+                 and isinstance(attached, ArrayObject) and all(isinstance(v, NameObject) for v in attached)
+                 and all(isinstance(props.get(key), NameObject) for key in ("/Type", "/Subtype") if key in props))
+    if not valid:
+        raise VectorUnsupported("unsupported_marked_content")
+
+
 def _span(matrix, coords):
     """把路径控制点投影到转正后的纵轴，不以原坐标轴近似旋转物件。"""
     _, b, _, d, _, f = matrix
@@ -237,6 +285,7 @@ def _segments(page, norm, height, cuts, operations):
     state = _State(norm)
     stack = []
     scopes = []
+    marks = []
     tm = tlm = _IDENTITY
     in_text = False
     block = []
@@ -252,12 +301,14 @@ def _segments(page, norm, height, cuts, operations):
         """把状态片段和按页筛选的绘制片段按输入顺序保存。"""
         (block if in_text else segments).append((pages, raw))
 
-    def painted(pages):
+    def painted(pages, *, record_mark=True):
         """汇总当前 q/Q 范围的实际绘制页，允许整体跳过没有外部副作用的状态。"""
         if scopes:
             scope = scopes[-1]
             scope[1] = min(scope[1], pages[0])
             scope[2] = max(scope[2], pages[1])
+        if record_mark and marks and pages[0] < pages[1]:
+            marks[-1].ranges.append(pages)
 
     def visit(args, op, raw):
         """解释图形与文字定位状态，保留隐藏显示操作对后续行定位的影响。"""
@@ -291,6 +342,27 @@ def _segments(page, norm, height, cuts, operations):
             return
         if path:
             raise VectorUnsupported("interleaved_path")
+        if op in {b"BDC", b"BMC"}:
+            _check_mark(op, args)
+            if len(marks) >= 256:
+                raise VectorUnsupported("marked_content_depth")
+            marks.append(_MarkedContent(len(block if in_text else segments), len(stack), in_text))
+            add(raw)
+            return
+        if op == b"EMC":
+            if not marks or args:
+                raise VectorUnsupported("unbalanced_marked_content")
+            mark = marks.pop()
+            if mark.graphics_depth != len(stack) or mark.in_text != in_text:
+                raise VectorUnsupported("unbalanced_marked_content")
+            mark.merge_ranges()
+            target = block if in_text else segments
+            # Drop empty tags while keeping persistent graphics/text state in its original order.
+            target[mark.start] = (mark, target[mark.start][1])
+            add(raw, mark)
+            if marks:
+                marks[-1].ranges.extend(mark.ranges)
+            return
         if op == b"q":
             if in_text:
                 raise VectorUnsupported("graphics_scope_inside_BT")
@@ -301,9 +373,11 @@ def _segments(page, norm, height, cuts, operations):
         elif op == b"Q":
             if in_text or not stack:
                 raise VectorUnsupported("unbalanced_graphics_scope")
+            if marks and marks[-1].graphics_depth == len(stack):
+                raise VectorUnsupported("unbalanced_marked_content")
             state = stack.pop()
             start, first, end = scopes.pop()
-            painted((first, end))
+            painted((first, end), record_mark=False)
             # 遇到不在该状态范围内的切片，可以直接跳到其 Q 操作之后。
             segments[start] = ("scope", (first, end, len(segments) + 1, segments[start][1]))
         elif op == b"cm":
@@ -317,6 +391,8 @@ def _segments(page, norm, height, cuts, operations):
         elif op == b"ET":
             if not in_text:
                 raise VectorUnsupported("unmatched_ET")
+            if marks and marks[-1].in_text:
+                raise VectorUnsupported("unbalanced_marked_content")
             # 只含位置和显示操作的文字块，在无字切片整块省略。状态设置跨 ET 保留。
             in_text = False
             segments.append((None, block.copy()))
@@ -376,6 +452,8 @@ def _segments(page, norm, height, cuts, operations):
 
     for args, op, raw in operations:
         visit(args, op, raw)
+    if marks:
+        raise VectorUnsupported("unbalanced_marked_content")
     if in_text or stack or path:
         raise VectorUnsupported("unbalanced_content")
     return segments
@@ -383,6 +461,11 @@ def _segments(page, norm, height, cuts, operations):
 
 def _slice_bytes(segments, index):
     """依次写入当前切片可见的操作和所有持久状态，省略空文字块。"""
+    def visible(pages):
+        if isinstance(pages, _MarkedContent):
+            return index in pages
+        return pages[0] <= index < pages[1]
+
     buf = BytesIO()
     cursor = 0
     while cursor < len(segments):
@@ -396,14 +479,14 @@ def _slice_bytes(segments, index):
             else:
                 cursor = after
         elif pages is None:
-            if any(p != "position" and p[0] <= index < p[1] for p, _ in raw):
+            if any(p != "position" and visible(p) for p, _ in raw):
                 buf.write(b"\nBT\n")
                 for p, part in raw:
-                    if p == "position" or p[0] <= index < p[1]:
+                    if p == "position" or visible(p):
                         buf.write(part)
                         buf.write(b"\n")
                 buf.write(b"ET\n")
-        elif pages[0] <= index < pages[1]:
+        elif visible(pages):
             buf.write(raw)
             buf.write(b"\n")
     return buf.getvalue()
@@ -426,6 +509,8 @@ def clone_resources(page, writer):
 
 def build_slices(page, reader, cuts, operations):
     """按源页视觉点区间平移原内容流，共用一次克隆的字体及图像资源。"""
+    if "/StructParents" in page or "/StructParent" in page:
+        raise VectorUnsupported("unsupported_marked_content")
     norm, (width, height) = _geometry(page)
     if not math.isclose(height, cuts[-1], abs_tol=0.01):
         raise VectorUnsupported("page_box_mismatch")
