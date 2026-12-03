@@ -2,11 +2,15 @@
 
 from rapid_doc.version import __version__
 
-__all__ = ["RapidDoc", "RapidDocOutput", "__version__"]
+__all__ = ["RapidDoc", "RapidDocOutput", "prepare_long_page_pdf", "__version__"]
 
 
 def __getattr__(name):
     # Parsing primitives and package metadata must not eagerly load ML engines.
+    if name == "prepare_long_page_pdf":
+        from rapid_doc.pdf_pagination import prepare_long_page_pdf
+        globals()[name] = prepare_long_page_pdf
+        return prepare_long_page_pdf
     if name in {"RapidDoc", "RapidDocOutput"}:
         from rapid_doc.main import RapidDoc, RapidDocOutput
         globals().update(RapidDoc=RapidDoc, RapidDocOutput=RapidDocOutput)

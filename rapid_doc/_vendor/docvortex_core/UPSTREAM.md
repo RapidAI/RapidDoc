@@ -112,3 +112,7 @@ out-of-range PDFium font weights before layout heuristics.
 ## Selective font follow-up from v0.7.2
 
 - `0e3a439` recovers out-of-range PDFium weight estimates from the embedded font's OpenType `OS/2.usWeightClass` in both Python and Rust. Valid reported weights are preserved, and unsupported or unembedded fonts remain unknown when their estimates are out of range.
+
+## Selective vector pagination from v0.8.0
+
+- `c5aa46c` supplies the bounded vector content-stream splitter and character-coordinate verification. RapidDoc exposes it as an opt-in Python preprocessor with native-geometry cut planning and external URI remapping.

@@ -19,6 +19,20 @@ def doc_analyze(
 ```
 在mineru参数基础上新增了layout_config、ocr_config、formula_config、table_config、checkbox_config参数
 
+### 长页 PDF 预处理
+
+```python
+from pathlib import Path
+from rapid_doc import prepare_long_page_pdf
+
+result = prepare_long_page_pdf(Path("webpage.pdf").read_bytes())
+pdf_bytes = result.pdf_bytes
+```
+
+将 `pdf_bytes` 交给原有 Python 解析入口。`page_mappings` 记录输出页、源页和从源页顶部向下的点坐标区间，页索引从零开始。`prepared` 为 `False` 时，返回原件字节和 `reason`。
+
+当前支持可验证的矢量切分。拆分页保留普通外部链接，其他 URI 方案计入 `omitted_links`。带表单、目录书签或内部跳转等未支持结构的文档沿用原件。
+
 #### 0、环境变量
 ```bash
 # 用于指定推理设备。支持cpu/cuda/cuda:0/npu等设备类型
