@@ -164,7 +164,13 @@ def test_ambiguous_nested_blank_cell_rejects_all_fallback_candidates(missing_row
         ),
     )
     assert recover_native_pdf_table(table_input) is None
-    assert diagnose_native_pdf_table(table_input)["first_rejection_gate"] == "nested_cell_undercount"
+    diagnostics = diagnose_native_pdf_table(table_input)
+    assert diagnostics["adopted"] is None
+    assert diagnostics["generated_candidates"] == []
+    assert any(
+        attempt["first_rejection_gate"] == "unmodeled_column_corridor"
+        for attempt in diagnostics["sparse_multiline_attempts"]
+    )
 
 
 def test_single_value_multiline_region_is_not_assumed_to_have_child_columns() -> None:

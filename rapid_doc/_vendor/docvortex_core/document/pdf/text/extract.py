@@ -12,6 +12,7 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as raw
 
 from ._contracts import Bbox, Char
+from .font_weight import FontWeights
 from ...._compute_backend import get_native
 
 
@@ -296,6 +297,7 @@ def _get_chars_python(
     font_buffer, font_flags = create_string_buffer(256), c_int()
     fonts: dict[tuple[Any, ...], dict[str, Any]] = {}
     objects: dict[int, tuple[int, int]] = {}
+    font_weights = FontWeights()
     chars: list[Char] = []
     native = get_native() if page_rotation in (0, 90, 180, 270) else None
     raw_geometry = []
@@ -331,7 +333,20 @@ def _get_chars_python(
             if page_rotation:
                 box = box.rotate(width, height, page_rotation)
         name, flags = _font_name(handle, index, font_buffer, font_flags)
+        # Object handles are page-local. Only the integer identifier is exported.
+        obj, address = None, None
+        object_id, render_mode = None, None
+        try:
+            obj = raw.FPDFText_GetTextObject(handle, index)
+            address = cast(obj, c_void_p).value
+            if address:
+                if address not in objects:
+                    objects[address] = (len(objects), int(raw.FPDFTextObj_GetTextRenderMode(obj)))
+                object_id, render_mode = objects[address]
+        except Exception:
+            pass
         size, weight = raw.FPDFText_GetFontSize(handle, index), raw.FPDFText_GetFontWeight(handle, index)
+        weight = font_weights.resolve(weight, obj, address)
         key = (name, flags, size, weight)
         font = fonts.get(key)
         if font is None:
@@ -344,25 +359,14 @@ def _get_chars_python(
             "char_idx": index,
             "source_indices": (index,),
             "raw_code": code,
-            "text_object_id": None,
-            "text_render_mode": None,
+            "text_object_id": object_id,
+            "text_render_mode": render_mode,
             "writing_angle": math.radians(page_rotation) - rotation,
             "origin": None,
         }
         generated = raw.FPDFText_IsGenerated(handle, index)
         if generated in (0, 1):
             char["is_generated"] = generated == 1
-        # 只在当前提取期间持有地址键，输出使用页内整数编号，不保存原生句柄。
-        address = None
-        try:
-            obj = raw.FPDFText_GetTextObject(handle, index)
-            address = cast(obj, c_void_p).value
-            if address:
-                if address not in objects:
-                    objects[address] = (len(objects), int(raw.FPDFTextObj_GetTextRenderMode(obj)))
-                char["text_object_id"], char["text_render_mode"] = objects[address]
-        except Exception:
-            pass
         # 两种提取入口都需要原点来区分一字形多码值与独立重复绘制。
         raw_origin = None
         try:

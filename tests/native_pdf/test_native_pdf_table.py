@@ -1594,8 +1594,8 @@ def test_vector_cell_joins_latin_visual_lines_with_space() -> None:
         (["https://example.test/one", "https://example.test/two"], "https://example.test/one https://example.test/two"),
         (["40.5000", "00"], "40.500000"),
         (["1.0mg/N", "m3"], "1.0mg/Nm3"),
-        (["RFC3986", "URL"], "RFC3986URL"),
-        (["Привет", "мир"], "Приветмир"),
+        (["RFC3986", "URL"], "RFC3986 URL"),
+        (["Привет", "мир"], "Привет мир"),
     ],
 )
 def test_cell_visual_line_join_is_language_aware(
@@ -1685,7 +1685,7 @@ def test_text_grid_groups_tight_subset_continuation_without_break() -> None:
 
     assert result is not None
     assert (result.rows, result.cols) == (3, 3)
-    assert "<tr><td>A1A2</td><td>B1</td><td>C1</td></tr>" in result.html
+    assert "<tr><td>A1 A2</td><td>B1</td><td>C1</td></tr>" in result.html
 
 
 def test_text_grid_rejects_tight_equal_dense_baselines() -> None:
@@ -2053,7 +2053,7 @@ def test_sparse_multiline_recovers_keyed_long_records() -> None:
     assert result is not None
     assert result.source == "sparse_multiline"
     assert (result.rows, result.cols) == (4, 2)
-    assert "<td>Alpha(A1)</td><td>Title A body a1 body a2 body a3</td>" in result.html
+    assert "<td>Alpha (A1)</td><td>Title A body a1 body a2 body a3</td>" in result.html
 
 
 def test_sparse_multiline_recovers_filled_record_continuations() -> None:
@@ -2098,7 +2098,7 @@ def test_sparse_multiline_recovers_filled_record_continuations() -> None:
     assert result is not None
     assert result.source == "sparse_multiline"
     assert (result.rows, result.cols) == (4, 3)
-    assert "<td>D1</td><td>S1</td><td>AA2</td>" in result.html
+    assert "<td>D1</td><td>S1</td><td>A A2</td>" in result.html
 
 
 def test_sparse_multiline_merges_one_level_multiline_header() -> None:

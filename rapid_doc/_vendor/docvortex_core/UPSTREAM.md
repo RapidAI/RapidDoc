@@ -83,9 +83,7 @@ Selective 0.6.13–0.6.15 follow-up (2026-11-05): the PDF table text path now
 uses the upstream ink-geometry calibration when inflated layout glyph boxes
 merge independent text bands. The table merge path applies the upstream text
 boundary rule across page cells while preserving inline HTML. Rust normalizes
-out-of-range PDFium font weights before layout heuristics. The complete
-DocVortex package is still not vendored wholesale, and the Rust font path does
-not read embedded OS/2 tables yet.
+out-of-range PDFium font weights before layout heuristics.
 
 ## Selective follow-up through v0.6.22 (2026-11-15)
 
@@ -110,3 +108,7 @@ not read embedded OS/2 tables yet.
 
 - `ab45839` rejects sparse multiline grids that miss persistent column corridors or split interleaved baselines within a physical band. RapidDoc also checks the text-only fallback when repeated single-baseline ruled rows independently show the missing column.
 - The native layout path can attach a detached single header row above a printed separator, including for decimal and hexadecimal measurements. It reassigns complete source lines, preserves the body HTML, and protects numbered captions and footnotes.
+
+## Selective font follow-up from v0.7.2
+
+- `0e3a439` recovers out-of-range PDFium weight estimates from the embedded font's OpenType `OS/2.usWeightClass` in both Python and Rust. Valid reported weights are preserved, and unsupported or unembedded fonts remain unknown when their estimates are out of range.

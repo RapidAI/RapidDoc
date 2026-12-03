@@ -178,6 +178,7 @@ pub fn read(
             let mut buffer = vec![0u8; 256];
             let mut name_bytes = 0usize;
             let mut previous_code = 0;
+            let mut font_weights = crate::font_weight::FontWeights::default();
             for i in 0..n {
                 let code = api.FPDFText_GetUnicode(owner.text, i);
                 if code > 0x10ffff {
@@ -240,8 +241,10 @@ pub fn read(
                     name,
                     flags,
                     size: api.FPDFText_GetFontSize(owner.text, i),
-                    weight: crate::font_weight::normalize(
+                    weight: font_weights.resolve(
+                        api,
                         api.FPDFText_GetFontWeight(owner.text, i),
+                        || api.FPDFText_GetTextObject(owner.text, i),
                     ),
                 };
                 if [l, b, r, t, angle, font.size]

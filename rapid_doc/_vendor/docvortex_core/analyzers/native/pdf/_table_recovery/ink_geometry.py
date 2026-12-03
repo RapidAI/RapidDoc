@@ -86,11 +86,15 @@ def _bands_prove_false_merge(upper: _InkBand, lower: _InkBand, median_height: fl
     smaller_width = min(upper.bbox[2] - upper.bbox[0], lower.bbox[2] - lower.bbox[0])
     if overlap < 0.50 * smaller_width:
         return False
-    from ....._compute_backend import get_native
+    from .text import _assign_visual_rows, _PendingGlyph
 
     # 排除异列居中内容扩张整行外框形成的桥接；两带本身也必须被既有组行规则误并。
     # 纵向取字形边界中位数，不能让孤立大字或上下标代表整条正文基线。
-    rows = get_native().table_visual_rows([upper.layout_bbox, lower.layout_bbox], [0, 1], median_height)
+    glyphs = [
+        _PendingGlyph(glyph_id=index, source_index=index, text="", bbox=band.layout_bbox)
+        for index, band in enumerate((upper, lower))
+    ]
+    rows = _assign_visual_rows(glyphs, median_height)
     return len(rows) == 1
 
 

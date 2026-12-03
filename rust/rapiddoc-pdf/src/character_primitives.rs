@@ -301,6 +301,7 @@ fn read_mode(
             let mut chars = Vec::with_capacity(count as usize);
             let mut objects = HashMap::new();
             let mut font_bytes = 0usize;
+            let mut font_weights = crate::font_weight::FontWeights::default();
             for i in 0..count {
                 let code = api.FPDFText_GetUnicode(owner.text, i);
                 if code > 0x10ffff {
@@ -361,12 +362,15 @@ fn read_mode(
                     .checked_add(name.len())
                     .filter(|n| *n <= rapiddoc_core::resources::limit(8_000_000))
                     .ok_or_else(|| error(ErrorCode::ResourceLimit, "累计字体名超过限制"))?;
+                let object = api.FPDFText_GetTextObject(owner.text, i);
                 let font = Font {
                     name,
                     flags,
                     size: api.FPDFText_GetFontSize(owner.text, i),
-                    weight: crate::font_weight::normalize(
+                    weight: font_weights.resolve(
+                        api,
                         api.FPDFText_GetFontWeight(owner.text, i),
+                        || object,
                     ),
                 };
                 if selected
@@ -376,7 +380,6 @@ fn read_mode(
                 {
                     return Err(error(ErrorCode::CorruptDocument, "字符几何无效"));
                 }
-                let object = api.FPDFText_GetTextObject(owner.text, i);
                 let (object_id, mode) = if object.is_null() {
                     (None, None)
                 } else {
