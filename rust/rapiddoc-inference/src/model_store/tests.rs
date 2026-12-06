@@ -28,8 +28,8 @@ fn catalog() -> Catalog {
 #[test]
 fn defaults_and_variants_are_separate() {
     let c = Catalog::bundled().unwrap();
-    assert_eq!(c.models.len(), 15);
-    assert_eq!(c.model("layout").unwrap().0, "pp_doclayoutv3");
+    assert!(c.model("pp_doclayoutv3").is_ok());
+    assert_eq!(c.model("layout").unwrap().0, "pp_doclayoutv4");
     assert_eq!(c.model("formula").unwrap().0, "pp_formulanet_plus_m");
     assert_eq!(c.model("table").unwrap().0, "slanet_plus");
     assert!(c.model("table_transformer_v1_1_all").is_ok());

@@ -20,7 +20,7 @@ class RapidLayoutModel(object):
         self.docvortex_native_only = layout_config.get("model_type") in {
             ModelType.DOCVORTEX_RULE, "docvortex_rule",
         }
-        cfg = RapidLayoutInput(model_type=ModelType.PP_DOCLAYOUTV3)
+        cfg = RapidLayoutInput()
 
         device = get_device()
         if device.startswith('cuda'):

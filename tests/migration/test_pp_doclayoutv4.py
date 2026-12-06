@@ -5,6 +5,15 @@ from rapid_doc.backend.pipeline.page_orientation import restore_model_coordinate
 from rapid_doc.model.layout.rapid_layout_self.model_handler.pp_doclayout.v4 import decode_v4, page_quarter_turns
 
 
+# Class order stored in the V4 ONNX character metadata.
+V4_LABELS = [
+    "abstract", "algorithm", "aside_text", "chart", "content", "display_formula", "doc_title",
+    "figure_title", "footer", "footer_image", "footnote", "formula_number", "header", "header_image",
+    "image", "inline_formula", "number", "paragraph_title", "reference", "reference_content",
+    "seal", "table", "text", "vertical_text", "vision_footnote",
+]
+
+
 def test_v4_decodes_order_and_quads_per_page():
     images = [np.zeros((60, 100, 3), dtype=np.uint8) for _ in range(2)]
     rows = np.array([
@@ -23,6 +32,38 @@ def test_v4_decodes_order_and_quads_per_page():
     assert page.orders == [0, 1]
     assert empty.boxes == []
     assert decode_v4(outputs, images, ["text"], .3, "rect")[0].polygon_points is None
+
+
+def test_v4_keeps_display_formula_over_nested_text():
+    image = np.broadcast_to(np.uint8(0), (1600, 1600, 3))
+    rows = np.array([
+        [14, .99, 0, 0, 1600, 0, 1600, 1600, 0, 1600],
+        [5, .92, 10, 10, 100, 10, 100, 80, 10, 80],
+        [22, .85, 20, 20, 40, 20, 40, 40, 20, 40],
+        [22, .79, 21, 21, 41, 21, 41, 41, 21, 41],
+    ], dtype=np.float32)
+    relative = np.zeros((1, 4, 4), dtype=np.float32)
+    outputs = (rows, np.array([4]), np.arange(4)[None], relative, relative, np.zeros((1, 5)))
+
+    page, = decode_v4(outputs, [image], V4_LABELS, .3, "auto")
+    assert page.boxes == [[10, 10, 100, 80]]
+
+
+@pytest.mark.parametrize("bottom", [690, 830])
+def test_rapid_v4_defers_to_two_columns_only_when_both_cover_the_parent(bottom):
+    image = np.zeros((1000, 800, 3), dtype=np.uint8)
+    boxes = [[50, 120, 750, 850], [57, 128, 381, 842],
+             [402, 129, 744, 460], [421, 491, 734, bottom]]
+    cls = V4_LABELS.index("content")
+    rows = np.array([
+        [cls, .9, x0, y0, x1, y0, x1, y1, x0, y1]
+        for x0, y0, x1, y1 in boxes
+    ], dtype=np.float32)
+    relative = np.zeros((1, 4, 4), dtype=np.float32)
+    outputs = (rows, np.array([4]), np.arange(4)[None], relative, relative, np.zeros((1, 5)))
+
+    page, = decode_v4(outputs, [image], V4_LABELS, .3, "rect")
+    assert {tuple(box) for box in page.boxes} == set(map(tuple, boxes[1:] if bottom == 830 else boxes))
 
 
 @pytest.mark.parametrize(("roll", "confidence", "expected"), [

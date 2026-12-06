@@ -121,7 +121,7 @@ class BatchAnalyze:
         img_ori_orientation_list = []
         orient_pages = None
         if (self.use_doc_orientation_classify
-                and self.layout_config.get("model_type") in (ModelType.PP_DOCLAYOUTV4, "pp_doclayoutv4")
+                and self.model.layout_model.model_type == ModelType.PP_DOCLAYOUTV4
                 and self.model.layout_model.docvortex_mode == "off"):
             orient_pages = [
                 bool(ocr_enable and self.use_det_mode != "txt" and not page.get("chars"))

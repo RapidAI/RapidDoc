@@ -18,6 +18,7 @@ class DownloadFileInput:
 
 CPU_MODEL = [
     # layout
+    "pp_doclayoutv4.onnx",
     "pp_doclayoutv3.onnx",
     # formula
     "pp_formulanet_plus_m.onnx",
@@ -37,6 +38,7 @@ CPU_MODEL = [
 
 GPU_MODEL = [
     # layout
+    "pp_doclayoutv4.onnx",
     "pp_doclayoutv2.onnx",
     # formula
     "pp_formulanet_plus_m.pth",

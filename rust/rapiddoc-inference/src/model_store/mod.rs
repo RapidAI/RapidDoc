@@ -135,11 +135,20 @@ fn verify(path: &Path, model: &Model) -> Result<String, StoreError> {
     Ok(sha)
 }
 
-fn find_local(directory: &Path, model: &Model) -> Result<Option<PathBuf>, StoreError> {
+fn find_local(
+    directory: &Path,
+    model: &Model,
+    replaced_sha256: Option<&str>,
+) -> Result<Option<PathBuf>, StoreError> {
     let direct = directory.join(&model.filename);
     if direct.is_file() {
-        verify(&direct, model)?;
-        return Ok(Some(direct));
+        let sha = digest(&direct)?;
+        if sha.eq_ignore_ascii_case(&model.sha256) {
+            return Ok(Some(direct));
+        }
+        if Some(sha.as_str()) != replaced_sha256 {
+            verify(&direct, model)?;
+        }
     }
     if !directory.exists() {
         return Ok(None);
@@ -163,10 +172,16 @@ fn find_local(directory: &Path, model: &Model) -> Result<Option<PathBuf>, StoreE
     if found.is_empty() {
         return Ok(None);
     }
+    let mut found_incompatible = false;
     for path in &found {
-        if digest(path)?.eq_ignore_ascii_case(&model.sha256) {
+        let sha = digest(path)?;
+        if sha.eq_ignore_ascii_case(&model.sha256) {
             return Ok(Some(path.clone()));
         }
+        found_incompatible |= Some(sha.as_str()) != replaced_sha256;
+    }
+    if !found_incompatible {
+        return Ok(None);
     }
     Err(StoreError::new(
         StoreErrorKind::Integrity,
@@ -341,7 +356,10 @@ impl Catalog {
             });
         }
         let directory = model_directory(directory)?;
-        if let Some(path) = find_local(&directory, model)? {
+        let replaced_sha256 = (allow_download && id == "pp_doclayoutv4").then_some(
+            "2b91b34bb858f50abb36a7ee180f261b20fbdd4a113c8fa60975d9e72456024c",
+        );
+        if let Some(path) = find_local(&directory, model, replaced_sha256)? {
             return Ok(ResolvedModel {
                 model_id: id.into(),
                 path,
@@ -363,9 +381,14 @@ impl Catalog {
         drop(file);
         verify(&temporary.0, model)?;
         let path = directory.join(&model.filename);
-        // A concurrent process may have already published the same file.
+        // Replace the previous V4 artifact only after verifying the downloaded bytes.
         if path.is_file() {
-            verify(&path, model)?;
+            let sha = digest(&path)?;
+            if Some(sha.as_str()) == replaced_sha256 {
+                fs::rename(&temporary.0, &path)?;
+            } else if !sha.eq_ignore_ascii_case(&model.sha256) {
+                verify(&path, model)?;
+            }
         } else if let Err(e) = fs::rename(&temporary.0, &path) {
             if path.is_file() {
                 verify(&path, model)?;

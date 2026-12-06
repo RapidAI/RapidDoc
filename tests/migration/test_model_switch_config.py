@@ -5,17 +5,18 @@ from test_cuda_runtime_config import runtime_module
 class ModelSwitching(unittest.TestCase):
     def test_layout_formula_and_table_selection(self):
         r=runtime_module()
-        for layout in ['pp_doclayout_plus_l','pp_doclayoutv2','pp_doclayoutv3']:
+        for layout in ['pp_doclayout_plus_l','pp_doclayoutv2','pp_doclayoutv3','pp_doclayoutv4']:
             for formula in ['pp_formulanet_plus_s','pp_formulanet_plus_m','pp_formulanet_plus_l']:
                 models=r.load_models({'model_type':layout},{},{'model_type':formula},{'model_type':'table_transformer','rule_table_engine':'docvortex_ocr'})
-                self.assertEqual(models['layout_model'].model_id,'layout'if layout=='pp_doclayoutv3'else layout)
+                self.assertEqual(models['layout_model'].model_id,'layout'if layout=='pp_doclayoutv4'else layout)
                 self.assertEqual(models['formula_model'].model_id,'formula'if formula=='pp_formulanet_plus_m'else formula)
                 self.assertEqual(models['table_model'].model_id,'table_transformer_v1_1_all')
                 self.assertEqual(models['table_variant'],'table-transformer')
 
-    def test_original_defaults_and_custom_paths_are_preserved(self):
+    def test_default_layout_and_custom_paths(self):
         r=runtime_module();models=r.load_models({},{},{},{})
         self.assertEqual(models['layout_model'].model_id,'layout')
+        self.assertEqual(r.CATALOG['defaults']['layout'], 'pp_doclayoutv4')
         self.assertEqual(models['formula_model'].model_id,'formula')
         self.assertEqual(models['table_variant'],'unet-slanet-plus')
         models=r.load_models({'model_type':'pp_doclayoutv2','model_dir_or_path':'custom-layout.onnx'},
@@ -27,7 +28,7 @@ class ModelSwitching(unittest.TestCase):
 
     def test_optimizations_do_not_misidentify_variant_models(self):
         r=runtime_module()
-        for role,variant in [('layout','pp_doclayoutv2'),('layout','pp_doclayout_plus_l'),('formula','pp_formulanet_plus_s'),('formula','pp_formulanet_plus_l'),('table','table_transformer_v1_1_all')]:
+        for role,variant in [('layout','pp_doclayoutv4'),('layout','pp_doclayoutv2'),('layout','pp_doclayout_plus_l'),('formula','pp_formulanet_plus_s'),('formula','pp_formulanet_plus_l'),('table','table_transformer_v1_1_all')]:
             self.assertIsNone(r.native_optimization(role,r.CATALOG['models'][variant]['sha256'],'cuda'))
 
     def test_fallback_is_lazy_and_independently_configurable(self):

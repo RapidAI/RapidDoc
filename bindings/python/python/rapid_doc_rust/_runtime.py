@@ -13,7 +13,7 @@ from loguru import logger
 from ._native import model_catalog_json, model_directory_path, resolve_model_json
 
 CATALOG = json.loads(model_catalog_json())
-# Existing inference roles retain their pinned original weights and defaults.
+# Map inference roles to their catalog defaults.
 MANIFEST = {role: CATALOG["models"][model_id] for role, model_id in CATALOG["defaults"].items()}
 _SESSIONS = {}
 _LOCK = threading.RLock()
@@ -196,15 +196,16 @@ class LayoutSession(LazySession):
         self.shape = shape
 
     def layout_png(self, data, *, threshold=0.5):
-        if self.shape == "rect" and self.model_id == "layout":
+        model_id = CATALOG["defaults"].get(self.model_id, self.model_id)
+        if self.shape == "rect" and model_id == "pp_doclayoutv3":
             return self.session().layout_png(data, threshold=threshold)
         result = json.loads(
             self.session()._native.layout_polygons_png_json(
-                data, threshold, self.shape, geos_runtime()
+                data, threshold, self.shape, geos_runtime(), v4=model_id == "pp_doclayoutv4"
             )
         )
         for i, value in enumerate(result):
-            if self.model_id != "pp_doclayout_plus_l":
+            if model_id not in ("pp_doclayout_plus_l", "pp_doclayoutv4"):
                 value["order"] = i
         return result
 

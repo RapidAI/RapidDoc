@@ -133,7 +133,7 @@ engine = RapidDoc(
 
 | 配置 | 默认模型 | 可选模型 |
 | --- | --- | --- |
-| `layout_config.model_type` | `pp_doclayoutv3` | `pp_doclayoutv2`、`docvortex_rule` |
+| `layout_config.model_type` | `pp_doclayoutv4` | `pp_doclayoutv3`、`pp_doclayoutv2`、`docvortex_rule` |
 | `formula_config.model_type` | `pp_formulanet_plus_m` | `pp_formulanet_plus_s`、`pp_formulanet_plus_l` |
 | `table_config.model_type` | `unet_slanet_plus` | `slanet_plus`、`unet`、`table_transformer` |
 

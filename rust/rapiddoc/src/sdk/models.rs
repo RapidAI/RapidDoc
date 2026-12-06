@@ -159,7 +159,7 @@ impl ModelPlan {
                 return Err(unsupported(format!("{key} requires ONNX Runtime")));
             }
         }
-        let layout = text(l, "model_type", "pp_doclayoutv3");
+        let layout = text(l, "model_type", "pp_doclayoutv4");
         if !matches!(
             layout,
             "pp_doclayoutv4"
@@ -248,7 +248,9 @@ impl ModelPlan {
         {
             let m = models.get_mut("layout_model").unwrap();
             m.path = option_path(l, "model_dir_or_path");
-            if !matches!(layout, "pp_doclayoutv3" | "docvortex_rule") {
+            if layout == "docvortex_rule" {
+                m.model_id = "pp_doclayoutv3".into();
+            } else if layout != "pp_doclayoutv4" {
                 m.model_id = layout.into();
             }
             if layout == "pp_doclayoutv4" {
@@ -513,7 +515,8 @@ impl ModelSelection {
             return Ok(None);
         }
         let catalog = Catalog::bundled().map_err(store_error)?;
-        let (_, original) = catalog.model(&self.role).map_err(store_error)?;
+        let original_id = if self.role == "layout" { "pp_doclayoutv3" } else { &self.role };
+        let (_, original) = catalog.model(original_id).map_err(store_error)?;
         if sha != original.sha256 {
             return Ok(None);
         }

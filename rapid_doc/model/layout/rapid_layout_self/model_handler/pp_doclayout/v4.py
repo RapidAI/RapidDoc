@@ -85,6 +85,53 @@ def _reading_order(query_ids, relative, successor):
     return np.argsort(order)[inverse]
 
 
+def _has_two_column_children(parent, children, page_width, page_height):
+    x0, y0, x1, y1 = parent
+    width, height = x1 - x0, y1 - y0
+    # A short line with a wide space can also contain disjoint detections.
+    if width < .55 * page_width or height < .35 * page_height or height < .6 * width:
+        return False
+
+    area = width * height
+    nested = []
+    for left, top, right, bottom in children:
+        child_area = (right - left) * (bottom - top)
+        if not 0 < child_area < .65 * area:
+            continue
+        clipped = max(left, x0), max(top, y0), min(right, x1), min(bottom, y1)
+        l, t, r, b = clipped
+        if r > l and b > t and (r - l) * (b - t) >= .95 * child_area:
+            nested.append(clipped)
+    if len(nested) < 2:
+        return False
+
+    # Check the two sides independently so that one full-height box cannot
+    # justify dropping text in a small or poorly covered opposite column.
+    nested.sort()
+    for index in range(1, len(nested)):
+        columns = nested[:index], nested[index:]
+        if columns[1][0][0] - max(box[2] for box in columns[0]) < .018 * width:
+            continue
+        for column in columns:
+            left, top = min(box[0] for box in column), min(box[1] for box in column)
+            right, bottom = max(box[2] for box in column), max(box[3] for box in column)
+            column_width = right - left
+            # Count only the vertical union of children wide enough to
+            # represent this column. Overlapping detections count once.
+            intervals = sorted((t, b) for l, t, r, b in column if r - l >= .8 * column_width)
+            covered = 0.
+            end = top
+            for start, stop in intervals:
+                covered += max(0., stop - max(start, end))
+                end = max(end, stop)
+            if (column_width < .25 * width or top > y0 + .06 * height
+                    or bottom < y1 - .06 * height or covered < .85 * height):
+                break
+        else:
+            return True
+    return False
+
+
 def _decode_page(rows, queries, relative, successor, image, labels, threshold, shape_mode):
     height, width = image.shape[:2]
     keep = []
@@ -134,6 +181,14 @@ def _decode_page(rows, queries, relative, successor, image, labels, threshold, s
     selected = [
         i for i in selected
         if areas[i] > 0 and not any(i != j and intersection(i, j) >= 0.9 * areas[i] for j in large)
+    ]
+    selected = [
+        i for i in selected
+        if labels[classes[i]] not in ("content", "text")
+        or not _has_two_column_children(
+            bounds[i], (bounds[j] for j in selected if j != i and classes[j] == classes[i]),
+            width, height,
+        )
     ]
     selected.sort(key=lambda i: (ranks[i], -rows[i, 1], i))
 

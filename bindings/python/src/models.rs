@@ -232,7 +232,7 @@ impl OnnxSession {
         })
         .map_err(|e| python_error(py, e))
     }
-    #[pyo3(signature=(data,threshold=0.3,mode="auto",geos_library=None))]
+    #[pyo3(signature=(data,threshold=0.3,mode="auto",geos_library=None,v4=false))]
     fn layout_polygons_png_json(
         &self,
         py: Python<'_>,
@@ -240,6 +240,7 @@ impl OnnxSession {
         threshold: f32,
         mode: &str,
         geos_library: Option<String>,
+        v4: bool,
     ) -> PyResult<String> {
         let geos = geos_library.map(PathBuf::from);
         py.detach(|| {
@@ -247,7 +248,12 @@ impl OnnxSession {
                 code: rapiddoc_core::ErrorCode::RuntimeUnavailable,
                 message: "ONNX session lock poisoned".into(),
             })?;
-            serialize(&model.layout_polygons_png(&data, threshold, mode, geos.as_deref())?)
+            let regions = if v4 {
+                model.layout_v4_png(&data, threshold, mode, geos.as_deref())?
+            } else {
+                model.layout_polygons_png(&data, threshold, mode, geos.as_deref())?
+            };
+            serialize(&regions)
         })
         .map_err(|e| python_error(py, e))
     }

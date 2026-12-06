@@ -108,7 +108,7 @@ impl Config {
         if !matches!(method, "auto" | "txt" | "ocr") {
             return Err(invalid("parse_method must be auto/txt/ocr"));
         }
-        let layout = l["model_type"].as_str().unwrap_or("pp_doclayoutv3");
+        let layout = l["model_type"].as_str().unwrap_or("pp_doclayoutv4");
         let native_only = layout == "docvortex_rule";
         let mode = l["docvortex_mode"]
             .as_str()

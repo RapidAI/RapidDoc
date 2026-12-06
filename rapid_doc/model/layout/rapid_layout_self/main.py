@@ -67,7 +67,7 @@ def parse_args(arg_list: Optional[List[str]] = None):
         "-m",
         "--model_type",
         type=str,
-        default=ModelType.PP_DOCLAYOUT_L.value,
+        default=ModelType.PP_DOCLAYOUTV4.value,
         choices=[v.value for v in ModelType if v != ModelType.DOCVORTEX_RULE],
         help="Support model type",
     )

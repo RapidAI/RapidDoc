@@ -4,7 +4,7 @@
     "det": "pp_ocrv6_det_small",
     "rec": "pp_ocrv6_rec_small",
     "orientation": "rapid_orientation",
-    "layout": "pp_doclayoutv3",
+    "layout": "pp_doclayoutv4",
     "formula": "pp_formulanet_plus_m",
     "table": "slanet_plus",
     "wired": "unet",
@@ -41,7 +41,7 @@
     "pp_doclayoutv4": {
       "filename": "pp_doclayoutv4.onnx",
       "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/layout/PP-DocLayoutV4/pp_doclayoutv4.onnx",
-      "sha256": "2b91b34bb858f50abb36a7ee180f261b20fbdd4a113c8fa60975d9e72456024c"
+      "sha256": "61fd6769007e78ff2163440730281d04d46c62d1e72b22b69db2a57ccbed659a"
     },
     "pp_formulanet_plus_m": {
       "filename": "pp_formulanet_plus_m.onnx",

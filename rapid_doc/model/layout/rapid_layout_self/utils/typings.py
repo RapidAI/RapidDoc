@@ -160,7 +160,7 @@ class EngineType(Enum):
 
 @dataclass
 class RapidLayoutInput:
-    model_type: ModelType = ModelType.PP_DOCLAYOUTV2
+    model_type: ModelType = ModelType.PP_DOCLAYOUTV4
     model_dir_or_path: Union[str, Path, None] = None
 
     engine_type: EngineType = EngineType.ONNXRUNTIME

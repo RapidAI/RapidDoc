@@ -122,7 +122,7 @@ impl Default for Request {
             seal_enabled: true,
             doc_orientation_classify: false,
             layout_shape: "auto".into(),
-            layout_model_type: "pp_doclayoutv3".into(),
+            layout_model_type: "pp_doclayoutv4".into(),
             rule_table_engine: "docvortex".into(),
             threshold: 0.3,
             docvortex_mode: "off".into(),
@@ -397,7 +397,7 @@ impl Engine {
         progress: &mut dyn FnMut(Progress<'_>) -> Result<(), Error>,
     ) -> Result<Output, Error> {
         if r.layout_model_type == "pp_doclayout_plus_l" {
-            return Err(Error{code:ErrorCode::Unsupported,message:"Plus-L detection is available; complete PDF parsing requires the deferred XY-cut reading order. Use pp_doclayoutv2 or pp_doclayoutv3 for PDF parsing.".into()});
+            return Err(Error{code:ErrorCode::Unsupported,message:"Plus-L detection is available; complete PDF parsing requires the deferred XY-cut reading order. Use pp_doclayoutv4, pp_doclayoutv3 or pp_doclayoutv2 for PDF parsing.".into()});
         }
         if r.window == 0
             || r.window > rapiddoc_core::resources::limit(256)
@@ -1247,7 +1247,7 @@ impl Engine {
                         && facts["chars"].as_array().is_some_and(Vec::is_empty)
                     {
                         let (upright, pixels) = orientation::rotate_quarters(image, pixels, turns)?;
-                        let corrected = m.layout_v4_rgb(
+                        let (corrected, _) = m.layout_v4_rgb_with_orientation(
                             pixels.as_raw(),
                             upright.width as usize,
                             upright.height as usize,

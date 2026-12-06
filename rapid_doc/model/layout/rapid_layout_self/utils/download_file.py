@@ -2,6 +2,7 @@ import logging
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Optional, Union
 
 import requests
@@ -31,8 +32,17 @@ class DownloadFile:
         if cls._should_skip_download(save_path, input_params.sha256, logger):
             return
 
-        response = cls._make_http_request(input_params.file_url, logger)
-        cls._save_response_with_progress(response, save_path, logger)
+        with NamedTemporaryFile(dir=save_path.parent, prefix=f".{save_path.name}.", delete=False) as temp:
+            temp_path = Path(temp.name)
+        try:
+            with cls._make_http_request(input_params.file_url, logger) as response:
+                cls._save_response_with_progress(response, temp_path, logger)
+            if input_params.sha256 and not cls.check_file_sha256(temp_path, input_params.sha256):
+                raise DownloadFileException(f"SHA-256 mismatch for {input_params.file_url}")
+            temp_path.replace(save_path)
+            logger.info("Successfully saved to: %s", save_path)
+        finally:
+            temp_path.unlink(missing_ok=True)
 
     @staticmethod
     def _ensure_parent_dir_exists(path: Path):
@@ -84,8 +94,6 @@ class DownloadFile:
                 for chunk in response.iter_content(chunk_size=cls.BLOCK_SIZE):
                     progress_bar.update(len(chunk))
                     output_file.write(chunk)
-
-        logger.info("Successfully saved to: %s", save_path)
 
     @staticmethod
     def check_file_sha256(file_path: Union[str, Path], gt_sha256: str) -> bool:

@@ -25,7 +25,7 @@ class OriginalModels(unittest.TestCase):
 
     def test_catalog_pins_defaults_and_separates_variants(self):
         r=runtime_module()
-        self.assertEqual(r.CATALOG['defaults']['layout'],'pp_doclayoutv3')
+        self.assertEqual(r.CATALOG['defaults']['layout'],'pp_doclayoutv4')
         self.assertEqual(r.CATALOG['defaults']['formula'],'pp_formulanet_plus_m')
         self.assertEqual(r.CATALOG['defaults']['table'],'slanet_plus')
         for model in r.CATALOG['models'].values():

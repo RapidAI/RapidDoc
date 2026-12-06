@@ -174,6 +174,62 @@ impl Candidate {
     }
 }
 
+fn has_two_column_children(
+    [x0, y0, x1, y1]: [f64; 4],
+    children: impl Iterator<Item = [f64; 4]>,
+    page_width: usize,
+    page_height: usize,
+) -> bool {
+    let (width, height) = (x1 - x0, y1 - y0);
+    // Short lines can also contain disjoint detections on either side of a space.
+    if width < 0.55 * page_width as f64 || height < 0.35 * page_height as f64 || height < 0.6 * width {
+        return false;
+    }
+
+    let area = width * height;
+    let mut nested: Vec<_> = children
+        .filter_map(|[left, top, right, bottom]| {
+            let child_area = (right - left) * (bottom - top);
+            if child_area <= 0. || child_area >= 0.65 * area {
+                return None;
+            }
+            let (l, t, r, b) = (left.max(x0), top.max(y0), right.min(x1), bottom.min(y1));
+            (r > l && b > t && (r - l) * (b - t) >= 0.95 * child_area).then_some([l, t, r, b])
+        })
+        .collect();
+    nested.sort_by(|a, b| a[0].total_cmp(&b[0]));
+
+    let covers_column = |column: &[[f64; 4]]| {
+        let [left, top, right, bottom] = column.iter().fold(
+            [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY],
+            |[l, t, r, b], child| [l.min(child[0]), t.min(child[1]), r.max(child[2]), b.max(child[3])],
+        );
+        let column_width = right - left;
+        if column_width < 0.25 * width || top > y0 + 0.06 * height || bottom < y1 - 0.06 * height {
+            return false;
+        }
+        // Use vertical union coverage so overlapping detections count once.
+        let mut intervals: Vec<_> = column
+            .iter()
+            .filter(|[l, _, r, _]| r - l >= 0.8 * column_width)
+            .map(|&[_, t, _, b]| (t, b))
+            .collect();
+        intervals.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut end = top;
+        let mut covered = 0.;
+        for (start, stop) in intervals {
+            covered += (stop - start.max(end)).max(0.);
+            end = end.max(stop);
+        }
+        covered >= 0.85 * height
+    };
+    (1..nested.len()).any(|index| {
+        let (left, right) = nested.split_at(index);
+        let left_edge = left.iter().map(|b| b[2]).fold(f64::NEG_INFINITY, f64::max);
+        right[0][0] - left_edge >= 0.018 * width && covers_column(left) && covers_column(right)
+    })
+}
+
 pub(crate) fn decode(
     outputs: BTreeMap<String, OutputRef<'_>>,
     labels: &[&str],
@@ -327,6 +383,22 @@ pub(crate) fn decode(
         }
         survivors.push(i);
     }
+    let mut survivors: Vec<_> = survivors
+        .iter()
+        .copied()
+        .filter(|&i| {
+            let parent = &candidates[i];
+            !matches!(labels[parent.class], "content" | "text")
+                || !has_two_column_children(
+                    parent.bounds,
+                    survivors.iter().copied().filter_map(|j| {
+                        (i != j && candidates[j].class == parent.class).then_some(candidates[j].bounds)
+                    }),
+                    width,
+                    height,
+                )
+        })
+        .collect();
     survivors.sort_by(|&a, &b| {
         ranks[a]
             .cmp(&ranks[b])
@@ -364,6 +436,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_replaces_a_parent_when_both_columns_cover_its_height() {
+        let parent = [50., 120., 750., 850.];
+        let mut children = [[57., 128., 381., 842.], [402., 129., 744., 460.], [421., 491., 734., 830.]];
+        assert!(has_two_column_children(parent, children.into_iter(), 800, 1000));
+        children[2][3] = 690.;
+        assert!(!has_two_column_children(parent, children.into_iter(), 800, 1000));
+    }
+
+    #[test]
     fn corrects_confident_quarter_turns() {
         for (roll, confidence, expected) in [
             (91., 0.94, 3),
@@ -386,4 +467,5 @@ mod tests {
             vec![2, 0, 1, 0],
         );
     }
+
 }

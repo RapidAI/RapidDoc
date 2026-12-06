@@ -12,7 +12,8 @@ from .v4 import decode_v4, page_quarter_turns
 from ..utils import ModelType
 
 class PPDocLayoutModelHandler(BaseModelHandler):
-    def __init__(self, labels, conf_thres: Union[float, dict], iou_thres, session: InferSession, model_type: ModelType, layout_shape_mode):
+    def __init__(self, labels, conf_thres: Union[float, dict], iou_thres, session: InferSession,
+                 model_type: ModelType, layout_shape_mode):
         layout_unclip_ratio = None
         layout_merge_bboxes_mode = None
         if model_type == ModelType.PP_DOCLAYOUT_PLUS_L:

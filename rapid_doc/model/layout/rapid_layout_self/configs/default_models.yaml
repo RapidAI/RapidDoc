@@ -12,7 +12,7 @@ pp_doclayoutv3:
 
 pp_doclayoutv4:
   model_dir_or_path: https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/layout/PP-DocLayoutV4/pp_doclayoutv4.onnx
-  SHA256: 2b91b34bb858f50abb36a7ee180f261b20fbdd4a113c8fa60975d9e72456024c
+  SHA256: 61fd6769007e78ff2163440730281d04d46c62d1e72b22b69db2a57ccbed659a
 
 pp_doclayout_l:
   model_dir_or_path: https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/v1.0.0/layout/PP-DocLayout-L/pp_doclayout_l.onnx

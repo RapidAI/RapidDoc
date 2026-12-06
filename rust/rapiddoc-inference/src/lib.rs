@@ -280,6 +280,20 @@ impl Model {
         self.layout_raw_rgb(&rgb, width, height)
     }
 
+    pub fn layout_v4_png(
+        &mut self,
+        bytes: &[u8],
+        threshold: f32,
+        mode: &str,
+        geos: Option<&Path>,
+    ) -> Result<Vec<serde_json::Value>, Error> {
+        let (mut rgb, width, height) = preprocess::decode_png(bytes, 16_000_000)?;
+        for pixel in rgb.as_chunks_mut::<3>().0 {
+            pixel.swap(0, 2);
+        }
+        self.layout_v4_rgb(&rgb, width, height, threshold, mode, geos)
+    }
+
     pub fn layout_v4_rgb(
         &mut self,
         rgb: &[u8],
@@ -304,7 +318,7 @@ impl Model {
         geos: Option<&Path>,
     ) -> Result<(Vec<serde_json::Value>, u8), Error> {
         let dictionary = self.character_dictionary()?;
-        let labels = dictionary.lines().collect::<Vec<_>>();
+        let labels: Vec<_> = dictionary.lines().collect();
         let inputs = self.layout_inputs_rgb(rgb, width, height)?;
         self.run_named_with(inputs, |outputs| {
             layout_v4::decode(outputs, &labels, width, height, threshold, mode, geos)
