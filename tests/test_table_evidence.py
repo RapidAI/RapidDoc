@@ -56,12 +56,42 @@ def test_same_evidence_detects_merged_columns_in_wireless_and_wired_table(draw):
     assert right.line_improvement(wrong, 1) == 0
 
 
+def test_column_recovery_needs_a_shared_gutter_without_reassigning_rows():
+    image, rows = crop()
+    split, merged = grids()
+    # Two rows can confirm a column even when the global gutter check needs three.
+    source = TableEvidence(image, [part[:4] for part in rows])
+    primary = {i: (i // 2,) for i in range(4)}
+    candidate = {i: (i,) for i in range(4)}
+    assert source.restores_columns(merged, split, primary, candidate)
+    assert not source.restores_columns(merged, split, primary, {**candidate, 3: (1,)})
+    assert not source.restores_columns(merged, split, primary, {**candidate, 3: (2, 3)})
+    assert not TableEvidence(image, [part[:2] for part in rows]).restores_columns(
+        merged, split, primary, candidate
+    )
+
+
 def test_partial_ruling_supports_only_its_covered_rows():
     split, merged = grids()
     partial = (merged[0][:1] + split[0][2:], merged[1][:1] + split[1][2:])
     evidence = TableEvidence(*crop(), vector_lines=[(0, 68, 38, 108)])
     assert sum(evidence.score(partial).lines.values()) == 0
     assert sum(evidence.score(merged).lines.values()) > 0
+
+
+def test_ruled_empty_rows_recover_shifted_bands_only_with_independent_support():
+    image = np.full((110, 120, 3), 255, dtype=np.uint8)
+    lines = [(0, x, 5, 90) for x in (10, 60, 110)]
+    lines += [(1, y, 10, 110) for y in (30, 60, 90)]
+    boxes = [[x, y, x + 50, y + 26] for y in (46, 76) for x in (10, 60)]
+    grid = boxes, [[r, r, c, c] for r in (1, 2) for c in (0, 1)]
+    empty = [[], [], []]
+    source = TableEvidence(image, empty, vector_lines=lines)
+    assert source.ruled_empty_rows(grid, [1, 2]) == {1, 2}
+    assert source.ruled_empty_rows(grid, [1]) == set()
+    assert TableEvidence(image, empty, vector_lines=lines[3:]).ruled_empty_rows(grid, [1, 2]) == set()
+    occupied = [[[(20, 67), (45, 67), (45, 77), (20, 77)]], ['value'], [.99]]
+    assert TableEvidence(image, occupied, vector_lines=lines).ruled_empty_rows(grid, [1, 2]) == set()
 
 
 def test_local_line_comparison_ignores_shared_segments():
@@ -106,6 +136,33 @@ def test_vector_lines_follow_crop_scale_padding_and_rotation(rotation, expected)
     lines = [dict(x1=10, y1=33, x2=40, y2=33)]
     crop = (4, 4, 20, 20, 112, 92, 100, 80)
     assert crop_vector_lines(lines, crop, 2, rotation) == [expected]
+
+
+def test_row_split_uses_unique_ocr_assignments_near_undersized_cell_edges():
+    image = np.full((60, 100, 3), 255, np.uint8)
+    boxes = [[[x, y], [x + 35, y], [x + 35, y + 10], [x, y + 10]]
+             for y in (11, 24) for x in (5, 55)]
+    rows = [boxes, ['a', 'b', 'c', 'd'], [1.] * 4]
+    source = TableEvidence(image, rows)
+    main = ([[0, 0, 50, 27], [50, 0, 100, 27]], [[0, 0, 0, 0], [0, 0, 1, 1]])
+    alternate = ([[0, 0, 50, 24], [50, 0, 100, 24], [0, 24, 50, 60], [50, 24, 100, 60]],
+                 [[0, 0, 0, 0], [0, 0, 1, 1], [1, 1, 0, 0], [1, 1, 1, 1]])
+    main_tokens = {0: (0,), 1: (1,), 2: (0,), 3: (1,)}
+    alternate_tokens = {i: (i,) for i in range(4)}
+    assert source.unsupported_row_splits(main, alternate, main_tokens, alternate_tokens) == 1
+    different_rows = (main[0], [[0, 0, 0, 0], [1, 1, 1, 1]])
+    assert source.unsupported_row_splits(different_rows, alternate, main_tokens, alternate_tokens) == 0
+    mixed_source = TableEvidence(image, [
+        [*boxes, boxes[0]], [*rows[1], 'e'], [1.] * 5,
+    ])
+    mixed_main = ([*main[0], [0, 27, 50, 60]], [*main[1], [1, 1, 0, 0]])
+    assert mixed_source.unsupported_row_splits(
+        mixed_main, alternate, {**main_tokens, 4: (2,)}, {**alternate_tokens, 4: (0,)}
+    ) == 0
+    ambiguous = {**main_tokens, 2: (0, 1)}
+    assert source.unsupported_row_splits(main, alternate, ambiguous, alternate_tokens) == 0
+    distant = ([[0, 0, 50, 20], [50, 0, 100, 20]], main[1])
+    assert source.unsupported_row_splits(distant, alternate, main_tokens, alternate_tokens) == 0
 
 
 def test_stacked_tables_require_distinct_repeated_headers_and_no_crossing_rule():

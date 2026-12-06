@@ -422,6 +422,15 @@ class RapidTableModel(object):
                                and extra_rows_supported and extra_columns_supported
                                and geometry_supported)
             better_evidence |= second.valid and restores_row_content and losses <= gains
+            restored_columns = (first.valid and second.valid and not loses_ruling
+                                and not second.needs_fallback(self.fallback_text_loss_threshold)
+                                and second.retained >= first.retained
+                                and evidence.row_count == backup.row_count
+                                and evidence.merged_values > backup.merged_values
+                                and candidate_score and candidate_score.exact and primary_score.exact
+                                and gap_gain >= 0 and text_gain >= 0
+                                and source.restores_columns(main_evidence_grid, candidate_grid, main_tokens, candidate_tokens))
+            better_evidence |= bool(restored_columns)
             keeps_numbers = keeps_candidate_numbers(
                 evidence.numbers, backup.numbers, ocr_result, primary_score, candidate_score
             )

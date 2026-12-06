@@ -405,6 +405,14 @@ impl Source {
                 by_row.entry(row).or_default().push(c.bbox);
             }
         }
+        let mut confirmed_bands = BTreeMap::<(u64, u64), Vec<usize>>::new();
+        let mut horizontal = self.ruling[1].clone();
+        horizontal.sort_by(|a, b| {
+            a.0.total_cmp(&b.0)
+                .then(a.1.total_cmp(&b.1))
+                .then(a.2.total_cmp(&b.2))
+        });
+        let slack = 0.2 * self.em;
         for (row, cells) in by_row {
             let median = |axis: usize| {
                 let mut values: Vec<_> = cells.iter().map(|c| c[axis]).collect();
@@ -454,15 +462,132 @@ impl Source {
             if ruled {
                 supported.insert(row);
             }
+
+            // A shifted cell box can still identify its band between adjacent physical rules.
+            let (width, height, mid) = (right - left, bottom - top, (top + bottom) / 2.);
+            let tracks: Vec<_> = horizontal
+                .iter()
+                .copied()
+                .filter(|&(_, lo, hi)| hi.min(right) - lo.max(left) >= 0.7 * width)
+                .collect();
+            for band in tracks.windows(2) {
+                let [(y0, a, b), (y1, c, d)] = [band[0], band[1]];
+                if !(y0 < mid && mid < y1 && (0.75 * height..=1.35 * height).contains(&(y1 - y0))) {
+                    continue;
+                }
+                let (lo, hi) = (a.max(c).max(left), b.min(d).min(right));
+                if hi - lo < 0.7 * width {
+                    continue;
+                }
+                let (mut first, mut last) = (f64::INFINITY, f64::NEG_INFINITY);
+                for &(x, start, end) in &self.ruling[0] {
+                    if lo - slack <= x
+                        && x <= hi + slack
+                        && start <= y0 + slack
+                        && end >= y1 - slack
+                    {
+                        first = first.min(x);
+                        last = last.max(x);
+                    }
+                }
+                if last - first < 0.5 * width
+                    || self.tokens.iter().any(|t| {
+                        let (x, y) = (center(t.bbox, 0), center(t.bbox, 1));
+                        lo < x && x < hi && y0 < y && y < y1
+                    })
+                {
+                    continue;
+                }
+                confirmed_bands
+                    .entry((y0.to_bits(), y1.to_bits()))
+                    .or_default()
+                    .push(row);
+            }
+        }
+        let aligned: BTreeSet<_> = confirmed_bands
+            .values()
+            .filter_map(|rows| match rows.as_slice() {
+                [row] => Some(*row),
+                _ => None,
+            })
+            .collect();
+        if aligned.len() >= 2 {
+            supported.extend(aligned);
         }
         supported
     }
+    pub fn restores_columns(&self, main: &Grid, candidate: &Grid) -> bool {
+        let added = candidate.width.saturating_sub(main.width);
+        if added == 0 {
+            return false;
+        }
+        let main_cells = unique_token_cells(main);
+        let candidate_cells = unique_token_cells(candidate);
+        let mut assignments = Vec::with_capacity(self.tokens.len());
+        for token in &self.tokens {
+            let (Some(m), Some(c)) = (
+                main_cells.get(&token.id).copied().flatten(),
+                candidate_cells.get(&token.id).copied().flatten(),
+            ) else {
+                return false;
+            };
+            if main.cells[m].logic[..2] != candidate.cells[c].logic[..2] {
+                return false;
+            }
+            assignments.push((m, c));
+        }
+
+        // Adjacent OCR boxes in two logical rows must share a gutter for each recovered column.
+        let mut gutters = BTreeMap::<usize, BTreeMap<usize, (f64, f64, bool)>>::new();
+        for &(axis, i, j, separated) in &self.pairs {
+            if axis != 1 || separated {
+                continue;
+            }
+            let [(m, c), (n, d)] = [assignments[i], assignments[j]];
+            let [row, last, _, end_col] = candidate.cells[c].logic;
+            let [right_row, right_last, start_col, _] = candidate.cells[d].logic;
+            if main.cells[m].logic[3] < main.cells[n].logic[2] && end_col >= start_col {
+                return false;
+            }
+            if row != last
+                || row != right_row
+                || right_row != right_last
+                || end_col + 1 != start_col
+            {
+                continue;
+            }
+            let lo = self.tokens[i].bbox[2];
+            let hi = self.tokens[j].bbox[0];
+            if hi - lo >= 0.45 * self.em {
+                gutters
+                    .entry(start_col)
+                    .or_default()
+                    .insert(row, (lo, hi, m == n));
+            }
+        }
+        gutters
+            .values()
+            .filter(|by_row| {
+                let gaps: Vec<_> = by_row.values().copied().collect();
+                gaps.iter().enumerate().any(|(i, &(lo, hi, merged))| {
+                    gaps[..i].iter().any(|&(start, end, other_merged)| {
+                        (merged || other_merged) && hi.min(end) - lo.max(start) >= 0.3 * self.em
+                    })
+                })
+            })
+            .count()
+            >= added
+    }
+
     pub fn unsupported_row_splits(&self, main: &Grid, candidate: &Grid) -> usize {
+        let main_cells = unique_token_cells(main);
         let alternate_cells = unique_token_cells(candidate);
         let tracks = boundary_tracks(candidate, 1, self.em);
-        let mut witnesses = BTreeMap::<usize, Vec<(f64, f64, f64, f64)>>::new();
+        let mut witnesses =
+            BTreeMap::<(usize, usize), BTreeMap<usize, (f64, f64, f64, f64)>>::new();
+        let mut primary_rows = BTreeMap::<usize, BTreeSet<usize>>::new();
         let tokens: BTreeMap<_, _> = self.tokens.iter().map(|token| (token.id, token)).collect();
-        for cell in &main.cells {
+        for (index, cell) in main.cells.iter().enumerate() {
             if cell.logic[0] != cell.logic[1] {
                 continue;
             }
@@ -470,13 +595,28 @@ impl Source {
                 .tokens
                 .iter()
                 .filter_map(|id| {
+                    if main_cells.get(id).copied().flatten() != Some(index) {
+                        return None;
+                    }
                     let token = tokens.get(id)?;
                     let alternative = candidate
                         .cells
                         .get(alternate_cells.get(id).copied().flatten()?)?;
-                    (alternative.logic[0] == alternative.logic[1]
-                        && coverage(token.bbox, cell.bbox) >= 0.65)
-                        .then_some((token.bbox, alternative.logic[0]))
+                    if alternative.logic[0] != alternative.logic[1] {
+                        return None;
+                    }
+                    primary_rows
+                        .entry(alternative.logic[0])
+                        .or_default()
+                        .insert(cell.logic[0]);
+                    // The model's unique OCR assignment can extend past an undersized cell edge.
+                    let horizontal =
+                        (cell.bbox[2].min(token.bbox[2]) - cell.bbox[0].max(token.bbox[0])).max(0.);
+                    let y = center(token.bbox, 1);
+                    (horizontal >= 0.65 * (token.bbox[2] - token.bbox[0])
+                        && (cell.bbox[1] - 0.5 * self.em..=cell.bbox[3] + 0.5 * self.em)
+                            .contains(&y))
+                    .then_some((token.bbox, alternative.logic[0]))
                 })
                 .collect();
             assigned.sort_by(|a, b| center(a.0, 1).total_cmp(&center(b.0, 1)));
@@ -487,21 +627,26 @@ impl Source {
                 {
                     continue;
                 }
-                // 用同一主候选单元格的相邻文字行定位争议边界。局部原图横线
-                // 或多个格子共同存在的宽间距，才为该边界提供独立证据。
-                witnesses.entry(after).or_default().push((
-                    upper[3],
-                    lower[1],
-                    cell.bbox[0],
-                    cell.bbox[2],
-                ));
+                // Only distinct cells in the same primary row corroborate a split.
+                witnesses
+                    .entry((after, cell.logic[0]))
+                    .or_default()
+                    .entry(index)
+                    .or_insert((upper[3], lower[1], cell.bbox[0], cell.bbox[2]));
             }
         }
         witnesses
             .iter()
-            .filter(|&(&row, segments)| {
-                if segments.len() < 2 {
-                    return false;
+            .filter_map(|(&(row, primary_row), cells)| {
+                // Mixed row assignments indicate a broader disagreement than line wrapping.
+                if cells.len() < 2
+                    || [row - 1, row].iter().any(|r| {
+                        primary_rows
+                            .get(r)
+                            .is_none_or(|rows| rows.len() != 1 || !rows.contains(&primary_row))
+                    })
+                {
+                    return None;
                 }
                 // 有内容的跨行格为邻列的一组子记录提供锚点，例如分组名称与多条明细。
                 if candidate.cells.iter().any(|cell| {
@@ -517,11 +662,11 @@ impl Source {
                         });
                     (within_group || starts_next_group)
                         && cell.tokens.iter().any(|id| tokens.contains_key(id))
-                        && segments.iter().all(|&(_, _, left, right)| {
+                        && cells.values().all(|&(_, _, left, right)| {
                             cell.bbox[2].min(right) <= cell.bbox[0].max(left) + 0.2 * self.em
                         })
                 }) {
-                    return false;
+                    return None;
                 }
                 let local_line = |&(top, bottom, left, right): &(f64, f64, f64, f64)| {
                     self.ruling[1].iter().any(|&(y, lo, hi)| {
@@ -534,18 +679,16 @@ impl Source {
                             })
                     })
                 };
-                let ruled = segments
-                    .iter()
-                    .filter(|segment| local_line(segment))
-                    .count();
-                let gap_top = segments
-                    .iter()
+                let ruled = cells.values().filter(|segment| local_line(segment)).count();
+                let gap_top = cells
+                    .values()
                     .map(|s| s.0)
                     .fold(f64::NEG_INFINITY, f64::max);
-                let gap_bottom = segments.iter().map(|s| s.1).fold(f64::INFINITY, f64::min);
-                ruled * 2 < segments.len() && gap_bottom - gap_top < 0.55 * self.em
+                let gap_bottom = cells.values().map(|s| s.1).fold(f64::INFINITY, f64::min);
+                (ruled * 2 < cells.len() && gap_bottom - gap_top < 0.55 * self.em).then_some(row)
             })
-            .count()
+            .collect::<BTreeSet<_>>()
+            .len()
     }
 
     pub fn score(&self, grid: &Grid) -> Score {
@@ -1032,6 +1175,34 @@ mod tests {
             ruling: [Vec::new(), Vec::new()],
         };
         assert_eq!(source.unsupported_row_splits(&main, &alternate), 1);
+        let mut undersized = make_grid(false);
+        for cell in &mut undersized.cells {
+            cell.bbox[3] = 27.;
+        }
+        assert_eq!(source.unsupported_row_splits(&undersized, &alternate), 1);
+        let mut mixed = make_grid(true);
+        let mut other_row = make_grid(false);
+        other_row.cells.push(GridCell {
+            bbox: [0., 27., 50., 60.],
+            logic: [1, 1, 0, 0],
+            tokens: vec![4],
+        });
+        mixed.cells[0].tokens.push(4);
+        source.tokens.push(Token {
+            id: 4,
+            bbox: [5., 11., 40., 21.],
+            confidence: 1.,
+            numeric: false,
+        });
+        assert_eq!(source.unsupported_row_splits(&other_row, &mixed), 0);
+        source.tokens.pop();
+        undersized.cells[1].logic = [1, 1, 1, 1];
+        assert_eq!(source.unsupported_row_splits(&undersized, &alternate), 0);
+        undersized.cells[1].logic = [0, 0, 1, 1];
+        for cell in &mut undersized.cells {
+            cell.bbox[3] = 20.;
+        }
+        assert_eq!(source.unsupported_row_splits(&undersized, &alternate), 0);
         source.ruling[1].push((24., 0., 100.));
         assert_eq!(source.unsupported_row_splits(&main, &alternate), 0);
         source.ruling[1].clear();
@@ -1149,7 +1320,66 @@ mod tests {
             assert_eq!(text, 0.);
             assert!(gaps > 0.);
             assert_eq!(lines > 0., draw);
+
+            let short_source = |count| {
+                let mut rows = rows.clone();
+                for column in rows.as_array_mut().unwrap() {
+                    column.as_array_mut().unwrap().truncate(count);
+                }
+                Source::new(png.get_ref(), &rows, &[], &[]).unwrap()
+            };
+            let two_rows = short_source(4);
+            assert!(two_rows.restores_columns(&merged, &split));
+            let mut wrong_row = split;
+            wrong_row.cells[3].logic[0..2].copy_from_slice(&[0, 0]);
+            assert!(!two_rows.restores_columns(&merged, &wrong_row));
+            assert!(!short_source(2).restores_columns(&merged, &wrong_row));
         }
+    }
+
+    #[test]
+    fn shifted_blank_rows_require_independent_ruling_support() {
+        let white = image::RgbImage::from_pixel(120, 110, image::Rgb([255; 3]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        white.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let lines = [
+            Segment(0, 10., 5., 90.),
+            Segment(0, 60., 5., 90.),
+            Segment(0, 110., 5., 90.),
+            Segment(1, 30., 10., 110.),
+            Segment(1, 60., 10., 110.),
+            Segment(1, 90., 10., 110.),
+        ];
+        let grid = Grid::new(
+            [46., 76.]
+                .into_iter()
+                .enumerate()
+                .flat_map(|(i, y)| {
+                    [10., 60.]
+                        .into_iter()
+                        .enumerate()
+                        .map(move |(c, x)| GridCell {
+                            bbox: [x, y, x + 50., y + 26.],
+                            logic: [i + 1, i + 1, c, c],
+                            tokens: vec![],
+                        })
+                })
+                .collect(),
+        )
+        .unwrap();
+        let source = Source::new(png.get_ref(), &json!([[], [], []]), &[], &lines).unwrap();
+        assert_eq!(
+            source.ruled_empty_rows(&grid, &[1, 2]),
+            BTreeSet::from([1, 2])
+        );
+        assert!(source.ruled_empty_rows(&grid, &[1]).is_empty());
+        let occupied = json!([
+            [[[20, 67], [45, 67], [45, 77], [20, 77]]],
+            ["value"],
+            [0.99]
+        ]);
+        let source = Source::new(png.get_ref(), &occupied, &[], &lines).unwrap();
+        assert!(source.ruled_empty_rows(&grid, &[1, 2]).is_empty());
     }
 
     #[test]

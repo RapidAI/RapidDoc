@@ -257,6 +257,10 @@ class TableEvidence:
             if r0 == r1 and r0 in empty:
                 cells_by_row[r0].append(box)
         supported = set()
+        confirmed_bands = defaultdict(list)
+        horizontal = sorted(self.ruling[1])
+        slack = .2 * self.em
+        centers = (self.boxes[:, :2] + self.boxes[:, 2:]) / 2
         for row, cells in cells_by_row.items():
             top, bottom = np.median(cells, axis=0)[1::2]
             left = min(c[0] for c in cells)
@@ -282,6 +286,27 @@ class TableEvidence:
                         break
                 if row in supported:
                     break
+            # A shifted cell box can still identify its band between adjacent physical rules.
+            width, height = right - left, bottom - top
+            center = (top + bottom) / 2
+            tracks = [(y, lo, hi) for y, lo, hi in horizontal
+                      if min(hi, right) - max(lo, left) >= .7 * width]
+            for (y0, a, b), (y1, c, d) in zip(tracks, tracks[1:]):
+                if not y0 < center < y1 or not .75 * height <= y1 - y0 <= 1.35 * height:
+                    continue
+                lo, hi = max(a, c, left), min(b, d, right)
+                if hi - lo < .7 * width:
+                    continue
+                crossings = [x for x, start, end in self.ruling[0]
+                             if lo - slack <= x <= hi + slack and start <= y0 + slack and end >= y1 - slack]
+                if not crossings or max(crossings) - min(crossings) < .5 * width:
+                    continue
+                if any(lo < x < hi and y0 < y < y1 for x, y in centers):
+                    continue
+                confirmed_bands[y0, y1].append(row)
+        aligned = {rows[0] for rows in confirmed_bands.values() if len(rows) == 1}
+        if len(aligned) >= 2:
+            supported.update(aligned)
         return supported
 
     def stacked_table_boundary(self, rows, height, width):
@@ -339,6 +364,44 @@ class TableEvidence:
                 splits.append(round(cut))
         return splits[0] if len(splits) == 1 else None
 
+    def restores_columns(self, main, candidate, main_tokens, candidate_tokens):
+        main_logic, candidate_logic = np.asarray(main[1]), np.asarray(candidate[1])
+        added = candidate_logic[:, 3].max() - main_logic[:, 3].max()
+        if added <= 0:
+            return False
+        owners = []
+        for mapping in (main_tokens, candidate_tokens):
+            cells = [set(mapping.get(i, ())) for i in self.ids]
+            if any(len(c) != 1 for c in cells):
+                return False
+            owners.append([next(iter(c)) for c in cells])
+        main_cells, candidate_cells = owners
+        if not np.array_equal(main_logic[main_cells, :2], candidate_logic[candidate_cells, :2]):
+            return False
+
+        # Adjacent OCR boxes in two logical rows must share a gutter for each recovered column.
+        gutters = defaultdict(dict)
+        for axis, i, j, separated in self.gaps:
+            if axis != 1 or separated:
+                continue
+            left, right = candidate_logic[candidate_cells[i]], candidate_logic[candidate_cells[j]]
+            if main_logic[main_cells[i], 3] < main_logic[main_cells[j], 2] and left[3] >= right[2]:
+                return False
+            if left[0] != left[1] or right[0] != right[1] or left[0] != right[0] or left[3] + 1 != right[2]:
+                continue
+            lo, hi = self.boxes[i, 2], self.boxes[j, 0]
+            if hi - lo >= .45 * self.em:
+                gutters[right[2]][left[0]] = (lo, hi, main_cells[i] == main_cells[j])
+        supported = 0
+        for by_row in gutters.values():
+            gaps = list(by_row.values())
+            supported += any(
+                (merged or other_merged) and min(hi, end) - max(lo, start) >= .3 * self.em
+                for n, (lo, hi, merged) in enumerate(gaps)
+                for start, end, other_merged in gaps[:n]
+            )
+        return supported >= added
+
     def unsupported_row_splits(self, main, candidate, main_tokens, candidate_tokens):
         main_boxes = _normalize_cell_bboxes(main[0])
         candidate_boxes = _normalize_cell_bboxes(candidate[0])
@@ -348,10 +411,11 @@ class TableEvidence:
         boxes_by_id = dict(zip(self.ids, self.boxes))
         grouped = defaultdict(list)
         for token, cells in main_tokens.items():
-            for cell in set(cells):
-                if token in boxes_by_id:
-                    grouped[cell].append(token)
-        witnesses = defaultdict(list)
+            cells = set(cells)
+            if len(cells) == 1 and token in boxes_by_id:
+                grouped[next(iter(cells))].append(token)
+        witnesses = defaultdict(dict)
+        primary_rows = defaultdict(set)
         for cell, ids in grouped.items():
             if not 0 <= cell < len(main_logic) or main_logic[cell, 0] != main_logic[cell, 1]:
                 continue
@@ -367,25 +431,32 @@ class TableEvidence:
                 row, last, _, _ = candidate_logic[other]
                 if row != last:
                     continue
+                primary_rows[row].add(main_logic[cell, 0])
                 box = boxes_by_id[token]
-                overlap = np.maximum(0, np.minimum(bounds[2:], box[2:]) - np.maximum(bounds[:2], box[:2]))
-                if np.prod(overlap) >= .65 * np.prod(box[2:] - box[:2]):
-                    assigned.append(((box[1] + box[3]) / 2, row, box))
+                overlap = max(0., min(bounds[2], box[2]) - max(bounds[0], box[0]))
+                y = (box[1] + box[3]) / 2
+                # The model's unique OCR assignment can extend past an undersized cell edge.
+                if (overlap >= .65 * (box[2] - box[0])
+                        and bounds[1] - .5 * self.em <= y <= bounds[3] + .5 * self.em):
+                    assigned.append((y, row, box))
             assigned.sort(key=lambda item: item[0])
-            # 同一主候选格的相邻文字被拆到两行时，记录局部边界证据。
+            # Only distinct cells in the same primary row corroborate a split.
             for (y0, before, upper), (y1, after, lower) in zip(assigned, assigned[1:]):
                 if after == before + 1 and y1 - y0 >= .5 * self.em:
-                    witnesses[after].append((upper[3], lower[1], bounds[0], bounds[2]))
+                    key = (after, main_logic[cell, 0])
+                    witnesses[key].setdefault(cell, (upper[3], lower[1], bounds[0], bounds[2]))
 
         occupied = {i for token, cells in candidate_tokens.items() if token in boxes_by_id for i in cells}
         spans = [(box, (start, end, left, right))
                  for i, (box, (start, end, left, right)) in enumerate(zip(candidate_boxes, candidate_logic))
                  if i in occupied and start < end]
         group_ends = {(end, left, right) for _, (_, end, left, right) in spans}
-        unsupported = 0
-        for row, segments in witnesses.items():
-            if len(segments) < 2:
+        unsupported = set()
+        for (row, primary_row), cells in witnesses.items():
+            # Mixed row assignments indicate a broader disagreement than line wrapping.
+            if len(cells) < 2 or any(primary_rows[r] != {primary_row} for r in (row - 1, row)):
                 continue
+            segments = cells.values()
             # 带内容的跨行格可以为相邻列的多条明细提供分组锚点。
             if any((start < row <= end or start == row and (row - 1, c0, c1) in group_ends)
                    and all(min(box[2], right) <= max(box[0], left) + .2 * self.em
@@ -400,8 +471,9 @@ class TableEvidence:
                 for y, lo, hi in self.ruling[1]
             ) for top, bottom, left, right in segments)
             gap = min(s[1] for s in segments) - max(s[0] for s in segments)
-            unsupported += ruled * 2 < len(segments) and gap < .55 * self.em
-        return unsupported
+            if ruled * 2 < len(segments) and gap < .55 * self.em:
+                unsupported.add(row)
+        return len(unsupported)
 
     def score(self, grid, token_cells=None):
         if grid is None:

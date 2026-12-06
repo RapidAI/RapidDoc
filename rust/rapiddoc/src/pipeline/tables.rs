@@ -119,6 +119,17 @@ pub(super) fn select_candidate(
             && col_ok
             && (losses < gains + 4 || agrees);
         better_evidence |= second.valid && restored && losses <= gains;
+        better_evidence |= first.valid
+            && usable
+            && !loses_ruling
+            && second.retained >= first.retained
+            && alt.rows == primary.rows
+            && alt.merged_values < primary.merged_values
+            && gap_gain >= 0.
+            && text_gain >= 0.
+            && source
+                .zip(main_grid.zip(alternate_grid))
+                .is_some_and(|(source, (main, alt))| source.restores_columns(main, alt));
         for &id in b.missing_numbers.difference(&a.missing_numbers) {
             if a.weak_numbers.contains(&id) {
                 // 擦边归属仍计入文字证据，只放宽这一处的数字计数。
