@@ -150,7 +150,7 @@ If model paths are not specified, RapidDoc downloads models automatically on fir
 
 See the [RapidDoc comparison with AnyDoc and pdf-inspector](docs/benchmarks/firecrawl.md) for same-machine results on the public Office fixtures and 200 OpenDataLoader Bench PDFs.
 
-RapidDoc is evaluated on OmniDocBench v1.6 using a pipeline with PP-DocLayoutV3, PP-OCRv6-small, PP-FormulaNet_plus-M, and UNET_SLANET_PLUS. See the Chinese [README](README.md#基准测试结果) for the detailed benchmark table.
+On the full 1,651-page OmniDocBench v1.6 benchmark, RapidDoc with PP-DocLayoutV4 and UNET_SLANET_PLUS scored **90.967** overall and **82.642** table TEDS with TATR fallback disabled, the default model configuration. With TATR fallback explicitly enabled, it scored **91.920** overall and **85.502** table TEDS in the full run before blank-row protection was added. See the [benchmark tables and evaluation settings](README.md#基准测试结果).
 
 ## Acknowledgements
 

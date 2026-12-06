@@ -120,9 +120,16 @@ result = parser("document.pdf")
 
 ### 1. OmniDocBench
 
-以下是RapidDoc在 OmniDocBench v1.6 上的评估结果。
+RapidDoc 使用 Rust Python 绑定在 OmniDocBench v1.6 全量 1,651 页上评测了 PP-DocLayoutV4。两组均使用 RapidDoc 的版面后处理和 UNET_SLANET_PLUS 表格模型。
 
-Pipeline 模型使用 PP-DocLayoutV3、PP-OCRv6-small、PP-FormulaNet_plus-M、UNET_SLANET_PLUS。
+| 评测配置 | 综合分 ↑ | 正文编辑距离 ↓ | 公式 CDM ↑ | 表格 TEDS ↑ | 表格结构 TEDS ↑ | 阅读顺序编辑距离 ↓ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| V4，TATR 回退关闭（默认模型配置） | 90.967 | 0.046 | 94.859 | 82.642 | 89.373 | 0.127 |
+| V4，显式开启 TATR 回退 | 91.920 | 0.046 | 94.859 | 85.502 | 91.273 | 0.127 |
+
+两组评测均在 CUDA 上运行，关闭页面方向校正和 DocVortex。显式开启 TATR 的全量结果来自空白行保护加入前的版本。[关闭回退评分](evaluation/omnidocbench/results/overall_full_omni_v4_unet_slanet_plus.csv) · [TATR 回退 A/B 评分（B 组）](evaluation/omnidocbench/results/overall_full_v4_table_selector_ab_20261206.csv)
+
+下方对比表中的 RapidDoc 行为历史 PP-DocLayoutV3 成绩，使用 PP-OCRv6-small、PP-FormulaNet_plus-M 和 UNET_SLANET_PLUS。
 <table style="width:100%; border-collapse: collapse;">
     <caption>Comprehensive evaluation of document parsing on OmniDocBench (v1.6_full)</caption>
     <thead>
