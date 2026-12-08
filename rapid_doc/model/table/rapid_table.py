@@ -16,6 +16,14 @@ from rapid_doc.utils.config_reader import get_device
 from rapid_doc.utils.ocr_utils import points_to_bbox, bbox_to_points
 
 
+_COMBINED_WIRELESS_MODELS = {
+    ModelType.UNET_SLANET_PLUS: ModelType.SLANETPLUS,
+    ModelType.UNET_SLANET1M: ModelType.SLANET1M,
+    ModelType.UNET_UNITABLE: ModelType.UNITABLE,
+    ModelType.UNET_TATR: ModelType.TABLE_TRANSFORMER,
+}
+
+
 class _TableMarkup(str):
     """Internal HTML result carrying the corresponding model grid."""
 
@@ -62,7 +70,7 @@ class RapidTableModel(object):
         loss = self.fallback_text_loss_threshold
         if isinstance(loss, bool) or not isinstance(loss, (int, float)) or not 0 <= loss <= 1:
             raise ValueError('fallback_text_loss_threshold must be between 0 and 1')
-        supported = ('unet_slanet_plus', 'slanet_plus', 'slanet-plus', 'unet', 'table_transformer', 'img2table')
+        supported = ('unet_slanet_plus', 'unet_tatr', 'slanet_plus', 'slanet-plus', 'unet', 'table_transformer', 'img2table')
         if self.fallback_model_type is not None and self.fallback_model_type not in supported:
             raise ValueError(f'Unsupported fallback_model_type: {self.fallback_model_type}')
         self._fallback_config = dict(table_config)
@@ -78,47 +86,36 @@ class RapidTableModel(object):
         if self.model_type == ModelType.IMG2TABLE:
             from .img2table_backend import Img2TableBackend
             self.img2table_model = Img2TableBackend(table_config.get('img2table', {}))
-        elif self.model_type == ModelType.UNET_SLANET_PLUS:
-            cls_input_args = RapidTableInput(model_type=table_config.get("cls.model_type", ModelType.PADDLE_Q_CLS), engine_type=self.engine_type,
-                                            model_dir_or_path=table_config.get("cls.model_dir_or_path"),
-                                            engine_cfg=engine_cfg, use_ocr=False)
+        elif self.model_type in _COMBINED_WIRELESS_MODELS:
+            cls_input_args = RapidTableInput(
+                model_type=table_config.get("cls.model_type", ModelType.PADDLE_Q_CLS),
+                engine_type=self.engine_type,
+                model_dir_or_path=table_config.get("cls.model_dir_or_path"),
+                engine_cfg=engine_cfg,
+                use_ocr=False,
+            )
             self.table_cls = TableCls(cls_input_args)
-            wired_input_args = RapidTableInput(model_type=ModelType.UNET, engine_type=self.engine_type,
-                                               model_dir_or_path=table_config.get("unet.model_dir_or_path"),
-                                               engine_cfg=engine_cfg, use_ocr=False)
+            wired_input_args = RapidTableInput(
+                model_type=ModelType.UNET,
+                engine_type=self.engine_type,
+                model_dir_or_path=table_config.get("unet.model_dir_or_path"),
+                engine_cfg=engine_cfg,
+                use_ocr=False,
+            )
             self.wired_table_model = RapidTable(wired_input_args)
             self._attach_wired_ocr_engine(self.wired_table_model)
-            wireless_input_args = RapidTableInput(model_type=ModelType.SLANETPLUS, engine_type=self.engine_type,
-                                                  model_dir_or_path=table_config.get("slanet_plus.model_dir_or_path"),
-                                                  engine_cfg=engine_cfg, use_ocr=False)
-            self.wireless_table_model = RapidTable(wireless_input_args)
-        elif self.model_type == ModelType.UNET_UNITABLE:
-            cls_input_args = RapidTableInput(model_type=table_config.get("cls.model_type", ModelType.PADDLE_Q_CLS), engine_type=self.engine_type,
-                                            model_dir_or_path=table_config.get("cls.model_dir_or_path"),
-                                            engine_cfg=engine_cfg, use_ocr=False)
-            self.table_cls = TableCls(cls_input_args)
-            wired_input_args = RapidTableInput(model_type=ModelType.UNET, engine_type=self.engine_type,
-                                               model_dir_or_path=table_config.get("unet.model_dir_or_path"),
-                                               engine_cfg=engine_cfg, use_ocr=False)
-            self.wired_table_model = RapidTable(wired_input_args)
-            self._attach_wired_ocr_engine(self.wired_table_model)
-            wireless_input_args = RapidTableInput(model_type=ModelType.UNITABLE, engine_type=EngineType.TORCH,
-                                                  model_dir_or_path=table_config.get("unitable.model_dir_or_path"),
-                                                  engine_cfg=engine_cfg, use_ocr=False)
-            self.wireless_table_model = RapidTable(wireless_input_args)
-        elif self.model_type == ModelType.UNET_SLANET1M:
-            cls_input_args = RapidTableInput(model_type=table_config.get("cls.model_type", ModelType.PADDLE_Q_CLS), engine_type=self.engine_type,
-                                            model_dir_or_path=table_config.get("cls.model_dir_or_path"),
-                                            engine_cfg=engine_cfg, use_ocr=False)
-            self.table_cls = TableCls(cls_input_args)
-            wired_input_args = RapidTableInput(model_type=ModelType.UNET, engine_type=self.engine_type,
-                                               model_dir_or_path=table_config.get("unet.model_dir_or_path"),
-                                               engine_cfg=engine_cfg, use_ocr=False)
-            self.wired_table_model = RapidTable(wired_input_args)
-            self._attach_wired_ocr_engine(self.wired_table_model)
-            wireless_input_args = RapidTableInput(model_type=ModelType.SLANET1M, engine_type=self.engine_type,
-                                                  model_dir_or_path=table_config.get("slanet_1m.model_dir_or_path"),
-                                                  engine_cfg=engine_cfg, use_ocr=False)
+
+            wireless_type = _COMBINED_WIRELESS_MODELS[self.model_type]
+            wireless_path = table_config.get(f"{wireless_type.value}.model_dir_or_path")
+            if wireless_type == ModelType.TABLE_TRANSFORMER and wireless_path is None:
+                wireless_path = table_config.get("model_dir_or_path")
+            wireless_input_args = RapidTableInput(
+                model_type=wireless_type,
+                engine_type=EngineType.TORCH if wireless_type == ModelType.UNITABLE else self.engine_type,
+                model_dir_or_path=wireless_path,
+                engine_cfg=engine_cfg,
+                use_ocr=False,
+            )
             self.wireless_table_model = RapidTable(wireless_input_args)
         else:
             if self.model_type == ModelType.UNITABLE:
@@ -141,10 +138,9 @@ class RapidTableModel(object):
         Single-model configurations preserve their existing routing: UNET is
         inherently wired; all other single models skip rule parsing.
         """
-        combined = [ModelType.UNET_SLANET_PLUS, ModelType.UNET_SLANET1M, ModelType.UNET_UNITABLE]
         if self.model_type == ModelType.UNET:
             return "wired", 1.0
-        if self.model_type not in combined:
+        if self.model_type not in _COMBINED_WIRELESS_MODELS:
             return None, 1.0
         result, scores, _ = self.table_cls([cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)], return_scores=True)
         return (result[0] if result else None, scores[0] if scores else 1.0)
@@ -533,7 +529,7 @@ class RapidTableModel(object):
             if protected_token_count:
                 kwargs['protected_token_count'] = protected_token_count
 
-            if self.model_type in [ModelType.UNET_SLANET_PLUS, ModelType.UNET_SLANET1M, ModelType.UNET_UNITABLE]:
+            if self.model_type in _COMBINED_WIRELESS_MODELS:
                 if not cls:
                     cls, cls_scores, elasp = self.table_cls(bgr_image, return_scores=True)
                     cls = cls[0]
@@ -541,11 +537,16 @@ class RapidTableModel(object):
                 should_compare = self.use_compare_table or cls_score < self.cls_conf_threshold
                 models = {"wired": self.wired_table_model, "wireless": self.wireless_table_model}
                 route = "wired" if cls == "wired" else "wireless"
-                prediction = models[route](bgr_image, ocr_result, **kwargs)
+                branch_ocr = {"wired": ocr_result, "wireless": ocr_result}
+                if self.model_type == ModelType.UNET_TATR and (route == "wireless" or should_compare):
+                    # TATR 对原始文字做 HTML 转义，UNet 沿用已经转义的 OCR。
+                    boxes, texts, scores = ocr_result[0]
+                    branch_ocr["wireless"] = [[boxes, [unescape(str(text)) for text in texts], scores]]
+                prediction = models[route](bgr_image, branch_ocr[route], **kwargs)
                 html_code = prediction.pred_htmls[0] if prediction.pred_htmls else None
                 if should_compare:
                     other_route = "wireless" if route == "wired" else "wired"
-                    other = models[other_route](bgr_image, ocr_result, **kwargs)
+                    other = models[other_route](bgr_image, branch_ocr[other_route], **kwargs)
                     other_html = other.pred_htmls[0] if other.pred_htmls else None
                     options = {route: html_code, other_route: other_html}
                     selected = select_best_table_model(ocr_result[0], options["wired"], options["wireless"])

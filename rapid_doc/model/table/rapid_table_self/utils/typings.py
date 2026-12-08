@@ -25,6 +25,7 @@ class ModelType(Enum):
     UNITABLE = "unitable"
     UNET = "unet" # 有线表格unet
     UNET_SLANET_PLUS = "unet_slanet_plus"  # 有线表格使用unet，无线表格使用slanet_plus
+    UNET_TATR = "unet_tatr"  # 有线表格使用 UNet，无线表格使用 Table Transformer
     UNET_SLANET1M = "unet_slanet_1m"  # 有线表格使用unet，无线表格使用slanet_1m
     UNET_UNITABLE = "unet_unitable"  # 有线表格使用unet，无线表格使用unitable
     PADDLE_CLS = "paddle_cls" # paddle表格分类

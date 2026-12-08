@@ -426,7 +426,7 @@ impl Engine {
             || r.fallback_table_variant.as_deref().is_some_and(|v| {
                 !matches!(
                     v,
-                    "unet" | "slanet-plus" | "unet-slanet-plus" | "table-transformer"
+                    "unet" | "slanet-plus" | "unet-slanet-plus" | "unet-table-transformer" | "table-transformer"
                 )
             })
             || !matches!(
@@ -436,6 +436,7 @@ impl Engine {
                     | "slanet-1m"
                     | "unet-slanet-plus"
                     | "unet-slanet-1m"
+                    | "unet-table-transformer"
                     | "table-transformer"
             )
         {

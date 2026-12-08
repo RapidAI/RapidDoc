@@ -45,3 +45,27 @@ class ModelSwitching(unittest.TestCase):
             r.load_models({},{},{},{'fallback_to_text':True})
         for cfg in [{'fallback_text_loss_threshold':float('nan')},{'fallback_text_loss_threshold':-1},{'fallback_text_loss_threshold':True},{'fallback_model_type':'missing'},{'fallback_to_text':1}]:
             with self.assertRaises(ValueError):r.load_models({},{},{},cfg)
+
+    def test_unet_tatr_resolves_independent_wired_and_wireless_models(self):
+        r = runtime_module()
+        models = r.load_models({}, {}, {}, {
+            'model_type': 'unet_tatr',
+            'unet.model_dir_or_path': 'wired.onnx',
+            'model_dir_or_path': 'legacy-wireless.onnx',
+            'table_transformer.model_dir_or_path': 'wireless.onnx',
+        })
+        self.assertEqual(models['table_variant'], 'unet-table-transformer')
+        self.assertEqual(models['wired_model'].model_id, 'wired')
+        self.assertEqual(models['wired_model'].override, 'wired.onnx')
+        self.assertEqual(models['table_model'].model_id, 'table_transformer_v1_1_all')
+        self.assertEqual(models['table_model'].override, 'wireless.onnx')
+        self.assertIsNone(models['fallback_table_variant'])
+
+        models = r.load_models({}, {}, {}, {
+            'fallback_model_type': 'unet_tatr',
+            'fallback_model_dir_or_path': 'fallback-wireless.onnx',
+        })
+        self.assertEqual(models['table_variant'], 'unet-slanet-plus')
+        self.assertEqual(models['fallback_table_variant'], 'unet-table-transformer')
+        self.assertEqual(models['fallback_table_model'].model_id, 'table_transformer_v1_1_all')
+        self.assertEqual(models['fallback_table_model'].override, 'fallback-wireless.onnx')

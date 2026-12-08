@@ -224,6 +224,7 @@ def _build_config():
 
         # "model_type": TableModelType.SLANETPLUS,
         # "model_type": TableModelType.UNET_SLANET_PLUS,  # （默认） 有线表格使用unet，无线表格使用slanet_plus
+        # "model_type": TableModelType.UNET_TATR,  # 有线 UNet，无线原版 TATR，低置信度时双跑选优。
         # "model_type": TableModelType.UNET_UNITABLE, # 有线表格使用unet，无线表格使用unitable
         # "model_type": TableModelType.UNITABLE,
         # "model_dir_or_path": "", #单个模型使用。如SLANET_PLUS、UNITABLE
@@ -235,6 +236,7 @@ def _build_config():
         # "extract_original_image": False # 是否提取表格内原始图片，默认 False
         # "cls.model_type": TableModelType.PADDLE_Q_CLS, # 表格分类模型
         # "cls.model_dir_or_path": "", # 表格分类模型地址
+        # "table_transformer.model_dir_or_path": "",  # 可为 UNET_TATR 指定 TATR 权重。
         # "unet.model_dir_or_path": "", # UNET表格模型地址
         # "unitable.model_dir_or_path": "", # UNITABLE表格模型地址
         # "slanet_plus.model_dir_or_path": "", # SLANET_PLUS表格模型地址

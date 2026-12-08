@@ -88,6 +88,7 @@ fn compatible(a: &Value, b: &Value) -> bool {
 fn variant(name: &str) -> Result<&'static str, Error> {
     match name {
         "unet_slanet_plus" => Ok("unet-slanet-plus"),
+        "unet_tatr" => Ok("unet-table-transformer"),
         "slanet_plus" | "slanet-plus" => Ok("slanet-plus"),
         "unet" => Ok("unet"),
         "table_transformer" => Ok("table-transformer"),
@@ -114,7 +115,7 @@ impl ModelPlan {
             "model_type model_dir_or_path docvortex_mode docvortex_layout_diagnostics layout_shape_mode conf_thresh markdown_ignore_labels engine_type engine_cfg iou_thresh",
             "engine_type engine_cfg Det.engine_type Rec.engine_type Det.model_path Rec.model_path use_det_mode seal_enable onnx_ops custom_model crop_sampling EngineConfig.onnxruntime.intra_op_num_threads EngineConfig.onnxruntime.inter_op_num_threads EngineConfig.onnxruntime.use_cuda EngineConfig.onnxruntime.cuda_ep_cfg.device_id EngineConfig.onnxruntime.gpu_id Det.limit_side_len Det.limit_type Det.thresh Det.box_thresh Det.unclip_ratio Det.use_dilation Det.mean Det.std",
             "model_type model_dir_or_path engine_type engine_cfg batch_num",
-            "model_type model_dir_or_path engine_type engine_cfg unet.model_dir_or_path slanet_plus.model_dir_or_path cls.model_dir_or_path cls.model_type use_compare_table cls_conf_threshold enable_blank_cell_rec force_ocr use_rule_table rule_table_engine rule_table_score_threshold fallback_model_type fallback_model_dir_or_path fallback_text_loss_threshold fallback_to_text use_word_box",
+            "model_type model_dir_or_path engine_type engine_cfg unet.model_dir_or_path slanet_plus.model_dir_or_path table_transformer.model_dir_or_path cls.model_dir_or_path cls.model_type use_compare_table cls_conf_threshold enable_blank_cell_rec force_ocr use_rule_table rule_table_engine rule_table_score_threshold fallback_model_type fallback_model_dir_or_path fallback_text_loss_threshold fallback_to_text use_word_box",
         ];
         for (config, keys) in [l, o, f, t].iter().zip(allowed) {
             if !config.is_object() {
@@ -278,9 +279,14 @@ impl ModelPlan {
                     }
                 })
             };
-            if table == "table_transformer" {
+            if matches!(table, "table_transformer" | "unet_tatr") {
                 m.model_id = "table_transformer_v1_1_all".into();
-                m.path = option_path(t, "model_dir_or_path");
+                m.path = if table == "unet_tatr" {
+                    option_path(t, "table_transformer.model_dir_or_path")
+                        .or_else(|| option_path(t, "model_dir_or_path"))
+                } else {
+                    option_path(t, "model_dir_or_path")
+                };
             }
         }
         if let Some(table) = fallback {
@@ -291,8 +297,11 @@ impl ModelPlan {
                 if table == "unet" { "wired" } else { "table" },
             )?;
             m.path = option_path(t, "fallback_model_dir_or_path");
-            if table == "table_transformer" {
+            if matches!(table, "table_transformer" | "unet_tatr") {
                 m.model_id = "table_transformer_v1_1_all".into();
+            }
+            if table == "unet_tatr" {
+                m.path = option_path(t, "table_transformer.model_dir_or_path").or(m.path.take());
             }
             if table == "unet_slanet_plus" {
                 m.path = option_path(t, "slanet_plus.model_dir_or_path");

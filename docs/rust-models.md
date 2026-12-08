@@ -49,7 +49,7 @@ result = engine("example.pdf")
 完整 PDF 版面默认使用 `pp_doclayoutv4`（OmniDocAI 权重，RapidDoc 前后处理），也可选择 `pp_doclayoutv3`、`pp_doclayoutv2` 或 `docvortex_rule`。
 `pp_doclayout_plus_l` 可通过模型加载器与独立版面检测接口使用；其模型没有阅读顺序，Python 对应的 XY-cut 分支此前暂缓迁移，本次确认继续暂缓，因此不会拿检测框顺序替代阅读顺序。PDF 入口会明确提示这一限制。
 公式可选 `pp_formulanet_plus_s`、`pp_formulanet_plus_m`、`pp_formulanet_plus_l`。
-表格增加 `table_transformer`，保留 `unet_slanet_plus`、`unet`、`slanet_plus`。
+表格默认使用 `unet_slanet_plus`。设置 `table_config={"model_type": "unet_tatr"}` 时，有线表走 UNet，无线表走 Table Transformer。也可单独使用 `unet`、`slanet_plus` 或 `table_transformer`。
 各模型原有 `model_dir_or_path` 显式路径仍可使用。
 
 `docvortex_ocr` 使用原生 PDF 规则优先；未接纳时尝试 OCR 整词和图像线段。
