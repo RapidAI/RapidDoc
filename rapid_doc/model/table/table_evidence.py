@@ -145,6 +145,19 @@ class EvidenceScore:
         return sum(primary.gaps[key] > 0 and self.gaps[key] == 0
                    for key in primary.gaps.keys() & self.gaps.keys() if key[0] == axis and key[3])
 
+    def resolves_supported_separation(self, primary):
+        if not self.exact or not primary.exact or not self.missing <= primary.missing:
+            return False
+        # 每对 OCR 框由原图间距和对齐产生。只比较两份网格都能核对的关系。
+        common = self.gaps.keys() & primary.gaps.keys()
+        if any(self.gaps[key] > primary.gaps[key] for key in common):
+            return False
+        if not any(key[3] and primary.gaps[key] >= .85 and self.gaps[key] == 0 for key in common):
+            return False
+        # 小幅框线覆盖变化可能来自单元格边缘偏移。保护已匹配、却丢掉大段覆盖的线。
+        return not any(before <= .1 and self.lines[key] - before >= .3
+                       for key, before in primary.lines.items() if key in self.lines)
+
     def line_improvement(self, primary, axis):
         keys = [key for key in self.lines if key[0] == axis and key in primary.lines]
         return float(sum(primary.lines[key] - self.lines[key] for key in keys)) / max(4, len(keys)) ** .5

@@ -71,6 +71,20 @@ def test_column_recovery_needs_a_shared_gutter_without_reassigning_rows():
     )
 
 
+def test_supported_separation_compares_exact_assignments_without_losing_other_evidence():
+    split, merged = grids()
+    source = TableEvidence(*crop(True))
+    split_tokens = {i: (i,) for i in range(6)}
+    merged_tokens = {i: (i // 2,) for i in range(6)}
+    main = source.score(merged, merged_tokens)
+    backup = source.score(split, split_tokens)
+
+    assert backup.resolves_supported_separation(main)
+    assert not backup.resolves_supported_separation(backup)
+    assert not source.score(split).resolves_supported_separation(main)
+    assert not source.score(split, {i: (i,) for i in range(5)}).resolves_supported_separation(main)
+
+
 def test_partial_ruling_supports_only_its_covered_rows():
     split, merged = grids()
     partial = (merged[0][:1] + split[0][2:], merged[1][:1] + split[1][2:])

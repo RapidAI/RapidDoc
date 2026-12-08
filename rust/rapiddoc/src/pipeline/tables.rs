@@ -34,7 +34,6 @@ pub(super) fn select_candidate(
                 let (_, bp) = s.legacy_grid(b);
                 (ac.intersection(&bp).count(), ap.difference(&bp).count())
             });
-    let better_grid = gains >= losses + 3 && gains >= 2 * losses && alt.rows <= primary.rows + 1;
     let more_consistent_rows = losses == 0
         && alt.rows < primary.rows
         && alt.full_width_rows < primary.full_width_rows
@@ -42,11 +41,6 @@ pub(super) fn select_candidate(
     let width = |g: &Grid| g.legacy.as_deref().unwrap_or(g).width;
     let extra_columns =
         comparable && width(alternate_grid.unwrap()) > width(main_grid.unwrap()) && gains < 3;
-    let margin = if better_grid && losses == 0 && gains >= 5 {
-        0.05
-    } else {
-        0.03
-    };
     let usable = second.valid && !second.needs_fallback(r.fallback_text_loss_threshold);
     let more_text = first.needs_fallback(r.fallback_text_loss_threshold)
         && second.can_replace(&first, r.fallback_text_loss_threshold, r.fallback_to_text);
@@ -110,7 +104,6 @@ pub(super) fn select_candidate(
             && line_gain >= 0.
             && gap_gain >= 0.;
         // 同一原图、同一 OCR 上比较候选；文字、框线、间距交叉验证，禁止丢失原有数字。
-        // 新证据采用独立的 3% 保留率门槛，不能借用旧网格检查放宽后的 5% 门槛。
         better_evidence = usable
             && second.retained as f64 >= first.retained as f64 - first.total as f64 * 0.03
             && 0.5 * text_gain + geometry >= 0.65
@@ -130,6 +123,15 @@ pub(super) fn select_candidate(
             && source
                 .zip(main_grid.zip(alternate_grid))
                 .is_some_and(|(source, (main, alt))| source.restores_columns(main, alt));
+        // 孤立的可靠分隔也可证明小表有改善，不要求累计固定数量的冲突。
+        let resolves_separation = first.valid
+            && second.valid
+            && second.retained >= first.retained
+            && text_gain >= 0.
+            && !loses_ruling
+            && b.resolves_supported_separation(a);
+        better_evidence |= resolves_separation;
+        report["resolves_supported_separation"] = json!(resolves_separation);
         for &id in b.missing_numbers.difference(&a.missing_numbers) {
             if a.weak_numbers.contains(&id) {
                 // 擦边归属仍计入文字证据，只放宽这一处的数字计数。
@@ -151,11 +153,10 @@ pub(super) fn select_candidate(
         && first.valid
         && !protected_structure
         && !ruling_disagrees
-        && (better_grid
-            || (losses < gains + 4
-                && !unsupported
-                && (alt.improves(&primary) || removes_noise_rows)))
-        && second.retained as f64 >= first.retained as f64 - first.total as f64 * margin;
+        && losses < gains + 4
+        && !unsupported
+        && (alt.improves(&primary) || removes_noise_rows)
+        && second.retained as f64 >= first.retained as f64 - first.total as f64 * 0.03;
     let keeps_numbers = !lost_protected_numbers
         && primary.numbers.iter().all(|(number, count)| {
             alt.numbers.get(number).copied().unwrap_or(0)

@@ -311,12 +311,9 @@ class RapidTableModel(object):
             alternative_grid = grid_evidence(getattr(alternative, 'grid', None), ocr_result, excluded)
             comparable = grid is not None and alternative_grid is not None
             gains, losses = alternative_grid.compare(grid) if comparable else (0, 0)
-            better_grid = (gains - losses >= 3 and gains >= 2 * losses
-                           and backup.row_count <= evidence.row_count + 1)
             more_consistent_rows = (losses == 0 and backup.row_count < evidence.row_count
                                     and backup.full_width_rows < evidence.full_width_rows
                                     and backup.row_misalignment < evidence.row_misalignment)
-            retention_margin = .05 if better_grid and losses == 0 and gains >= 5 else .03
             candidate_grid = getattr(alternative, 'evidence_grid', getattr(alternative, 'grid', None))
             candidate_tokens = getattr(alternative, 'token_cells', None)
             candidate_score = source.score(candidate_grid, candidate_tokens) if primary_score else None
@@ -380,10 +377,10 @@ class RapidTableModel(object):
                                          and not (cleanup_supports_columns or consistent_layout))
             conflicts_with_geometry = comparable and (losses - gains >= 4 or unsupported_extra_columns)
             better_structure = (second.valid and first.valid and not protected_structure and not ruling_disagrees
-                                and (better_grid or (not conflicts_with_geometry
-                                     and (backup.improves(evidence) or removes_noise_rows)))
+                                and not conflicts_with_geometry
+                                and (backup.improves(evidence) or removes_noise_rows)
                                 and not second.needs_fallback(self.fallback_text_loss_threshold)
-                                and second.retained >= first.retained - first.total * retention_margin)
+                                and second.retained >= first.retained - first.total * .03)
             # 同一视觉行对齐可以提示错位，但不能单独证明增加逻辑行是正确的。
             row_gains = candidate_score.separator_gains(primary_score, 1) if candidate_score else 0
             col_gains = candidate_score.separator_gains(primary_score, 0) if candidate_score else 0
@@ -431,6 +428,12 @@ class RapidTableModel(object):
                                 and gap_gain >= 0 and text_gain >= 0
                                 and source.restores_columns(main_evidence_grid, candidate_grid, main_tokens, candidate_tokens))
             better_evidence |= bool(restored_columns)
+            # 补回有独立证据的分隔可以改善小表，无需达到旧规则的绝对分隔数。
+            better_evidence |= bool(first.valid and second.valid
+                                    and second.retained >= first.retained and text_gain >= 0
+                                    and not loses_ruling
+                                    and candidate_score
+                                    and candidate_score.resolves_supported_separation(primary_score))
             keeps_numbers = keeps_candidate_numbers(
                 evidence.numbers, backup.numbers, ocr_result, primary_score, candidate_score
             )
@@ -454,7 +457,7 @@ class RapidTableModel(object):
                 if better_evidence:
                     reason = 'evidence'
                 elif better_structure:
-                    reason = 'grid' if better_grid else 'structure'
+                    reason = 'structure'
                 elif repairs_grid:
                     reason = 'valid grid'
                 logger.info('Table fallback selected: {} ({}, retained {}/{}, main {})',

@@ -143,6 +143,29 @@ impl Score {
             })
             .count()
     }
+    pub fn resolves_supported_separation(&self, main: &Self) -> bool {
+        if !self.missing.is_subset(&main.missing) {
+            return false;
+        }
+        // 只比较两份网格都能核对的原图 OCR 关系。
+        let mut resolved = false;
+        for (key, &after) in &self.gaps {
+            if let Some(&before) = main.gaps.get(key) {
+                if after > before {
+                    return false;
+                }
+                resolved |= key.3 && before >= 0.85 && after == 0.;
+            }
+        }
+        resolved
+            && !main.lines.iter().any(|(key, &before)| {
+                before <= 0.1
+                    && self
+                        .lines
+                        .get(key)
+                        .is_some_and(|after| after - before >= 0.3)
+            })
+    }
     pub fn loses_supported_lines(&self, main: &Self, line_gain: f64) -> bool {
         line_gain <= -0.8
             && main
@@ -1314,6 +1337,11 @@ mod tests {
             )
             .unwrap();
             let (right, wrong) = (source.score(&split), source.score(&merged));
+            assert!(right.resolves_supported_separation(&wrong));
+            assert!(!right.resolves_supported_separation(&right));
+            let mut with_missing_text = source.score(&split);
+            with_missing_text.missing.insert(5);
+            assert!(!with_missing_text.resolves_supported_separation(&wrong));
             assert!(!right.suspicious());
             assert!(wrong.suspicious());
             let [text, lines, gaps] = right.delta(&wrong);
