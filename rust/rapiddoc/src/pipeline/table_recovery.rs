@@ -103,7 +103,7 @@ pub(super) fn direction<'a>(
     label: &'a str,
 ) -> &'a str {
     let mut votes = [0; 2];
-    let mut numbers = HashSet::new();
+    let mut agreement = HashSet::new();
     let mut conflict = false;
     for (left, ls, right, rs) in pairs {
         let evidence = |s: &str, score| {
@@ -116,22 +116,24 @@ pub(super) fn direction<'a>(
         let (l, r) = (evidence(left, ls), evidence(right, rs));
         votes[0] += usize::from(l >= 0.8 && l - r >= 0.2);
         votes[1] += usize::from(r >= 0.8 && r - l >= 0.2);
-        let number = compact(left);
-        if number.len() >= 4
-            && number.bytes().all(|b| b.is_ascii_digit())
-            && number == compact(right)
-        {
-            let (preferred, opposite) = if label == "90" { (ls, rs) } else { (rs, ls) };
-            if preferred >= 0.98 && preferred - opposite >= 0.15 {
-                numbers.insert(number);
-            }
-            conflict |= opposite >= 0.98 && opposite - preferred >= 0.15;
+        // Compare the same pixels even if the other orientation changes the recognized text.
+        let ((preferred_text, preferred), (opposite_text, opposite)) = if label == "90" {
+            ((left, ls), (right, rs))
+        } else {
+            ((right, rs), (left, ls))
+        };
+        let has_text = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).take(3).count() == 3;
+        if preferred >= 0.95 && preferred - opposite >= 0.15 && has_text(preferred_text) {
+            agreement.insert(compact(preferred_text));
         }
+        conflict |= opposite >= 0.95 && opposite - preferred >= 0.15 && has_text(opposite_text);
     }
     match votes {
         [left, 0] if left >= 2 => "90",
         [0, right] if right >= 2 => "270",
-        [0, 0] if numbers.len() >= 3 && !conflict => label,
+        _ if agreement.len() >= 3 && !conflict && votes[usize::from(label == "90")] == 0 => {
+            label
+        }
         _ => "0",
     }
 }
@@ -771,5 +773,15 @@ mod tests {
         let numbers = ["1997", "1998", "1999"].map(|s| (s, 0.8, s, 0.99));
         assert_eq!(direction(numbers.into_iter(), "270"), "270");
         assert_eq!(direction(numbers.into_iter(), "90"), "0");
+        let changed = [
+            ("12.6", 0.71, "92.1", 0.99),
+            ("5.85", 0.72, "8.52", 0.98),
+            ("126", 0.70, "912", 0.98),
+        ];
+        assert_eq!(direction(changed.into_iter(), "270"), "270");
+        assert_eq!(
+            direction(changed.into_iter().chain([("204", 0.99, "20.4", 0.72)]), "270"),
+            "0"
+        );
     }
 }

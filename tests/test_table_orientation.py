@@ -86,6 +86,17 @@ def test_numeric_evidence_can_only_confirm_the_model(model_label, expected):
     assert _verify_table_direction(model, image, boxes, model_label) == expected
 
 
+@pytest.mark.parametrize("opposite_score,expected", [(0.75, "270"), (0.99, "0")])
+def test_direction_evidence_survives_changes_in_recognized_text(opposite_score, expected):
+    model = Mock()
+    model.ocr.return_value = [[
+        ("12.6", .71), ("5.85", .72), ("126", .70), ("204", opposite_score),
+        ("92.1", .99), ("8.52", .98), ("912", .98), ("20.4", .72),
+    ]]
+    boxes = [[[x, 0], [x + 10, 0], [x + 10, 30], [x, 30]] for x in (0, 15, 30, 45)]
+    assert _verify_table_direction(model, np.zeros((40, 60, 3), np.uint8), boxes, "270") == expected
+
+
 @pytest.mark.parametrize("angle", ["90", "270"])
 def test_rotated_header_splits_only_with_column_evidence(angle):
     def box(x, y, w, h):

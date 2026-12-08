@@ -442,7 +442,7 @@ def _verify_table_direction(ocr_model, image, boxes, model_label):
         if width >= 2 and 1.4 * width <= height <= 10 * width:
             candidates.append((height / width, points))
     crops = [get_rotate_crop_image(image, points, rotate_ratio=1.4)
-             for _, points in sorted(candidates, key=lambda item: item[0], reverse=True)[:4]]
+             for _, points in sorted(candidates, key=lambda item: item[0], reverse=True)[:8]]
     # get_rotate_crop_image rotates tall crops counterclockwise.
     crops = [crop for crop in crops if crop.shape[1] > crop.shape[0]]
     if len(crops) < 2:
@@ -459,25 +459,28 @@ def _verify_table_direction(ocr_model, image, boxes, model_label):
         return score if sum(char.isalpha() for char in text) >= 2 else 0
 
     left_votes = right_votes = 0
-    numeric_agreement = set()
-    numeric_conflict = False
+    agreement = set()
+    conflict = False
     for left, right in zip(results[:len(crops)], results[len(crops):]):
         lscore, rscore = evidence(left), evidence(right)
         left_votes += lscore >= .8 and lscore - rscore >= .2
         right_votes += rscore >= .8 and rscore - lscore >= .2
-        # On numeric tables, use repeated score differences for the same
-        # recognized number as corroboration of the model's direction.
-        number = "".join(left[0].split())
-        if len(number) >= 4 and number.isdecimal() and number == "".join(right[0].split()):
-            preferred, opposite = (left, right) if model_label == "90" else (right, left)
-            if preferred[1] >= .98 and preferred[1] - opposite[1] >= .15:
-                numeric_agreement.add(number)
-            numeric_conflict |= opposite[1] >= .98 and opposite[1] - preferred[1] >= .15
+        # Compare the same pixels. A wrong orientation may change the text,
+        # so corroborate the classifier with distinct, confident OCR results.
+        preferred, opposite = (left, right) if model_label == "90" else (right, left)
+        preferred_text = "".join(preferred[0].split())
+        if sum(char.isalnum() for char in preferred_text) >= 3:
+            if preferred[1] >= .95 and preferred[1] - opposite[1] >= .15:
+                agreement.add(preferred_text)
+        conflict |= (
+            sum(char.isalnum() for char in opposite[0]) >= 3
+            and opposite[1] >= .95 and opposite[1] - preferred[1] >= .15
+        )
     if left_votes >= 2 and not right_votes:
         return "90"
     if right_votes >= 2 and not left_votes:
         return "270"
-    if not left_votes and not right_votes and len(numeric_agreement) >= 3 and not numeric_conflict:
+    if len(agreement) >= 3 and not conflict and not (right_votes if model_label == "90" else left_votes):
         return model_label
     return "0"
 

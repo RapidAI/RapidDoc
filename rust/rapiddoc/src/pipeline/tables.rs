@@ -452,7 +452,7 @@ impl Engine {
         candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
         let source = PipelineImage::decode(png, 4_000_000)?;
         let mut images = Vec::new();
-        for (_, q) in candidates.into_iter().take(4) {
+        for (_, q) in candidates.into_iter().take(8) {
             let crop = source.crop_pixels_with_ratio(q, 4_000_000, 1.4)?;
             if crop.width > crop.height {
                 images.push(Image {
