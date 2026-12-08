@@ -81,6 +81,41 @@ def __process_blocks(blocks):
 
 
 def __is_list_or_index_block(block):
+    kind = __classify_list_or_index_block(block)
+    if kind != BlockType.TEXT:
+        return kind
+    lines = block['lines']
+    if len(lines) >= 5:
+        first, second = lines[:2]
+        spans = first['spans']
+        left, top, right, bottom = first['bbox']
+        block_left, _, block_right, block_bottom = block['bbox_fs']
+        width = block_right - block_left
+        next_left, next_top, next_right, next_bottom = second['bbox']
+        if (len(spans) == 1 and spans[0]['type'] == ContentType.TEXT
+                and 1 <= len(number := spans[0]['content'].strip()) <= 4 and number.isdigit()
+                and right - left <= .2 * width
+                and abs((left + right) - (block_left + block_right)) <= .2 * width
+                and next_right - next_left >= .5 * width
+                and next_top + next_bottom - top - bottom >= 1.5 * (bottom - top)):
+            body = lines[1:]
+            formula_rows = sum(
+                any(span['type'] == ContentType.INLINE_EQUATION for span in line['spans'])
+                for line in body
+            )
+            if formula_rows >= 3 and 2 * formula_rows >= len(body):
+                # A centered numeric annotation can precede a series of
+                # formula rows. Keep it in the output, but classify the body
+                # using the rows that carry the actual derivation.
+                frame = [block_left, min(line['bbox'][1] for line in body), block_right, block_bottom]
+                kind = __classify_list_or_index_block({**block, 'lines': body, 'bbox_fs': frame})
+                if kind != BlockType.TEXT:
+                    body[0][ListLineTag.IS_LIST_START_LINE] = True
+                    return kind
+    return BlockType.TEXT
+
+
+def __classify_list_or_index_block(block):
     # 一个block如果是list block 应该同时满足以下特征
     # 1.block内有多个line 2.block 内有多个line左侧顶格写 3.block内有多个line 右侧不顶格（狗牙状）
     # 1.block内有多个line 2.block 内有多个line左侧顶格写 3.多个line以endflag结尾

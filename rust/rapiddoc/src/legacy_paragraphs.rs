@@ -196,28 +196,73 @@ impl Block {
     }
 }
 
-/// 原函数的列表/目录分类和行标记；严格保留分支优先级、浮点比例和不清除旧标记的行为。
 fn classify(block: &mut Block) {
     let Some(lines) = block.lines.as_mut() else {
         return;
     };
-    if lines.len() < 2 {
+    let frame = block.frame;
+    if let Some(kind) = classify_lines(lines, frame, block.page_size[0]) {
+        block.kind = kind.into();
         return;
+    }
+    if has_leading_numeric_annotation(lines, frame) {
+        let body = &mut lines[1..];
+        let top = body.iter().map(|l| l.bounds[1]).fold(f64::INFINITY, f64::min);
+        if let Some(kind) = classify_lines(body, [frame[0], top, frame[2], frame[3]], block.page_size[0]) {
+            body[0].start();
+            block.kind = kind.into();
+        }
+    }
+}
+
+fn has_leading_numeric_annotation(lines: &[Line], frame: [f64; 4]) -> bool {
+    if lines.len() < 5 {
+        return false;
+    }
+    let [span] = lines[0].spans.as_slice() else {
+        return false;
+    };
+    let number = span["content"].as_str().unwrap_or_default().trim_matches(python_space);
+    if span["type"] != "text" || !(1..=4).contains(&number.chars().count()) || !number.chars().all(python_digit) {
+        return false;
+    }
+    let [left, top, right, bottom] = lines[0].bounds;
+    let [next_left, next_top, next_right, next_bottom] = lines[1].bounds;
+    let width = frame[2] - frame[0];
+    if right - left > 0.2 * width
+        || ((left + right) - (frame[0] + frame[2])).abs() > 0.2 * width
+        || next_right - next_left < 0.5 * width
+        || next_top + next_bottom - top - bottom < 1.5 * (bottom - top)
+    {
+        return false;
+    }
+    // Keep the annotation in the output and classify only the derivation rows.
+    let formula_rows = lines[1..]
+        .iter()
+        .filter(|line| line.spans.iter().any(|span| span["type"] == "inline_equation"))
+        .count();
+    formula_rows >= 3 && 2 * formula_rows >= lines.len() - 1
+}
+
+/// 原函数的列表/目录分类和行标记；严格保留分支优先级、浮点比例和不清除旧标记的行为。
+fn classify_lines(lines: &mut [Line], frame: [f64; 4], page_width: f64) -> Option<&'static str> {
+    if lines.len() < 2 {
+        return None;
     }
     let n = lines.len() as f64;
     let first = lines[0].bounds;
     let last = lines[lines.len() - 1].bounds;
     let h = first[3] - first[1];
-    let width = block.frame[2] - block.frame[0];
-    let height = block.frame[3] - block.frame[1];
-    let width_ratio = if block.page_size[0] == 0. {
+    let width = frame[2] - frame[0];
+    let height = frame[3] - frame[1];
+    let width_ratio = if page_width == 0. {
         0.
     } else {
-        width / block.page_size[0]
+        width / page_width
     };
-    let multiple = first[0] - block.frame[0] > h / 2.
-        && (last[0] - block.frame[0]).abs() < h / 2.
-        && block.frame[2] - last[2] > h;
+    let multiple = first[0] - frame[0] > h / 2.
+        && (last[0] - frame[0]).abs() < h / 2.
+        && frame[2] - last[2] > h;
     let texts: Vec<String> = lines
         .iter()
         .map(|l| {
@@ -237,7 +282,7 @@ fn classify(block: &mut Block) {
             .skip(1)
             .any(|part| list_marker().is_match(part.trim_start_matches(python_space)))
     {
-        return;
+        return None;
     }
     let cjk = uses_unspaced_script(&texts.concat());
     let (
@@ -250,18 +295,18 @@ fn classify(block: &mut Block) {
     ) = (0, 0, 0, 0, 0, 0);
     for l in lines.iter() {
         let b = l.bounds;
-        if b[0] - block.frame[0] > 0.7 * h && block.frame[2] - b[2] > 0.7 * h {
+        if b[0] - frame[0] > 0.7 * h && frame[2] - b[2] > 0.7 * h {
             inside += 1;
         }
-        if ((b[0] + b[2]) / 2. - (block.frame[0] + block.frame[2]) / 2.).abs() < h / 2. {
+        if ((b[0] + b[2]) / 2. - (frame[0] + frame[2]) / 2.).abs() < h / 2. {
             centered += 1;
         }
-        if (block.frame[0] - b[0]).abs() < h / 2. {
+        if (frame[0] - b[0]).abs() < h / 2. {
             left_close += 1;
-        } else if b[0] - block.frame[0] > h {
+        } else if b[0] - frame[0] > h {
             left_not_close += 1;
         }
-        if (block.frame[2] - b[2]).abs() < h {
+        if (frame[2] - b[2]).abs() < h {
             right_close += 1;
         } else {
             let closed = if cjk || width_ratio >= 0.5 {
@@ -269,7 +314,7 @@ fn classify(block: &mut Block) {
             } else {
                 0.36 * width
             };
-            if block.frame[2] - b[2] > closed {
+            if frame[2] - b[2] > closed {
                 right_not_close += 1;
             }
         }
@@ -292,7 +337,7 @@ fn classify(block: &mut Block) {
         for l in lines {
             l.start();
         }
-        block.kind = "index".into();
+        Some("index")
     } else if inside >= 2
         && centered == lines.len()
         && inside as f64 / n >= 0.5
@@ -301,7 +346,7 @@ fn classify(block: &mut Block) {
         for l in lines {
             l.start();
         }
-        block.kind = "list".into();
+        Some("list")
     } else if left_close >= 2
         && (right_not_close >= 2 || end_flag || left_not_close >= 2)
         && !multiple
@@ -309,7 +354,7 @@ fn classify(block: &mut Block) {
         if left_close as f64 / n > 0.8 {
             if stops == 0 && (right_close as f64 / n) < 0.5 {
                 for l in lines.iter_mut() {
-                    if (block.frame[0] - l.bounds[0]).abs() < h / 2. {
+                    if (frame[0] - l.bounds[0]).abs() < h / 2. {
                         l.start();
                     }
                 }
@@ -333,7 +378,7 @@ fn classify(block: &mut Block) {
                         l.start();
                         start = false;
                     }
-                    if (block.frame[2] - l.bounds[2]).abs() > 0.1 * width {
+                    if (frame[2] - l.bounds[2]).abs() > 0.1 * width {
                         l.end();
                         start = true;
                     }
@@ -350,15 +395,17 @@ fn classify(block: &mut Block) {
             }
         } else {
             for l in lines.iter_mut() {
-                if (block.frame[0] - l.bounds[0]).abs() < h / 2. {
+                if (frame[0] - l.bounds[0]).abs() < h / 2. {
                     l.start();
                 }
-                if (block.frame[2] - l.bounds[2]).abs() > h {
+                if (frame[2] - l.bounds[2]).abs() > h {
                     l.end();
                 }
             }
         }
-        block.kind = "list".into();
+        Some("list")
+    } else {
+        None
     }
 }
 

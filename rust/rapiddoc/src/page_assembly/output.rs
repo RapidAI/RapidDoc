@@ -29,6 +29,55 @@ fn content(s: &Value) -> Result<String, Error> {
         _ => Err(invalid()),
     }
 }
+
+fn escape_prose(text: &str) -> String {
+    let mut escaped = text.to_owned();
+    for c in ['*', '`', '~'] {
+        escaped = escaped.replace(c, &format!("\\{c}"));
+    }
+    escaped
+}
+
+fn render_delimited_inline_formulas(value: &str) -> Option<String> {
+    let value = trim(value);
+    if !(value.starts_with('$') || value.ends_with('$')) || value.contains(['\r', '\n']) {
+        return None;
+    }
+    let mut escaped = false;
+    let mut dollars = value.char_indices().filter_map(|(index, c)| {
+        let delimiter = c == '$' && !escaped;
+        escaped = c == '\\' && !escaped;
+        delimiter.then_some(index)
+    });
+    let first = dollars.next()?;
+    let mut opening = Some(first);
+    let mut rendered = String::with_capacity(value.len());
+    let mut end = 0;
+    while let Some(start) = opening {
+        let closing = dollars.next()?;
+        let latex = &value[start + 1..closing];
+        if trim(latex).is_empty() {
+            return None;
+        }
+        // Separate adjacent formulas so their delimiters cannot form $$.
+        if end != 0 && start == end {
+            rendered.push(' ');
+        } else {
+            rendered.push_str(&escape_prose(&value[end..start]));
+        }
+        rendered.push('$');
+        rendered.push_str(latex);
+        rendered.push('$');
+        end = closing + 1;
+        opening = dollars.next();
+    }
+    if first != 0 && end != value.len() {
+        return None;
+    }
+    rendered.push_str(&escape_prose(&value[end..]));
+    Some(rendered)
+}
+
 struct Budget(usize, Option<PathBuf>);
 pub(crate) fn merge_caption(block: &Value) -> Result<String, Error> {
     merge(block, &mut Budget(0, None))
@@ -100,17 +149,15 @@ fn merge(block: &Value, budget: &mut Budget) -> Result<String, Error> {
             let out = match kind {
                 "text" => {
                     value = full_half(&value);
-                    let mut escaped = value.clone();
-                    for c in ['*', '`', '~'] {
-                        escaped = escaped.replace(c, &format!("\\{c}"));
-                    }
-                    trim(&escaped).to_owned()
+                    trim(&escape_prose(&value)).to_owned()
                 }
                 "inline_equation" => {
                     if value.is_empty() {
                         String::new()
                     } else {
-                        format!("${value}$")
+                        // Reuse math delimiters emitted by the recognizer instead of nesting them.
+                        render_delimited_inline_formulas(&value)
+                            .unwrap_or_else(|| format!("${value}$"))
                     }
                 }
                 "interline_equation" => {
@@ -616,6 +663,42 @@ pub fn render(request: &Value) -> Result<Value, Error> {
 #[cfg(test)]
 mod scope_tests {
     use super::*;
+
+    #[test]
+    fn inline_formula_export_keeps_existing_delimiters_without_nesting() {
+        let cases = [
+            ("$t ( 2 1 4 3 ) = 1$  所", "$t ( 2 1 4 3 ) = 1$  所"),
+            (
+                r" 则  $\left| A^{*} \right| =$",
+                r"则  $\left| A^{*} \right| =$",
+            ),
+            (r"$\text{\$4.48}$", r"$\text{\$4.48}$"),
+            (r"\text{\$4.48}", r"$\text{\$4.48}$"),
+            (r"\text{if $x$ is positive}", r"$\text{if $x$ is positive}$"),
+            ("$a=1$ $b=2$，则", "$a=1$ $b=2$，则"),
+            ("取 $a=1$$b=2$", "取 $a=1$ $b=2$"),
+            (r"$\text{\$4.48}$ and $y$", r"$\text{\$4.48}$ and $y$"),
+        ];
+        for (value, expected) in cases {
+            let pages = json!([{"page_idx": 0, "page_size": [100, 100], "para_blocks": [
+                {"type": "text", "lines": [{"spans": [
+                    {"type": "inline_equation", "content": value},
+                    {"type": "inline_equation", "content": "y^2"},
+                ]}]},
+                {"type": "interline_equation", "lines": [{"spans": [
+                    {"type": "interline_equation", "content": "a+b=c"},
+                ]}]},
+            ]}]);
+            let markdown = render(&json!({
+                "pages": pages, "make_mode": "mm_markdown", "image_path_prefix": "",
+            }))
+            .unwrap();
+            assert_eq!(
+                markdown,
+                json!(format!("{expected} $y^2$\n\n$$\na+b=c\n$$"))
+            );
+        }
+    }
 
     #[test]
     fn inline_enumeration_wrap_renders_as_prose() {

@@ -145,6 +145,37 @@ display_right_delimiter = delimiters['display']['right']
 inline_left_delimiter = delimiters['inline']['left']
 inline_right_delimiter = delimiters['inline']['right']
 
+
+def _render_delimited_inline_formulas(value):
+    candidate = value.strip()
+    if not (candidate.startswith('$') or candidate.endswith('$')) or '\n' in candidate or '\r' in candidate:
+        return None
+    dollars = [m.start(1) for m in re.finditer(r'\\.|(\$)', candidate) if m.group(1)]
+    if not dollars or len(dollars) % 2 or (dollars[0] != 0 and dollars[-1] != len(candidate) - 1):
+        return None
+    parts = []
+    end = 0
+    for opening, closing in zip(dollars[::2], dollars[1::2]):
+        latex = candidate[opening + 1:closing]
+        if not latex.strip():
+            return None
+        # Separate adjacent formulas so their delimiters cannot form $$.
+        prose = candidate[end:opening]
+        parts.append(' ' if end and not prose else escape_special_markdown_char(prose))
+        parts.append(f'{inline_left_delimiter}{latex}{inline_right_delimiter}')
+        end = closing + 1
+    parts.append(escape_special_markdown_char(candidate[end:]))
+    return ''.join(parts)
+
+
+def _render_inline_formula(value):
+    if not value:
+        return ''
+    # The recognizer can return multiple already-delimited formulas with nearby prose.
+    rendered = _render_delimited_inline_formulas(value)
+    return rendered if rendered is not None else f'{inline_left_delimiter}{value}{inline_right_delimiter}'
+
+
 def _inline_separator(previous, current):
     left, right = str(previous.get('content', '')), str(current.get('content', ''))
     if previous['type'] != ContentType.TEXT or current['type'] != ContentType.TEXT:
@@ -176,7 +207,7 @@ def merge_para_with_text(para_block):
                 value = full_to_half(value)
                 content = escape_special_markdown_char(value).strip()
             elif kind == ContentType.INLINE_EQUATION:
-                content = f"{inline_left_delimiter}{value}{inline_right_delimiter}" if value else ''
+                content = _render_inline_formula(value)
             elif kind == ContentType.INTERLINE_EQUATION:
                 content = f"\n{display_left_delimiter}\n{value}\n{display_right_delimiter}\n" if value else ''
             elif kind == ContentType.CHECKBOX:
