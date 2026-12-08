@@ -3,7 +3,49 @@ import pytest
 from rapid_doc.backend.pipeline.analyze_utils import _native_row_gaps, _without_native_rows
 from rapid_doc.backend.pipeline.layout_recovery import _conflicts_with_recognized, _native_lines
 from rapid_doc.backend.pipeline.layout_recovery import _has_foreground_ink, _between_layout_blocks
+from rapid_doc.backend.utils.utils import filter_overlap_boxes
+from rapid_doc.utils.span_block_fix import fill_spans_in_blocks
 import numpy as np
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_v4_keeps_distinct_display_formula_at_text_edge(reverse):
+    def region(label, score, x0, y0, x1, y1):
+        return {"original_label": label, "score": score,
+                "poly": [x0, y0, x1, y0, x1, y1, x0, y1]}
+
+    text = region("text", .32, 0, 0, 300, 160)
+    edge_formula = region("display_formula", .53, 5, 80, 295, 159)
+    middle_formula = region("display_formula", .53, 5, 40, 295, 119)
+    top_formula = region("display_formula", .53, 5, 1, 295, 80)
+    low_confidence = {**edge_formula, "score": .30}
+    rows = [edge_formula, text] if reverse else [text, edge_formula]
+    assert filter_overlap_boxes(rows, False) == [text]
+    retained_formula = {**edge_formula, "separate_display_formula": True}
+    assert filter_overlap_boxes(rows, False, preserve_edge_display_formula=True) == (
+        [retained_formula, text] if reverse else [text, retained_formula]
+    )
+    for formula in (middle_formula, top_formula, low_confidence):
+        assert filter_overlap_boxes(
+            [text, formula], False, preserve_edge_display_formula=True
+        ) == [text]
+
+    inset_formula = region("display_formula", .53, 90, 83, 295, 159)
+    containing_row = region("text", .33, 2, 82, 299, 160)
+    rows = [inset_formula, text, containing_row] if reverse else [text, containing_row, inset_formula]
+    assert filter_overlap_boxes(rows, False, preserve_edge_display_formula=True) == [text]
+
+
+def test_retained_display_formula_is_not_claimed_by_overlapping_paragraph():
+    text_block = [0, 0, 300, 160, None, None, None, "text", None, None, "text", 0]
+    formula_block = [5, 80, 295, 159, None, None, None, "interline_equation", None, None,
+                     "display_formula", 1]
+    text = {"type": "text", "bbox": [5, 5, 290, 25], "content": "Proof"}
+    formula = {"type": "interline_equation", "bbox": formula_block[:4], "content": "a=b",
+               "original_order": 1, "separate_display_formula": True}
+    filled, remaining = fill_spans_in_blocks([text_block, formula_block], [text, formula], .5)
+    assert [block["spans"] for block in filled] == [[text], [formula]]
+    assert remaining == []
 
 
 def test_partial_native_block_only_recognizes_missing_rows():
@@ -86,3 +128,21 @@ def test_recognized_content_wins_over_larger_high_confidence_recovery(remove, ki
     kept, dropped = remove(spans)
     assert kept == [existing]
     assert dropped == [recovered]
+
+
+@pytest.mark.parametrize("image_size, owner_order, keeps_text", [
+    (90, 2, True),
+    (90, 3, False),
+    (40, 2, False),
+])
+def test_large_image_does_not_erase_text_from_its_own_layout_block(
+    image_size, owner_order, keeps_text,
+):
+    image = {"type": ContentType.IMAGE, "bbox": [0, 0, image_size, image_size]}
+    text = {
+        "type": ContentType.TEXT, "bbox": [10, 10, 30, 15],
+        "content": "Body text", "original_order": 2,
+    }
+    owner = [5, 5, 35, 25, None, None, None, "text", None, None, "text", owner_order]
+    kept, _ = remove_overlaps_min_spans([image, text], blocks=[owner], page_area=10000)
+    assert kept == ([image, text] if keeps_text else [image])

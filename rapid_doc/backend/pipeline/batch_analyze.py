@@ -21,6 +21,7 @@ from .model_list import AtomicModel
 from ..utils.utils import remove_layout_in_ori_images, filter_overlap_boxes, _expand_formula_crop_res
 from ..._vendor.docvortex_core.foundation._text import build_tagged_formula_content
 from ...model.custom import CustomBaseModel
+from ...model.formula.rapid_formula_self.model_handler.pp_formulanet_plus.main import _has_repetitive_output
 from ...model.layout.rapid_layout_self import ModelType
 from ...utils.bbox_utils import normalize_to_int_bbox
 from ...utils.boxbase import get_rotate_image, restore_poly
@@ -30,6 +31,31 @@ from ...utils.enum_class import CategoryId
 from ...utils.model_utils import crop_img, get_res_list_from_layout_res, clean_vram
 from ...utils.pdf_image_tools import get_crop_np_img
 from ...utils.span_pre_proc import extract_table_fill_image
+
+
+def _clipped_inline_formula_bounds(page, crop_bounds, limit):
+    x0, y0, x1, y1 = crop_bounds
+    height = y1 - y0
+    if height < 16 or x1 - x0 < 2 * height:
+        return None
+    lx, _, rx, _ = limit
+    gray = cv2.cvtColor(page[y0:y1, lx:rx], cv2.COLOR_RGB2GRAY)
+    ink = np.count_nonzero(gray < 135, axis=0)
+    left, right = x0 - lx, x1 - lx
+    minimum = max(8, height // 4)
+    clipped_left = ink[left] >= minimum
+    clipped_right = ink[right - 1] >= minimum
+    if clipped_left == clipped_right:
+        return None
+    if clipped_left:
+        for edge in range(left - 1, 0, -1):
+            if ink[edge] == ink[edge - 1] == 0:
+                return (lx + edge, y0, x1, y1) if edge < left - 1 else None
+    else:
+        for edge in range(right, len(ink) - 1):
+            if ink[edge] == ink[edge + 1] == 0:
+                return (x0, y0, lx + edge + 1, y1) if edge > right else None
+    return None
 
 
 class BatchAnalyze:
@@ -205,8 +231,14 @@ class BatchAnalyze:
             include_formula=self.formula_enable, include_seal=self.seal_enable,
             **kwargs,
         )
+        preserve_display = (
+            self.formula_enable
+            and self.model.layout_model.model_type == ModelType.PP_DOCLAYOUTV4
+        )
         images_layout_res = [
-            item if '_docvortex_layout' in page_dict else filter_overlap_boxes(item, self.use_custom_ocr)
+            item if '_docvortex_layout' in page_dict else filter_overlap_boxes(
+                item, self.use_custom_ocr, preserve_edge_display_formula=preserve_display
+            )
             for item, page_dict in zip(images_layout_res, pdf_dict_list)
         ]
         if not self.table_enable:
@@ -308,10 +340,14 @@ class BatchAnalyze:
                 formula_img, crop_meta = crop_img(formula_crop_res, np_img)
                 entry = {
                     'formula_res': formula_res,
+                    'crop_bounds': crop_meta[2:6],
                     'lang': _lang,
                     'formula_img': formula_img,
                     'page_idx': index,
                 }
+                if (formula_res['category_id'] == CategoryId.InlineEquation
+                        and self.model.layout_model.model_type == ModelType.PP_DOCLAYOUTV4):
+                    entry['inline_retry_context'] = (np_img, layout_res)
                 if numbers and formula_res.get('native_display_formula'):
                     masked, tag = mask_native_formula_number(formula_img, crop_meta[2:6], numbers)
                     if tag is not None:
@@ -334,6 +370,31 @@ class BatchAnalyze:
         retry = []
         for d, res in zip(formula_res_all_page, formula_results):
             if res:
+                if 'inline_retry_context' in d and r'\begin' not in res and _has_repetitive_output(res):
+                    page, layout = d['inline_retry_context']
+                    bounds = d['crop_bounds']
+                    limit = _expand_formula_crop_res(
+                        d['formula_res'], layout, page.shape, (bounds[3] - bounds[1]) // 2,
+                    )
+                    poly = limit['poly']
+                    limit = (int(poly[0]), int(poly[1]), int(poly[4]), int(poly[5]))
+                    if limit[0] <= bounds[0] and limit[2] >= bounds[2]:
+                        expanded = _clipped_inline_formula_bounds(page, bounds, limit)
+                        if expanded is not None:
+                            x0, y0, x1, y1 = expanded
+                            candidate, = self.model.formula_model.batch_predict(
+                                [page[y0:y1, x0:x1].copy()], batch_size=1,
+                            )
+                            if candidate.strip() and not _has_repetitive_output(candidate):
+                                res = candidate
+                                original = d['formula_res']['poly']
+                                x0 = x0 if x0 < bounds[0] else original[0]
+                                x1 = x1 if x1 > bounds[2] else original[4]
+                                y0, y1 = original[1], original[5]
+                                d['formula_res'].update(
+                                    poly=[x0, y0, x1, y0, x1, y1, x0, y1], bbox=[x0, y0, x1, y1],
+                                )
+                                d['formula_res'].pop('polygon_points', None)
                 tag = d.get('formula_tag')
                 if tag and r'\tag' not in res:
                     res = build_tagged_formula_content(res, tag) or res

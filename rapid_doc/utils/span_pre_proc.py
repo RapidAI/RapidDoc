@@ -125,8 +125,13 @@ def remove_overlaps_low_confidence_spans(spans):
     return spans, dropped_spans
 
 
-def remove_overlaps_min_spans(spans):
+def remove_overlaps_min_spans(spans, *, blocks=(), page_area=None):
     dropped_spans = []
+    text_blocks = {
+        block[11]: block[:4]
+        for block in blocks
+        if block[7] in (BlockType.TEXT, BlockType.TITLE) and block[11] is not None
+    }
     # 删除重叠 spans 中较小的那些
     for span1 in spans:
         for span2 in spans:
@@ -160,11 +165,21 @@ def remove_overlaps_min_spans(spans):
                         if span1.get("original_label") == "seal" or span2.get("original_label") == "seal":
                             continue
 
+                        smaller, larger = (span1, span2) if span1['bbox'] == overlap_box else (span2, span1)
+                        if (page_area is not None and smaller['type'] == ContentType.TEXT
+                                and smaller.get('content') and larger['type'] == ContentType.IMAGE):
+                            left, top, right, bottom = larger['bbox']
+                            owner = text_blocks.get(smaller.get('original_order'))
+                            # The OCR came from its own layout block on top of a large image.
+                            if ((right - left) * (bottom - top) >= 0.5 * page_area
+                                    and owner is not None
+                                    and calculate_overlap_area_in_bbox1_area_ratio(smaller['bbox'], owner) > 0.5):
+                                continue
+
                         span_need_remove = next(
                             (span for span in spans if span['bbox'] == overlap_box),
                             None
                         )
-
                         # 如果待删除的是 seal，也不要删除
                         if (
                             span_need_remove is not None

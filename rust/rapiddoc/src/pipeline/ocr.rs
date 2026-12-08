@@ -80,13 +80,15 @@ impl Engine {
         &mut self,
         pages: &mut [Page],
         batch_size: usize,
+        retry_clipped_inline: bool,
         resolve: &mut Resolver<'_>,
         timings: &mut Timings,
         progress: &mut dyn FnMut(usize, usize, f64) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let prepared = std::time::Instant::now();
-        let plans = json!(pages.iter().map(|p| &p.plan).collect::<Vec<_>>());
+        let mut plans = json!(pages.iter().map(|p| &p.plan).collect::<Vec<_>>());
         let jobs = op("plan_model_formulas", json!({"plans":plans}))?;
+        let mut restored_bounds = Vec::new();
         let mut images = vec![];
         let mut numbers = vec![];
         for job in array(&jobs["jobs"])? {
@@ -126,6 +128,39 @@ impl Engine {
                         progress(done, total, (preparation + started.elapsed()).as_secs_f64())
                     },
                 )?;
+                if retry_clipped_inline {
+                    use rapiddoc_inference::formula::{has_repetitive_output, FormulaImage};
+                    for (job, result) in array(&jobs["jobs"])?.iter().zip(&mut results) {
+                        if result.contains(r"\begin") || !has_repetitive_output(result) {
+                            continue;
+                        }
+                        let page_index = job["page"].as_u64().unwrap() as usize;
+                        let layout_index = job["layout_index"].as_u64().unwrap() as usize;
+                        let page = &pages[page_index];
+                        let dets = array(&page.plan["model"]["layout_dets"])?;
+                        if dets[layout_index]["category_id"] != 13 {
+                            continue;
+                        }
+                        let crop = array(&page.plan["formulas"])?
+                            .iter()
+                            .find(|crop| crop["layout_index"] == job["layout_index"])
+                            .ok_or_else(|| error("Invalid formula crop"))?;
+                        let useful = &crop["useful_list"];
+                        let bounds = [2, 3, 4, 5].map(|i| useful[i].as_i64().unwrap_or(-1));
+                        let Some((expanded, image)) = crate::legacy_model::crops::clipped_inline_formula_retry(
+                            dets, layout_index, bounds, &page.image.png,
+                        )? else {
+                            continue;
+                        };
+                        let candidate = model.recognize_formula_images(
+                            &[FormulaImage::Rgb(&image)], 1, &mut phases,
+                        )?.pop().unwrap_or_default();
+                        if !candidate.trim().is_empty() && !has_repetitive_output(&candidate) {
+                            *result = candidate;
+                            restored_bounds.push((page_index, layout_index, bounds, expanded));
+                        }
+                    }
+                }
                 let mut retry = vec![];
                 for (i, (result, number)) in results.iter_mut().zip(numbers).enumerate() {
                     let Some((label, original)) = number else {
@@ -168,6 +203,19 @@ impl Engine {
         }
         drop(images);
         let results = results?;
+        for (page, index, bounds, expanded) in restored_bounds {
+            let det = &mut plans[page]["model"]["layout_dets"][index];
+            let b = array(&det["bbox"])?;
+            let [mut x0, y0, mut x1, y1] = [0, 1, 2, 3].map(|i| b[i].as_i64().unwrap());
+            if expanded[0] < bounds[0] {
+                x0 = expanded[0];
+            } else {
+                x1 = expanded[2];
+            }
+            det["bbox"] = json!([x0, y0, x1, y1]);
+            det["poly"] = json!([x0, y0, x1, y0, x1, y1, x0, y1]);
+            det.as_object_mut().unwrap().remove("polygon_points");
+        }
         let mut output = op(
             "apply_model_formulas",
             json!({"plans":plans,"results":results}),

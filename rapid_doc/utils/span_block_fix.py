@@ -9,6 +9,10 @@ VERTICAL_SPAN_IN_BLOCK_THRESHOLD = 0.8
 def fill_spans_in_blocks(blocks, spans, radio):
     """将allspans中的span按位置关系，放入blocks中."""
     block_with_spans = []
+    display_orders = {
+        block[11] for block in blocks
+        if block[7] == BlockType.INTERLINE_EQUATION and block[11] is not None
+    }
     for block in blocks:
         block_type = block[7]
         block_bbox = block[0:4]
@@ -24,6 +28,12 @@ def fill_spans_in_blocks(blocks, spans, radio):
             block_dict['group_id'] = block[13] if len(block) > 13 else None
         block_spans = []
         for span in spans:
+            if (
+                block_type == BlockType.TEXT
+                and span.get('separate_display_formula')
+                and span.get('original_order') in display_orders
+            ):
+                continue
             temp_radio = radio
             span_bbox = span['bbox']
             if span['type'] in [ContentType.IMAGE, ContentType.TABLE]:

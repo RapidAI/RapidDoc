@@ -3,9 +3,24 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
+from rapid_doc.backend.pipeline.batch_analyze import _clipped_inline_formula_bounds
 from rapid_doc.model.formula.rapid_formula_self.model_handler.pp_formulanet_plus.main import (
     PPFormulaNetPlusModelHandler,
 )
+
+
+def test_inline_retry_recovers_only_a_connected_side_with_a_visible_gap():
+    page = np.full((30, 130, 3), 255, dtype=np.uint8)
+    page[5:24, 18:35] = 0
+    page[5:24, 50:70] = 0
+    assert _clipped_inline_formula_bounds(page, (30, 0, 100, 30), (15, 0, 115, 30)) == (17, 0, 100, 30)
+
+    page[5:24, 98:104] = 0
+    assert _clipped_inline_formula_bounds(page, (30, 0, 100, 30), (15, 0, 115, 30)) is None
+
+    page[5:24, 98:104] = 255
+    page[5:24, 28:30] = 255
+    assert _clipped_inline_formula_bounds(page, (30, 0, 100, 30), (15, 0, 115, 30)) is None
 
 
 @pytest.mark.parametrize("retry,accept", [(r"y=\frac{1}{2}", True), (" ", False)])

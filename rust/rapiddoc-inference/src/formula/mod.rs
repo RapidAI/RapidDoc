@@ -10,6 +10,7 @@ use std::{
 use tokenizers::{AddedToken, Tokenizer};
 
 mod speckle;
+pub use speckle::repetitive as has_repetitive_output;
 
 fn check_text(s: &str) -> Result<(), Error> {
     if s.len() > rapiddoc_core::resources::limit(65_536) {

@@ -106,7 +106,38 @@ def remove_layout_in_ori_images(images_layout_res, pdf_dict_list, scale_list):
     return images_layout_res
 
 
-def filter_overlap_boxes(layout_det_res, use_custom_ocr):
+def _has_separate_display_formula(a, a_box, b, b_box, overlap_ratio):
+    if a["original_label"] == "display_formula" and b["original_label"] in ("text", "content"):
+        formula, f, text, t = a, a_box, b, b_box
+    elif b["original_label"] == "display_formula" and a["original_label"] in ("text", "content"):
+        formula, f, text, t = b, b_box, a, a_box
+    else:
+        return False
+    formula_height = f[3] - f[1]
+    text_height = t[3] - t[1]
+    return (
+        overlap_ratio >= 0.9
+        and (f[2] - f[0]) * formula_height < (t[2] - t[0]) * text_height
+        and formula.get("score", 0) > text.get("score", 1)
+        and 0.25 * text_height <= formula_height <= 0.8 * text_height
+        and f[2] - f[0] >= 0.6 * (t[2] - t[0])
+        # The paragraph is emitted before the separate formula block.
+        and abs(f[3] - t[3]) <= 0.15 * formula_height
+    )
+
+
+def _text_row_includes_formula(formula, row):
+    height = formula[3] - formula[1]
+    shared_height = min(formula[3], row[3]) - max(formula[1], row[1])
+    shared_width = min(formula[2], row[2]) - max(formula[0], row[0])
+    return (
+        shared_height >= 0.8 * max(height, row[3] - row[1])
+        and shared_width >= 0.9 * (formula[2] - formula[0])
+        and max(formula[0] - row[0], row[2] - formula[2]) >= height
+    )
+
+
+def filter_overlap_boxes(layout_det_res, use_custom_ocr, *, preserve_edge_display_formula=False):
     """
     Remove overlapping boxes from layout detection results based on a given overlap ratio.
 
@@ -153,6 +184,20 @@ def filter_overlap_boxes(layout_det_res, use_custom_ocr):
                         boxes[i]["polygon_points"], boxes[j]["polygon_points"], "small"
                     )
                     if poly_overlap_ratio < 0.7:
+                        continue
+                if (preserve_edge_display_formula and not use_custom_ocr
+                        and _has_separate_display_formula(
+                            boxes[i], coordinate_i, boxes[j], coordinate_j, overlap_ratio
+                        )):
+                    formula_idx = i if boxes[i]["original_label"] == "display_formula" else j
+                    bounds = coordinate_i if formula_idx == i else coordinate_j
+                    # Check all original rows, including rows suppressed by the paragraph box.
+                    belongs_to_row = any(
+                        _text_row_includes_formula(bounds, [box["poly"][k] for k in (0, 1, 4, 5)])
+                        for box in boxes if box["original_label"] in ("text", "content")
+                    )
+                    if not belongs_to_row:
+                        boxes[formula_idx]["separate_display_formula"] = True
                         continue
                 box_area_i = calculate_bbox_area(coordinate_i)
                 box_area_j = calculate_bbox_area(coordinate_j)

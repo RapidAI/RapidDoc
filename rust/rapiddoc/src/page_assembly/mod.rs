@@ -365,6 +365,7 @@ fn filter_spans(
     spans: &mut Vec<Value>,
     blocks: &[Value],
     discarded: &[Value],
+    page_area: f64,
     work: &mut Work,
 ) -> Result<(), Error> {
     let mut kept = Vec::new();
@@ -446,6 +447,23 @@ fn filter_spans(
                         if a["original_label"] == "seal" || b["original_label"] == "seal" {
                             continue;
                         }
+                        let (smaller, larger) = if first { (a, b) } else { (b, a) };
+                        if smaller["type"] == "text"
+                            && truth(&smaller["content"])
+                            && !smaller["original_order"].is_null()
+                            && larger["type"] == "image"
+                            && area(bb(&larger["bbox"])) >= 0.5 * page_area
+                        {
+                            work.charge(blocks.len())?;
+                            // The OCR came from its own layout block on top of a large image.
+                            if blocks.iter().any(|block| {
+                                matches!(block[7].as_str(), Some("text" | "title"))
+                                    && eq(&block[11], &smaller["original_order"])
+                                    && overlap(&smaller["bbox"], &box4(block)) > 0.5
+                            }) {
+                                continue;
+                            }
+                        }
                         let box_to_drop = if first { &a["bbox"] } else { &b["bbox"] };
                         if let Some(d) = spans.iter().find(|s| eq(&s["bbox"], box_to_drop)) {
                             if d["original_label"] != "seal" && !contains(&dropped, d) {
@@ -479,12 +497,36 @@ fn compatible(span: &str, block: &str) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+#[test]
+fn large_image_does_not_erase_text_from_its_own_layout_block() {
+    for (image_size, owner_order, expected) in [(90., 2, 2), (90., 3, 1), (40., 2, 1)] {
+        let mut spans = vec![
+            json!({"type":"image","bbox":[0.,0.,image_size,image_size]}),
+            json!({"type":"text","bbox":[10.,10.,30.,15.],"content":"Body text","original_order":2}),
+        ];
+        let blocks = [
+            json!([0.,0.,image_size,image_size,null,null,null,"image_body"]),
+            json!([5.,5.,35.,25.,null,null,null,"text",null,null,"text",owner_order]),
+        ];
+        filter_spans(&mut spans, &blocks, &[], 10000., &mut Work(0)).unwrap();
+        assert_eq!(spans.len(), expected);
+        assert_eq!(spans[0]["type"], "image");
+    }
+}
+
 fn fill(
     blocks: &[Value],
     spans: &mut Vec<Value>,
     ratio: f64,
     work: &mut Work,
 ) -> Result<Vec<Value>, Error> {
+    let display_orders = blocks
+        .iter()
+        .filter(|b| b[7] == "interline_equation")
+        .filter_map(|b| b[11].as_u64())
+        .collect::<std::collections::BTreeSet<_>>();
     let mut result = Vec::new();
     for b in blocks {
         let kind = b[7].as_str().unwrap();
@@ -493,6 +535,12 @@ fn fill(
         for s in spans.iter() {
             work.charge(1)?;
             let span_kind = s["type"].as_str().unwrap();
+            if kind == "text"
+                && s["separate_display_formula"] == true
+                && s["original_order"].as_u64().is_some_and(|order| display_orders.contains(&order))
+            {
+                continue;
+            }
             let threshold = if matches!(span_kind, "image" | "table") {
                 0.9
             } else {
@@ -790,7 +838,13 @@ fn assemble_validated(
         json!({"bbox":bbox,"text":d["text"],"score":d["score"]})
     }).collect();
     let (blocks, discarded, footnotes) = prepare(&categories, width, height, work)?;
-    filter_spans(&mut spans, &blocks, &discarded, work)?;
+    filter_spans(
+        &mut spans,
+        &blocks,
+        &discarded,
+        width as f64 * height as f64,
+        work,
+    )?;
     if let Some(fill) = native.as_mut() {
         fill(&mut spans, &blocks, &discarded, work)?;
     }

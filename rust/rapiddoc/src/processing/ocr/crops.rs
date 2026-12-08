@@ -174,6 +174,63 @@ fn inside(a: [i64; 4], b: [i64; 4]) -> bool {
     r > x && t > y && ((r - x) * (t - y)) as f64 >= 0.8 * ((a[2] - a[0]) * (a[3] - a[1])) as f64
 }
 
+pub(crate) fn clipped_inline_formula_retry(
+    dets: &[Value],
+    index: usize,
+    [x0, y0, x1, y1]: [i64; 4],
+    png: &[u8],
+) -> Result<Option<([i64; 4], rapiddoc_core::pillow_resize::Rgb)>, Error> {
+    let height = y1 - y0;
+    if height < 16 || x1 - x0 < 2 * height {
+        return Ok(None);
+    }
+    let page = Pixels::decode(png)?;
+    let [lx, _, rx, _] = expand(index, dets, page.width as i64, page.height as i64, height / 2)?;
+    if lx > x0 || rx < x1 {
+        return Ok(None);
+    }
+    let ink: Vec<_> = (lx..rx)
+        .map(|x| {
+            (y0..y1)
+                .filter(|&y| {
+                    let i = (y as usize * page.width + x as usize) * 3;
+                    let p = &page.data[i..i + 3];
+                    (9798 * p[0] as u32 + 19235 * p[1] as u32 + 3735 * p[2] as u32 + 16384) >> 15
+                        < 135
+                })
+                .count()
+        })
+        .collect();
+    let left = (x0 - lx) as usize;
+    let right = (x1 - lx) as usize;
+    let minimum = 8.max(height as usize / 4);
+    let bounds = match (ink[left] >= minimum, ink[right - 1] >= minimum) {
+        (true, false) => (1..left)
+            .rev()
+            .find(|&edge| ink[edge] == 0 && ink[edge - 1] == 0)
+            .filter(|&edge| edge + 1 < left)
+            .map(|edge| [lx + edge as i64, y0, x1, y1]),
+        (false, true) => (right..ink.len().saturating_sub(1))
+            .find(|&edge| ink[edge] == 0 && ink[edge + 1] == 0)
+            .filter(|&edge| edge > right)
+            .map(|edge| [x0, y0, lx + edge as i64 + 1, y1]),
+        _ => None,
+    };
+    let Some(bounds @ [left, top, right, bottom]) = bounds else {
+        return Ok(None);
+    };
+    let (w, h) = ((right - left) as usize, (bottom - top) as usize);
+    if w * h > rapiddoc_core::resources::limit(4_000_000) {
+        return Ok(None);
+    }
+    let mut data = Vec::with_capacity(w * h * 3);
+    for y in top as usize..bottom as usize {
+        let offset = (y * page.width + left as usize) * 3;
+        data.extend_from_slice(&page.data[offset..offset + w * 3]);
+    }
+    Ok(Some((bounds, rapiddoc_core::pillow_resize::Rgb { data, w, h })))
+}
+
 /// 仅规划/导出区域；模型推理执行器必须继续按旧公式→OCR→表格→后处理顺序执行。
 pub fn prepare(request: &Value, png: &[u8]) -> Result<Output, Error> {
     prepare_impl(request, png, false)

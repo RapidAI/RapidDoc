@@ -330,10 +330,44 @@ fn overlap(a: [f64; 4], b: [f64; 4]) -> f64 {
             / reference
     }
 }
+
+fn has_separate_display_formula(
+    (a, a_box): (&Value, [f64; 4]),
+    (b, b_box): (&Value, [f64; 4]),
+    overlap_ratio: f64,
+) -> bool {
+    let ((formula, f), (text, t)) = match (a["original_label"].as_str(), b["original_label"].as_str())
+    {
+        (Some("display_formula"), Some("text" | "content")) => ((a, a_box), (b, b_box)),
+        (Some("text" | "content"), Some("display_formula")) => ((b, b_box), (a, a_box)),
+        _ => return false,
+    };
+    let formula_height = f[3] - f[1];
+    let text_height = t[3] - t[1];
+    overlap_ratio >= 0.9
+        && area(f) < area(t)
+        && formula["score"].as_f64().unwrap_or(0.) > text["score"].as_f64().unwrap_or(1.)
+        && formula_height >= 0.25 * text_height
+        && formula_height <= 0.8 * text_height
+        && f[2] - f[0] >= 0.6 * (t[2] - t[0])
+        // The paragraph is emitted before its formula block. A formula at
+        // the top would come after the prose that actually follows it.
+        && (f[3] - t[3]).abs() <= 0.15 * formula_height
+}
+
+fn text_row_includes_formula(f: [f64; 4], row: [f64; 4]) -> bool {
+    let height = f[3] - f[1];
+    let shared_height = f[3].min(row[3]) - f[1].max(row[1]);
+    let shared_width = f[2].min(row[2]) - f[0].max(row[0]);
+    shared_height >= 0.8 * height.max(row[3] - row[1])
+        && shared_width >= 0.9 * (f[2] - f[0])
+        && (f[0] - row[0]).max(row[2] - f[2]) >= height
+}
 /// 保留原列表顺序与未知字段；旧 reference 标签、6像素门槛、inline 和图片例外均按原分支。
 pub fn filter(request: &Value) -> Result<Value, Error> {
     validate_tree(request)?;
     let custom = flag(request, "use_custom_ocr", false)?;
+    let preserve_display = flag(request, "preserve_edge_display_formula", false)? && !custom;
     let input = request["layout_dets"].as_array().ok_or_else(invalid)?;
     if input.len() > rapiddoc_core::resources::limit(1000) {
         return Err(limit());
@@ -349,6 +383,7 @@ pub fn filter(request: &Value) -> Result<Value, Error> {
         dets.push(d);
     }
     let mut dropped = vec![false; dets.len()];
+    let mut separate_display = vec![false; dets.len()];
     let mut geometry = None;
     for i in 0..dets.len() {
         let b = boxes[i];
@@ -399,6 +434,22 @@ pub fn filter(request: &Value) -> Result<Value, Error> {
                         continue;
                     }
                 }
+                // OCR masks the formula area while preserving the rest of the text block.
+                if preserve_display
+                    && has_separate_display_formula((dets[i], b), (dets[j], boxes[j]), ratio)
+                {
+                    let formula = if a == "display_formula" { i } else { j };
+                    // A competing text row may itself be suppressed as part of the paragraph.
+                    // Its lateral extension still indicates that the formula belongs to that row.
+                    let belongs_to_row = dets.iter().zip(&boxes).any(|(det, &row)| {
+                        matches!(det["original_label"].as_str(), Some("text" | "content"))
+                            && text_row_includes_formula(boxes[formula], row)
+                    });
+                    if !belongs_to_row {
+                        separate_display[formula] = true;
+                        continue;
+                    }
+                }
                 if a != z
                     && [a, z]
                         .iter()
@@ -418,7 +469,13 @@ pub fn filter(request: &Value) -> Result<Value, Error> {
         .into_iter()
         .enumerate()
         .filter(|(i, _)| !dropped[*i])
-        .map(|(_, d)| d.clone())
+        .map(|(i, d)| {
+            let mut d = d.clone();
+            if separate_display[i] {
+                d["separate_display_formula"] = json!(true);
+            }
+            d
+        })
         .collect::<Vec<_>>()))
 }
 /// 输入为已做 PP 后处理的矩形 regions；不重新排序，也不臆造缺失的模型顺序。
@@ -484,7 +541,8 @@ pub fn convert(request: &Value) -> Result<Value, Error> {
     }
     let value = if apply_filter {
         filter(
-            &json!({"layout_dets":dets,"use_custom_ocr":custom,"geos_library":request["geos_library"]}),
+            &json!({"layout_dets":dets,"use_custom_ocr":custom,"geos_library":request["geos_library"],
+                "preserve_edge_display_formula":flag(request, "preserve_edge_display_formula", false)? && formulas}),
         )?
     } else {
         json!(dets)

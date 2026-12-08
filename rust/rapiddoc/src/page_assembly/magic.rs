@@ -394,6 +394,9 @@ pub(super) fn extract(
                 } else {
                     json!("")
                 };
+                if cat(d) == 14 && d["separate_display_formula"] == true {
+                    s["separate_display_formula"] = json!(true);
+                }
             }
             200 => {
                 s["type"] = json!("checkbox");

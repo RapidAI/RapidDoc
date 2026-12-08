@@ -2,7 +2,7 @@ use rapiddoc_core::pillow_resize::Rgb;
 use regex::Regex;
 use std::{collections::HashMap, sync::LazyLock};
 
-pub(super) fn repetitive(latex: &str) -> bool {
+pub fn repetitive(latex: &str) -> bool {
     static TOKEN: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\\[A-Za-z]+|[A-Za-z0-9]+").unwrap());
     let tokens: Vec<_> = TOKEN.find_iter(latex).map(|token| token.as_str()).collect();

@@ -818,6 +818,7 @@ impl Engine {
                     match self.formulas(
                         group,
                         r.formula_batch_size,
+                        r.layout_model_type == "pp_doclayoutv4",
                         resolve,
                         &mut timings,
                         &mut |done, total, seconds| {
@@ -840,6 +841,7 @@ impl Engine {
                                 self.formulas(
                                     std::slice::from_mut(page),
                                     r.formula_batch_size,
+                                    r.layout_model_type == "pp_doclayoutv4",
                                     resolve,
                                     &mut timings,
                                     &mut |done, total, seconds| {
@@ -1295,7 +1297,8 @@ impl Engine {
                 .collect::<Vec<_>>();
             op(
                 "convert_layout",
-                json!({"regions":regions,"layout_shape_mode":"rect","markdown_ignore_labels":ignored,"formula_enabled":r.formula_enabled,"formula_level":0,"use_custom_ocr":false,"filter_overlaps":filter,"geos_library":r.geos_library}),
+                json!({"regions":regions,"layout_shape_mode":"rect","markdown_ignore_labels":ignored,"formula_enabled":r.formula_enabled,"formula_level":0,"use_custom_ocr":false,"filter_overlaps":filter,"geos_library":r.geos_library,
+                    "preserve_edge_display_formula":r.layout_model_type == "pp_doclayoutv4"}),
             )
         };
         if r.docvortex_mode == "off" || blocks.is_none() && !r.native_only {

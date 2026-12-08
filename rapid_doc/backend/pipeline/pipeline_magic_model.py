@@ -396,6 +396,8 @@ class MagicModel:
             elif category_id in [CategoryId.InterlineEquation_Layout, CategoryId.InterlineEquation_YOLO]:
                 span['content'] = layout_det.get('latex') or ''
                 span['type'] = ContentType.INTERLINE_EQUATION
+                if layout_det.get('separate_display_formula'):
+                    span['separate_display_formula'] = True
             elif category_id == CategoryId.CheckBox:
                 span['content'] = layout_det.get('checkbox') or ''
                 span['type'] = ContentType.CHECKBOX
