@@ -48,6 +48,7 @@ class RapidTable:
         self.table_structure = self._init_table_structer()
 
         self.ocr_engine = None
+        self.cross_cell_ocr = None
         if cfg.use_ocr:
             self.ocr_engine = self._init_ocr_engine(self.cfg.ocr_params)
 
@@ -130,6 +131,9 @@ class RapidTable:
                         for boxes, recs in zip(dt_boxes, rec_res)
                     ]
                 kwargs = {'token_cells': token_cells} if collect_evidence else {}
+                if self.cross_cell_ocr is not None:
+                    kwargs.update(cross_cell_ocr=self.cross_cell_ocr,
+                                  protected_token_count=protected_token_count)
                 pred_htmls, cell_bboxes, logic_points = self.table_structure(imgs, crop_ocr, **kwargs)
             elif self.cfg.model_type == ModelType.UNET:
                 pred_htmls, cell_bboxes, logic_points = self.table_structure(
@@ -143,8 +147,13 @@ class RapidTable:
                 logic_points = self.table_matcher.decode_logic_points(pred_structures)
 
                 dt_boxes, rec_res = self.get_ocr_results(imgs, start_i, end_i, ocr_results)
+                recovery = {}
+                if self.cross_cell_ocr is not None and self.cfg.model_type == ModelType.SLANETPLUS:
+                    recovery = dict(images=imgs, logic_points=logic_points, cross_cell_ocr=self.cross_cell_ocr,
+                                    protected_token_count=protected_token_count)
                 pred_htmls = self.table_matcher(
                     pred_structures, cell_bboxes, dt_boxes, rec_res, token_cells=token_cells,
+                    **recovery,
                 )
 
             results.imgs.extend(imgs)

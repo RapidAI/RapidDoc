@@ -5,6 +5,7 @@ from xml.etree import ElementTree as ET
 import numpy as np
 from PIL import Image
 
+from ...cross_cell import reread_cross_cell
 from ...inference_engine.base import get_engine
 from ...utils.typings import EngineType
 from . import structure
@@ -94,7 +95,8 @@ def outputs_to_objects(logits, boxes, image_size):
             for label, score, box in zip(labels, scores, xyxy) if LABELS[label] != "no object"]
 
 
-def decode(logits, boxes, image_size, tokens, token_cells=None):
+def decode(logits, boxes, image_size, tokens, token_cells=None, *,
+           image=None, cross_cell_ocr=None, protected_from=None):
     objects = outputs_to_objects(logits, boxes, image_size)
     tables = [obj for obj in objects
               if obj["label"] == "table" and obj["score"] >= THRESHOLDS["table"]]
@@ -114,6 +116,10 @@ def decode(logits, boxes, image_size, tokens, token_cells=None):
     structure.restore_missing_numeric_rows(grid, tokens, is_numeric)
     repaired_grid = deepcopy(grid)
     added = structure.restore_missing_numeric_columns(repaired_grid, tokens, is_numeric)
+    row_boxes = [r['bbox'][:] for r in grid['rows']] if cross_cell_ocr is not None else []
+    columns = grid['columns'] if cross_cell_ocr is not None else []
+    col_boxes = [c['bbox'][:] for c in columns]
+    repaired_cols = [c['bbox'][:] for c in repaired_grid['columns']] if added and cross_cell_ocr is not None else []
     cells, _ = structure.structure_to_cells(grid, deepcopy(tokens), compute_confidence=False)
     if added:
         repaired, _ = structure.structure_to_cells(repaired_grid, deepcopy(tokens), compute_confidence=False)
@@ -128,7 +134,32 @@ def decode(logits, boxes, image_size, tokens, token_cells=None):
             >= max(3, .25 * len(grid['rows'])) for col in added
         ):
             cells = repaired
+            col_boxes = repaired_cols
+    if cross_cell_ocr is not None:
+        _reread_cells(image, row_boxes, col_boxes, cells, tokens, cross_cell_ocr, protected_from)
     return cells_to_result(cells, image_size, token_cells)
+
+
+def _reread_cells(image, rows, columns, cells, tokens, ocr_engine, protected_from):
+    # The emitted boxes expand to include assigned text. Use the logical grid
+    # from before that expansion to avoid rereading the original long span.
+    logic = [(min(c['row_nums']), max(c['row_nums']), min(c['column_nums']), max(c['column_nums']))
+             for c in cells]
+    rects = [(columns[c0][0], rows[r0][1], columns[c1][2], rows[r1][3])
+             for r0, r1, c0, c1 in logic]
+    token_index = {token['line_num']: i for i, token in enumerate(tokens)}
+    owners = {}
+    for cell, data in enumerate(cells):
+        for span in data['spans']:
+            owners.setdefault(token_index[span['line_num']], []).append(cell)
+    protected = sum(token['line_num'] >= protected_from for token in tokens) if protected_from is not None else 0
+    verified = reread_cross_cell(image, rects, logic, [t['bbox'] for t in tokens],
+                                [t['text'] for t in tokens], owners, ocr_engine,
+                                protected_token_count=protected)
+    for i, group in verified.items():
+        for cell, (box, text, score) in group.items():
+            cells[cell]['cell text'] = text
+            cells[cell]['spans'] = [dict(tokens[i], bbox=box, text=text, confidence=score)]
 
 
 class TableTransformerRecognition:
@@ -143,12 +174,17 @@ class TableTransformerRecognition:
         if self.session.get_output_names() != ["logits", "pred_boxes"]:
             raise ValueError("Use scripts/export_table_transformer.py to export the Table Transformer model")
 
-    def __call__(self, images, ocr_results, *, token_cells=None):
+    def __call__(self, images, ocr_results, *, token_cells=None,
+                 cross_cell_ocr=None, protected_token_count=0):
         if len(images) != len(ocr_results):
             raise ValueError("Table Transformer image/OCR batch length mismatch")
         htmls, boxes, logic = [], [], []
         for image, ocr in zip(images, ocr_results):
-            result = decode(*self.session(preprocess(image)), (image.shape[1], image.shape[0]), ocr_to_tokens(ocr), token_cells)
+            protected_from = (max(0, len(ocr[1]) - protected_token_count)
+                              if ocr is not None and protected_token_count else None)
+            result = decode(*self.session(preprocess(image)), (image.shape[1], image.shape[0]),
+                            ocr_to_tokens(ocr), token_cells, image=image, cross_cell_ocr=cross_cell_ocr,
+                            protected_from=protected_from)
             htmls.append(result[0])
             boxes.append(result[1])
             logic.append(result[2])

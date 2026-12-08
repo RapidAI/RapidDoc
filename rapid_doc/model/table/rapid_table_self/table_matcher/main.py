@@ -12,10 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # -*- encoding: utf-8 -*-
+from html import escape
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
+from ..cross_cell import reread_cross_cell
 from .utils import compute_iou, distance
 
 TABLE_MATCH_CHUNK_SIZE = 256
@@ -129,9 +131,13 @@ class TableMatch:
         rec_reses: List[List[Tuple[str, float]]],
         *,
         token_cells=None,
+        images=None,
+        logic_points=None,
+        cross_cell_ocr=None,
+        protected_token_count=0,
     ) -> List[Optional[str]]:
         results = []
-        for item in zip(pred_structures, cell_bboxes, dt_boxes, rec_reses):
+        for i, item in enumerate(zip(pred_structures, cell_bboxes, dt_boxes, rec_reses)):
             pred_struct, cell_bbox, dt_box, rec_res = item
             if dt_box is None or rec_res is None:
                 results.append(None)
@@ -139,7 +145,12 @@ class TableMatch:
                     token_cells.append(None)
                 continue
 
-            one_result = self.process_one(pred_struct, cell_bbox, dt_box, rec_res, token_cells=token_cells)
+            one_result = self.process_one(
+                pred_struct, cell_bbox, dt_box, rec_res, token_cells=token_cells,
+                image=None if images is None else images[i],
+                logic=None if logic_points is None else logic_points[i],
+                cross_cell_ocr=cross_cell_ocr, protected_token_count=protected_token_count,
+            )
             results.append(one_result)
         return results
 
@@ -151,19 +162,37 @@ class TableMatch:
         rec_res: List[Tuple[str, float]],
         *,
         token_cells=None,
+        image=None,
+        logic=None,
+        cross_cell_ocr=None,
+        protected_token_count=0,
     ) -> str:
-        if token_cells is not None:
+        if token_cells is not None or cross_cell_ocr is not None:
             # 过滤框之前保留输入下标，重复文本也能追溯到独立 OCR 实例。
             y1 = cell_bboxes[:, 1::2].min()
             indices = [i for i, box in enumerate(dt_boxes) if np.max(box[1::2]) >= y1]
         dt_boxes, rec_res = self.filter_ocr_result(cell_bboxes, dt_boxes, rec_res)
         matched_index = self.match_result(cell_bboxes, dt_boxes)
-        if token_cells is not None:
+        if token_cells is not None or cross_cell_ocr is not None:
             cell_count = sum("</td>" in tag for tag in pred_struct[0])
-            token_cells.append({
-                indices[i]: (cell,) for cell, group in matched_index.items()
+            owners = {
+                i: (cell,) for cell, group in matched_index.items()
                 if cell < cell_count for i in group
-            })
+            }
+            if cross_cell_ocr is not None and logic is not None and len(logic) == len(cell_bboxes) == cell_count:
+                rec_res = list(rec_res)
+                replacements = reread_cross_cell(
+                    image, cell_bboxes, logic, dt_boxes, [text for text, _ in rec_res], owners, cross_cell_ocr,
+                    protected_token_count=protected_token_count,
+                )
+                for i, cells in replacements.items():
+                    matched_index[owners[i][0]].remove(i)
+                    for cell, (_, text, score) in cells.items():
+                        matched_index.setdefault(cell, []).append(len(rec_res))
+                        rec_res.append((escape(text, quote=False), score))
+                    owners[i] = tuple(cells)
+            if token_cells is not None:
+                token_cells.append({indices[i]: cells for i, cells in owners.items()})
         pred_html, pred = self.get_pred_html(pred_struct[0], matched_index, rec_res)
         return pred_html
 

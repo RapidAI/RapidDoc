@@ -117,6 +117,8 @@ class RapidTableModel(object):
                 use_ocr=False,
             )
             self.wireless_table_model = RapidTable(wireless_input_args)
+            if wireless_type in (ModelType.SLANETPLUS, ModelType.TABLE_TRANSFORMER):
+                self.wireless_table_model.cross_cell_ocr = self.ocr_engine
         else:
             if self.model_type == ModelType.UNITABLE:
                 self.engine_type = EngineType.TORCH
@@ -124,6 +126,8 @@ class RapidTableModel(object):
                                          model_dir_or_path=table_config.get("model_dir_or_path"),
                                          engine_cfg=engine_cfg, use_ocr=False)
             self.table_model = RapidTable(input_args)
+            if self.model_type in (ModelType.SLANETPLUS, ModelType.TABLE_TRANSFORMER):
+                self.table_model.cross_cell_ocr = self.ocr_engine
             if self.model_type == ModelType.UNET:
                 self._attach_wired_ocr_engine(self.table_model)
 

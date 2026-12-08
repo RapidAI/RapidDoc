@@ -6,6 +6,7 @@ from typing import List, Dict, Any
 from loguru import logger
 from .main import TSRUnetStructurer
 from .table_recover import TableRecover
+from ...cross_cell import reread_cross_cell
 from rapid_doc.model.table.utils import normalize_table_ocr_text
 from rapid_doc.utils.span_pre_proc import calculate_contrast
 from .utils.utils_table_recover import (
@@ -40,7 +41,7 @@ class UnetTableRecognition:
         for i, img in enumerate(ori_imgs):
             if verified_cell_splits is not None:
                 verified_cell_splits.append(0)
-            assignments = {} if token_cells is not None else None
+            assignments = {} if token_cells is not None or self.ocr_engine is not None else None
             if token_cells is not None:
                 token_cells.append(None)
             if evidence_grids is not None:
@@ -89,6 +90,18 @@ class UnetTableRecognition:
                             cell_box_det_map.setdefault(cell, []).extend(text)
                         if assignments is not None:
                             assignments[token_id] = tuple(cells)
+                if self.ocr_engine is not None and ocr_result:
+                    verified = reread_cross_cell(
+                        cv2.cvtColor(img, cv2.COLOR_RGB2BGR), polygons, logi_points,
+                        [box for box, _, _ in ocr_result], [text for _, text, _ in ocr_result],
+                        assignments, self.ocr_engine, protected_token_count=protected_token_count,
+                    )
+                    for token_id, cells in verified.items():
+                        for cell, (box, text, score) in cells.items():
+                            x, y, r, b = box
+                            polygon = np.array([[x, y], [r, y], [r, b], [x, b]])
+                            cell_box_det_map[cell] = [[polygon, normalize_table_ocr_text(text), score]]
+                        assignments[token_id] = tuple(cells)
                 if self.ocr_engine is not None and not_match_orc_boxes:
                     self.recover_joined_cells(
                         img, polygons, logi_points, cell_box_det_map, not_match_orc_boxes,
@@ -106,7 +119,7 @@ class UnetTableRecognition:
                     ]
                     for t_box_ocr in t_rec_ocr_list
                 }
-                emitted = {} if assignments is not None else None
+                emitted = {} if token_cells is not None else None
                 pred_html = plot_html_table(logi_points, cell_box_det_map, polygons, emitted_cells=emitted)
                 if verified_cell_splits is not None:
                     verified_cell_splits[-1] = sum(len(cells) - 1 for cells in recovered.values())
