@@ -51,7 +51,7 @@ class Review:
                                  modified=(path / METRIC_FILE).stat().st_mtime_ns))
             except (OSError, ValueError, KeyError, TypeError):
                 continue
-        return sorted(runs, key=lambda r: r['modified'], reverse=True)
+        return sorted(runs, key=lambda r: (r['score'], r['modified']), reverse=True)
 
     def result_path(self, name):
         if not name or Path(name).name != name or name in ('.', '..'):
@@ -203,7 +203,7 @@ def handler(review):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root', type=Path, default=Path('D:/Download/OmniDocBench'))
+    parser.add_argument('--root', type=Path, default=Path('E:/Download/OmniDocBench'))
     parser.add_argument('--port', type=int, default=8766)
     parser.add_argument('--no-browser', action='store_true')
     args = parser.parse_args()

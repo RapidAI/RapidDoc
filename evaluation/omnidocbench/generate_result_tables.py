@@ -1,47 +1,42 @@
-import os
-from pathlib import Path
-import pandas as pd
-import numpy as np
+import argparse
 import json
+from pathlib import Path
+
+import pandas as pd
 
 
-ocr_types_dict = {
-    'end2end': 'predictions'
-}
+def main():
+    parser = argparse.ArgumentParser(description='Write OmniDocBench page-level scores to CSV.')
+    parser.add_argument('result_dir', type=Path)
+    parser.add_argument('output_csv', type=Path)
+    args = parser.parse_args()
 
-result_folder = r'D:\Download\OmniDocBench\result_rust_docvortex_sync_default_20261115'
-
-match_name = 'quick_match'
-
-# overall result: not distinguishing between Chinese and English, page-level average
-
-dict_list = []
-
-for ocr_type in ocr_types_dict.values():
-    result_path = os.path.join(result_folder, f'{ocr_type}_{match_name}_metric_result.json')
-
-    with open(result_path, 'r') as f:
-        result = json.load(f)
-
-    save_dict = {}
-
-    for category_type, metric in [("text_block", "Edit_dist"), ("display_formula", "CDM"), ("table", "TEDS"),
-                                  ("table", "TEDS_structure_only"), ("reading_order", "Edit_dist")]:
-        if metric == 'CDM' or metric == "TEDS" or metric == "TEDS_structure_only":
-            if result[category_type]["page"].get(metric):
-                save_dict[category_type + '_' + metric] = result[category_type]["page"][metric][
-                                                              "ALL"] * 100  # page级别的avg
-            else:
-                save_dict[category_type + '_' + metric] = 0
+    result_path = args.result_dir / 'predictions_quick_match_metric_result.json'
+    result = json.loads(result_path.read_text(encoding='utf-8'))
+    scores = {}
+    for category, metric in (
+        ('text_block', 'Edit_dist'),
+        ('display_formula', 'CDM'),
+        ('table', 'TEDS'),
+        ('table', 'TEDS_structure_only'),
+        ('reading_order', 'Edit_dist'),
+    ):
+        if metric == 'Edit_dist':
+            value = result[category]['all'][metric].get('ALL_page_avg', float('nan'))
         else:
-            save_dict[category_type + '_' + metric] = result[category_type]["all"][metric].get("ALL_page_avg", np.nan)
+            page_metric = result[category]['page'].get(metric)
+            value = page_metric['ALL'] * 100 if page_metric else 0
+        scores[f'{category}_{metric}'] = value
 
-    dict_list.append(save_dict)
+    summary = pd.DataFrame([scores], index=['end2end']).round(3)
+    summary['overall'] = (
+        (1 - summary['text_block_Edit_dist']) * 100
+        + summary['display_formula_CDM']
+        + summary['table_TEDS']
+    ) / 3
+    args.output_csv.parent.mkdir(parents=True, exist_ok=True)
+    summary.to_csv(args.output_csv)
 
-df = pd.DataFrame(dict_list, index=ocr_types_dict.keys()).round(3)
-df['overall'] = ((1 - df['text_block_Edit_dist']) * 100 + df['display_formula_CDM'] + df['table_TEDS']) / 3
-output_dir = Path(__file__).resolve().parent / 'results'
-output_dir.mkdir(exist_ok=True)
-df.to_csv(output_dir / 'overall_rust_docvortex_sync_default_20261115.csv')
 
-# df
+if __name__ == '__main__':
+    main()
