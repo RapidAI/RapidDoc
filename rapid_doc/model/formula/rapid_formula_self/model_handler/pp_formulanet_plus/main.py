@@ -14,9 +14,25 @@ from .pre_process import PPPreProcess
 
 
 def _has_repetitive_output(latex: str) -> bool:
-    # 长公式本身可以有效，只重试被少量重复命令或字符支配的输出。
     tokens = re.findall(r"\\[A-Za-z]+|[A-Za-z0-9]+", latex)
-    return len(tokens) >= 128 and max(Counter(tokens).values()) * 3 >= len(tokens)
+    if len(tokens) < 128:
+        return False
+    if max(Counter(tokens).values()) * 3 >= len(tokens):
+        return True
+
+    # Repeated decoder fragments can contain several different tokens.
+    # Count only non-overlapping occurrences of each fragment.
+    width = 8
+    repeats = {}
+    for start in range(len(tokens) - width + 1):
+        fragment = tuple(tokens[start:start + width])
+        end, count = repeats.get(fragment, (0, 0))
+        if start >= end:
+            count += 1
+            if count * width * 3 >= len(tokens):
+                return True
+            repeats[fragment] = (start + width, count)
+    return False
 
 
 def _clean_speckled_crop(image: np.ndarray) -> np.ndarray | None:

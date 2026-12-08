@@ -5,13 +5,33 @@ use std::{collections::HashMap, sync::LazyLock};
 pub(super) fn repetitive(latex: &str) -> bool {
     static TOKEN: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\\[A-Za-z]+|[A-Za-z0-9]+").unwrap());
-    let mut counts = HashMap::new();
-    let mut total = 0;
-    for token in TOKEN.find_iter(latex) {
-        *counts.entry(token.as_str()).or_insert(0usize) += 1;
-        total += 1;
+    let tokens: Vec<_> = TOKEN.find_iter(latex).map(|token| token.as_str()).collect();
+    if tokens.len() < 128 {
+        return false;
     }
-    total >= 128 && counts.values().any(|count| count * 3 >= total)
+    let mut counts = HashMap::new();
+    for token in &tokens {
+        let count = counts.entry(*token).or_insert(0usize);
+        *count += 1;
+        if *count * 3 >= tokens.len() {
+            return true;
+        }
+    }
+
+    // Match Python's non-overlapping count for each decoder fragment.
+    const WIDTH: usize = 8;
+    let mut repeats = HashMap::new();
+    for (start, fragment) in tokens.windows(WIDTH).enumerate() {
+        let (end, count) = repeats.entry(fragment).or_insert((0, 0));
+        if start >= *end {
+            *end = start + WIDTH;
+            *count += 1;
+            if *count * WIDTH * 3 >= tokens.len() {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn neighbors(index: usize, width: usize, height: usize) -> impl Iterator<Item = usize> {
@@ -97,6 +117,20 @@ pub(super) fn clean(image: &Rgb) -> Option<Rgb> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_repeated_fragments_in_long_decoder_output() {
+        let fragment = r"\mathrm{a}_{1} \mathrm{b}_{2} \mathbf{c}_{3} & ";
+        assert!(repetitive(&fragment.repeat(32)));
+        assert!(!repetitive(&fragment.repeat(8)));
+        let matrix = (0..128)
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join(" & ");
+        assert!(!repetitive(&format!(
+            r"\begin{{array}}{{cccc}}{matrix}\end{{array}}"
+        )));
+    }
 
     #[test]
     fn removes_distributed_speckles_and_keeps_dark_strokes() {
