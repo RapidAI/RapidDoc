@@ -95,30 +95,30 @@ fn poly([l, t, r, b]: Bounds) -> [f64; 8] {
 }
 
 fn regions(dets: &[Value]) -> Vec<Region<'_>> {
-    dets.iter()
-        .filter_map(|det| {
-            let p = det["poly"].as_array()?;
-            let mut points = p
-                .chunks_exact(2)
-                .filter_map(|pair| Some((pair[0].as_f64()?, pair[1].as_f64()?)));
-            let (x, y) = points.next()?;
-            let b = points.fold([x, y, x, y], |[l, t, r, b], (x, y)| {
-                [l.min(x), t.min(y), r.max(x), b.max(y)]
-            });
-            let category = det["category_id"].as_i64()?;
-            Some((
-                b,
-                category,
-                det["original_order"].as_f64(),
-                det["html"]
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                    .or(det["latex"].as_str())
-                    .or_else(|| (category == 15).then(|| det["text"].as_str()).flatten()),
-                det["original_label"].as_str(),
-            ))
-        })
-        .collect()
+    dets.iter().filter_map(region).collect()
+}
+
+fn region(det: &Value) -> Option<Region<'_>> {
+    let p = det["poly"].as_array()?;
+    let mut points = p
+        .chunks_exact(2)
+        .filter_map(|pair| Some((pair[0].as_f64()?, pair[1].as_f64()?)));
+    let (x, y) = points.next()?;
+    let b = points.fold([x, y, x, y], |[l, t, r, b], (x, y)| {
+        [l.min(x), t.min(y), r.max(x), b.max(y)]
+    });
+    let category = det["category_id"].as_i64()?;
+    Some((
+        b,
+        category,
+        det["original_order"].as_f64(),
+        det["html"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .or(det["latex"].as_str())
+            .or_else(|| (category == 15).then(|| det["text"].as_str()).flatten()),
+        det["original_label"].as_str(),
+    ))
 }
 
 fn figure_regions(dets: &[Value], width: f64, height: f64) -> Vec<(usize, Bounds)> {
@@ -136,6 +136,81 @@ fn figure_regions(dets: &[Value], width: f64, height: f64) -> Vec<(usize, Bounds
     let area = |r: Bounds| (r[2] - r[0]) * (r[3] - r[1]);
     figures.sort_by(|a, b| area(a.1).total_cmp(&area(b.1)));
     figures
+}
+
+fn has_table_columns(html: &str) -> bool {
+    let rows = crate::cached_regex!(r"(?is)<tr\b[^>]*>(.*?)</tr\s*>");
+    let cells = crate::cached_regex!(r"(?is)<t[dh]\b[^>]*>(.*?)</t[dh]\s*>");
+    let tags = crate::cached_regex!(r"(?s)<[^>]*>");
+    rows.captures_iter(html)
+        .filter(|row| {
+            let mut lengths: Vec<_> = cells
+                .captures_iter(&row[1])
+                .map(|cell| {
+                    let text = crate::processing::inline_output::unescape_html(
+                        &tags.replace_all(&cell[1], ""),
+                    );
+                    text.chars().filter(|c| !c.is_whitespace()).count()
+                })
+                .collect();
+            lengths.sort_unstable_by(|a, b| b.cmp(a));
+            matches!(lengths.as_slice(), [a, b, ..] if *b > 0 && 4 * b >= *a)
+        })
+        .nth(1)
+        .is_some()
+}
+
+fn prose_media(dets: &[Value], lines: &[Bounds], width: f64, height: f64) -> Vec<usize> {
+    let body: Vec<_> = regions(dets)
+        .into_iter()
+        .filter_map(|(bounds, category, _, _, _)| matches!(category, 0 | 1).then_some(bounds))
+        .collect();
+    dets.iter()
+        .enumerate()
+        .filter_map(|(index, det)| {
+            let (region, category, _, _, label) = region(det)?;
+            if !matches!(category, 3 | 5)
+                || det["score"].as_f64().unwrap_or(1.) >= 0.6
+                || !matches!(label, Some("image" | "table"))
+            {
+                return None;
+            }
+            let (rw, rh) = (region[2] - region[0], region[3] - region[1]);
+            if rw * rh < 0.25 * width * height || rh < 0.5 * height {
+                return None;
+            }
+            let long_lines: Vec<_> = lines
+                .iter()
+                .copied()
+                .filter(|&line| {
+                    let h = line[3] - line[1];
+                    h > 0.
+                        && line[2] - line[0] >= (0.45 * rw).max(5. * h)
+                        && covered(line, region)
+                        && !body.iter().any(|&b| covered(line, b))
+                })
+                .collect();
+            if long_lines.len() < 12 {
+                return None;
+            }
+            let aligned_prose = long_lines.iter().any(|anchor| {
+                let (mut count, mut top, mut bottom) = (0, f64::INFINITY, f64::NEG_INFINITY);
+                for line in &long_lines {
+                    if (line[0] - anchor[0]).abs() <= 2. * (anchor[3] - anchor[1]) {
+                        count += 1;
+                        top = top.min(line[1]);
+                        bottom = bottom.max(line[3]);
+                    }
+                }
+                count >= 12 && bottom - top >= 0.3 * rh
+            });
+            let protected_table = category == 5
+                && aligned_prose
+                && (det["latex"].as_str().is_some_and(|s| !s.is_empty())
+                    || det["html"].as_str().is_some_and(has_table_columns));
+            (aligned_prose && !protected_table).then_some(index)
+        })
+        .collect()
 }
 
 fn format_figure_text(mut fragments: Vec<(Bounds, String)>) -> String {
@@ -324,9 +399,71 @@ fn local_column_order(b: Bounds, regions: &[Region<'_>]) -> Option<f64> {
     }
 }
 
+fn attach_recovered_row_fragments(dets: &mut [Value], reliable: &[Bounds]) {
+    let bodies: Vec<_> = dets.iter().filter_map(region)
+        .filter_map(|(b, cat, order, _, _)| (cat == 1).then_some((b, order))).collect();
+    let anchors: Vec<_> = dets.iter().filter(|d| d["layout_recovered_text"] == true)
+        .filter_map(region).map(|(b, _, order, _, _)| (b, order)).collect();
+    let contains = |[l, t, r, b]: Bounds, [x0, y0, x1, y1]: Bounds| {
+        l <= x0 && x0 < x1 && x1 <= r && t <= y0 && y0 < y1 && y1 <= b
+    };
+    for det in dets.iter_mut().filter(|d| d["unassigned_text"] == true) {
+        let Some((b @ [x0, y0, x1, y1], _, _, _, _)) = region(det) else { continue };
+        if !reliable.contains(&b) {
+            continue;
+        }
+        let mut owners = bodies.iter().filter(|&&(body, order)| {
+            contains(body, b) && anchors.iter().any(|&(a @ [l, t, r, bot], anchor_order)| {
+                let height = (y1 - y0).max(bot - t);
+                order == anchor_order && contains(body, a)
+                    && (0. ..=1.5 * height).contains(&(x0 - r).max(l - x1))
+                    && y1.min(bot) - y0.max(t) >= 0.7 * height
+            })
+        });
+        if let (Some(&(_, order)), None) = (owners.next(), owners.next()) {
+            det.as_object_mut().unwrap().remove("unassigned_text");
+            det["original_order"] = json!(order);
+            det["layout_recovered_text"] = json!(true);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scanned_prose_only_releases_weak_unstructured_media() {
+        let media = json!({"category_id":3,"original_label":"image","score":0.4,
+                           "poly":poly([0.,0.,440.,900.])});
+        let lines: Vec<_> = (50..650)
+            .step_by(30)
+            .map(|y| [30., y as f64, 330., y as f64 + 10.])
+            .collect();
+        assert_eq!(
+            prose_media(std::slice::from_ref(&media), &lines, 1000., 1000.),
+            vec![0]
+        );
+        assert!(prose_media(std::slice::from_ref(&media), &lines[..5], 1000., 1000.).is_empty());
+        let mut strong = media.clone();
+        strong["score"] = json!(0.8);
+        assert!(prose_media(&[strong], &lines, 1000., 1000.).is_empty());
+        let mut body = media.clone();
+        body["category_id"] = json!(1);
+        assert!(prose_media(&[media.clone(), body], &lines, 1000., 1000.).is_empty());
+        let mut table = media;
+        table["category_id"] = json!(5);
+        table["original_label"] = json!("table");
+        table["html"] = json!(
+            "<table><tr><td>A</td><td>Value</td></tr><tr><td>B</td><td>Value</td></tr></table>"
+        );
+        assert_eq!(
+            prose_media(std::slice::from_ref(&table), &lines, 1000., 1000.),
+            vec![0]
+        );
+        table["html"] = json!("<table><tr><td>Item</td><td>Value</td></tr><tr><td>Item</td><td>Value</td></tr></table>");
+        assert!(prose_media(&[table], &lines, 1000., 1000.).is_empty());
+    }
 
     #[test]
     fn native_recovery_geometry_ignores_trailing_line_breaks() {
@@ -408,11 +545,41 @@ impl super::Engine {
     ) -> Result<(), rapiddoc_core::Error> {
         use rapiddoc_inference::{crop::PipelineImage, recognition_batch::Image};
         let dets = page.plan["model"]["layout_dets"].as_array_mut().unwrap();
-        let regions = regions(dets);
         let width = page.image.width as f64;
         let height = page.image.height as f64;
+        let mut boxes = Vec::new();
+        if body_ocr {
+            boxes = self.models.with_lazy("detector", resolve, |model| {
+                model.detect_model_png(&page.image.png)
+            })?;
+        }
+        let with_bounds = |item: &rapiddoc_inference::detection::Detection| {
+            let [x, y] = item.points[0];
+            item.points
+                .iter()
+                .fold([x, y, x, y], |[l, t, r, b], &[x, y]| {
+                    [l.min(x), t.min(y), r.max(x), b.max(y)]
+                })
+                .map(f64::from)
+        };
+        let replacements =
+            if body_ocr && !page.native_text && super::array(&page.facts["blocks"])?.is_empty() {
+                let lines: Vec<_> = boxes.iter().map(with_bounds).collect();
+                prose_media(dets, &lines, width, height)
+            } else {
+                Vec::new()
+            };
+        let regions: Vec<_> = dets
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !replacements.contains(i))
+            .filter_map(|(_, det)| region(det))
+            .collect();
         let figures = if image_ocr {
             figure_regions(dets, width, height)
+                .into_iter()
+                .filter(|(i, _)| !replacements.contains(i))
+                .collect()
         } else {
             vec![]
         };
@@ -444,23 +611,14 @@ impl super::Engine {
             .into_iter()
             .filter(|(i, _)| !figure_text.contains_key(i))
             .collect();
-        let boxes = if body_ocr || !figures.is_empty() {
-            self.models.with_lazy("detector", resolve, |model| {
+        if !body_ocr && !figures.is_empty() {
+            boxes = self.models.with_lazy("detector", resolve, |model| {
                 model.detect_model_png(&page.image.png)
-            })?
-        } else {
-            vec![]
-        };
+            })?;
+        }
         let mut pending = Vec::new();
         for item in boxes {
-            let [x, y] = item.points[0];
-            let b = item
-                .points
-                .iter()
-                .fold([x, y, x, y], |[l, t, r, b], &[x, y]| {
-                    [l.min(x), t.min(y), r.max(x), b.max(y)]
-                })
-                .map(f64::from);
+            let b = with_bounds(&item);
             let owned = regions.iter().any(|&(r, cat, _, html, label)| {
                 covered(b, r)
                     && match cat {
@@ -470,7 +628,9 @@ impl super::Engine {
                         _ => true,
                     }
             });
-            if b[0] < b[2] && b[1] < b[3] && !owned
+            if b[0] < b[2]
+                && b[1] < b[3]
+                && !owned
                 && !regions.iter().any(|&r| conflicts_with_recognized(b, r))
             {
                 let inside_text = regions
@@ -491,6 +651,7 @@ impl super::Engine {
             }
         }
         let mut missing = Vec::new();
+        let mut reliable = Vec::new();
         if !pending.is_empty() {
             let image = PipelineImage::decode(&page.image.png, 16_000_000)?;
             for batch in pending.chunks(6) {
@@ -504,11 +665,18 @@ impl super::Engine {
                         })
                     })
                     .collect::<Result<Vec<_>, _>>()?;
-                let (items, crops): (Vec<_>, Vec<_>) = batch.iter().zip(crops)
-                    .filter(|((_, _, inside, figure), crop)| *inside || figure.is_some()
-                        || rapiddoc_inference::detection::has_foreground_ink(&crop.bgr))
+                let (items, crops): (Vec<_>, Vec<_>) = batch
+                    .iter()
+                    .zip(crops)
+                    .filter(|((_, _, inside, figure), crop)| {
+                        *inside
+                            || figure.is_some()
+                            || rapiddoc_inference::detection::has_foreground_ink(&crop.bgr)
+                    })
                     .unzip();
-                if crops.is_empty() { continue; }
+                if crops.is_empty() {
+                    continue;
+                }
                 let recognized = self.models.with_lazy("recognizer", resolve, |model| {
                     model.recognize_images(&crops, 6)
                 })?;
@@ -519,14 +687,35 @@ impl super::Engine {
                     if let Some(i) = figure {
                         figure_text.entry(i).or_default().push((b, result.text));
                     } else {
+                        if !replacements.is_empty() && result.confidence >= 0.9 {
+                            reliable.push(b);
+                        }
                         missing.push((b, result.text, inside));
                     }
                 }
             }
         }
-        let additions = text_detections(missing, &regions, false);
+        let (confirmed, rejected): (Vec<_>, Vec<_>) = replacements
+            .into_iter()
+            .filter_map(|index| region(&dets[index]).map(|r| (index, r.0)))
+            .partition(|&(_, bounds)| {
+                missing
+                    .iter()
+                    .filter(|(b, _, _)| covered(*b, bounds))
+                    .take(6)
+                    .count()
+                    == 6
+            });
+        missing.retain(|(b, _, _)| !rejected.iter().any(|&(_, bounds)| covered(*b, bounds)));
+        let mut additions = text_detections(missing, &regions, false);
+        if !confirmed.is_empty() {
+            attach_recovered_row_fragments(&mut additions, &reliable);
+        }
         for (i, lines) in figure_text {
             dets[i]["image_text"] = json!(format_figure_text(lines));
+        }
+        for (index, _) in confirmed.into_iter().rev() {
+            dets.remove(index);
         }
         dets.extend(additions);
         Ok(())

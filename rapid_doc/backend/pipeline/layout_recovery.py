@@ -167,6 +167,50 @@ def _paragraphs(lines, *, join_fragments=False):
     return paragraphs + [group for group in groups if len(group) == 1]
 
 
+def _has_table_columns(html):
+    if not html:
+        return False
+    consistent_rows = 0
+    for row in BeautifulSoup(html, 'html.parser').find_all('tr'):
+        lengths = sorted((len(''.join(cell.get_text().split()))
+                          for cell in row.find_all(['td', 'th'], recursive=False)), reverse=True)
+        if len(lengths) >= 2 and lengths[1] and 4 * lengths[1] >= lengths[0]:
+            consistent_rows += 1
+            if consistent_rows >= 2:
+                return True
+    return False
+
+
+def _prose_media(layout, lines, width, height):
+    """Identify weak media boxes hiding aligned, page-scale runs of prose."""
+    text = [_bounds(item['poly']) for item in layout
+            if item['category_id'] in (CategoryId.Title, CategoryId.Text)]
+    replaced = set()
+    for item in layout:
+        category = item['category_id']
+        if (category not in (CategoryId.ImageBody, CategoryId.TableBody)
+                or item.get('score', 1) >= 0.6 or item.get('original_label') not in {'image', 'table'}):
+            continue
+        region = _bounds(item['poly'])
+        rw, rh = region[2] - region[0], region[3] - region[1]
+        if rw * rh < 0.25 * width * height or rh < 0.5 * height:
+            continue
+        long_lines = [box for box, _ in lines
+                      if 0 < box[3] - box[1] and box[2] - box[0] >= max(0.45 * rw, 5 * (box[3] - box[1]))
+                      and _covered(box, [region]) and not _covered(box, text)]
+        if len(long_lines) < 12:
+            continue
+        for anchor in long_lines:
+            aligned = [box for box in long_lines
+                       if abs(box[0] - anchor[0]) <= 2 * (anchor[3] - anchor[1])]
+            if len(aligned) >= 12 and max(b[3] for b in aligned) - min(b[1] for b in aligned) >= 0.3 * rh:
+                if category == CategoryId.TableBody and (item.get('latex') or _has_table_columns(item.get('html'))):
+                    break
+                replaced.add(id(item))
+                break
+    return replaced
+
+
 def _reading_order(box, anchors, text_anchors=()):
     if not anchors:
         return None
@@ -249,12 +293,7 @@ def recover_layout_text(pages, pdf_pages, scales, model_manager, ocr_config, ima
         if rule_layout and not image_ocr_enable:
             continue
         layout = page["layout_res"]
-        anchors = [(_bounds(item["poly"]), item["original_order"]) for item in layout
-                   if item["category_id"] not in (CategoryId.OcrText, CategoryId.Abandon)
-                   and item.get("original_order") is not None and item["original_order"] >= 0]
-        text_anchors = [(_bounds(item["poly"]), item["original_order"]) for item in layout
-                        if item["category_id"] == CategoryId.Text
-                        and item.get("original_order") is not None and item["original_order"] >= 0]
+        replaced = []
         needs_ocr = (page["ocr_enable"] or ocr_config.get("use_det_mode") == "ocr"
                      or pdf_page.get("rotate_label") in ("90", "180", "270"))
         height, width = page["np_img"].shape[:2]
@@ -269,25 +308,35 @@ def recover_layout_text(pages, pdf_pages, scales, model_manager, ocr_config, ima
             figures.append((item, (x0, y0, x1, y1)))
         if rule_layout and not figures:
             continue
-        # Image-only table fallbacks have no text to duplicate.
-        regions = [_bounds(item["poly"]) for item in layout
-                   if item["category_id"] != CategoryId.ImageBody
-                   and not (needs_ocr and item["category_id"] == CategoryId.TableBody
-                            and not (item.get("html") or item.get("latex")))]
         if needs_ocr:
             image = cv2.cvtColor(page["np_img"], cv2.COLOR_RGB2BGR)
             model = model_manager.get_atom_model(
                 atom_model_name=AtomicModel.OCR, lang=page["lang"], ocr_config=ocr_config,
             )
             boxes, _ = model.det_batch_predict([image], 1)[0]
-            # Keep detector lines separate for recognition. The generic merge
-            # can combine vertically adjacent lines in dense page images.
+            # Keep detector lines separate in dense scans.
             lines = [] if boxes is None else [(_bounds(box.flatten()), box) for box in boxes]
             if not rule_layout:
-                scanned_pages.append((page, lines))
+                if page['ocr_enable'] and not pdf_page.get('blocks'):
+                    replaced_ids = _prose_media(layout, lines, width, height)
+                    if replaced_ids:
+                        replaced = [(index, item) for index, item in enumerate(layout) if id(item) in replaced_ids]
+                        layout[:] = [item for item in layout if id(item) not in replaced_ids]
+                        figures = [(item, box) for item, box in figures if id(item) not in replaced_ids]
         else:
             lines = list(_native_lines(pdf_page, scale))
 
+        anchors = [(_bounds(item["poly"]), item["original_order"]) for item in layout
+                   if item["category_id"] not in (CategoryId.OcrText, CategoryId.Abandon)
+                   and item.get("original_order") is not None and item["original_order"] >= 0]
+        text_anchors = [(_bounds(item["poly"]), item["original_order"]) for item in layout
+                        if item["category_id"] == CategoryId.Text
+                        and item.get("original_order") is not None and item["original_order"] >= 0]
+        # Image-only table fallbacks have no text to duplicate.
+        regions = [_bounds(item["poly"]) for item in layout
+                   if item["category_id"] != CategoryId.ImageBody
+                   and not (needs_ocr and item["category_id"] == CategoryId.TableBody
+                            and not (item.get("html") or item.get("latex")))]
         missing = [(box, line) for box, line in lines
                    if box[2] > box[0] and box[3] > box[1] and not _covered(box, regions)
                    and (not needs_ocr or not _conflicts_with_recognized(box, layout))]
@@ -345,20 +394,21 @@ def recover_layout_text(pages, pdf_pages, scales, model_manager, ocr_config, ima
         if needs_ocr:
             missing = [(box, line) for box, line in missing if _has_foreground_ink(image, box)]
         groups = _paragraphs(missing, join_fragments=needs_ocr)
+        existing_items = len(layout)
         text_regions.extend(
             (min(box[0] for box, _ in group), min(box[1] for box, _ in group),
              max(box[2] for box, _ in group), max(box[3] for box, _ in group))
             for group in groups if len(group) > 1
         )
         for group in groups:
-            boxes, lines = zip(*group)
+            boxes, group_lines = zip(*group)
             box = (min(b[0] for b in boxes), min(b[1] for b in boxes),
                    max(b[2] for b in boxes), max(b[3] for b in boxes))
             order = _reading_order(box, anchors, text_anchors)
             if needs_ocr:
                 h, w = image.shape[:2]
                 spans = get_ocr_result_list(
-                    lines, (0, 0, 0, 0, w, h, w, h), True, image, page["lang"], "text", order,
+                    group_lines, (0, 0, 0, 0, w, h, w, h), True, image, page["lang"], "text", order,
                 )
             else:
                 spans = [
@@ -380,13 +430,33 @@ def recover_layout_text(pages, pdf_pages, scales, model_manager, ocr_config, ima
                 layout.append({"category_id": CategoryId.Text, "poly": _poly(box), "score": 1.0,
                                "original_label": "text", "original_order": order})
                 layout.extend(spans)
+        if needs_ocr:
+            additions = {id(item) for item in layout[existing_items:]} if replaced else set()
+            scanned_pages.append((page, lines, replaced, additions))
     return scanned_pages, image_ocr
 
 
 def recover_unread_body_lines(scanned_pages, recognize, ocr_config):
     pending = []
-    for page, lines in scanned_pages:
+    for page, lines, replaced, additions in scanned_pages:
         layout = page["layout_res"]
+        rejected = []
+        confirmed = 0
+        for index, item in replaced:
+            bounds = _bounds(item['poly'])
+            recognized = sum(candidate['category_id'] == CategoryId.OcrText
+                             and id(candidate) in additions and bool(candidate.get('text', '').strip())
+                             and _covered(_bounds(candidate['poly']), [bounds]) for candidate in layout)
+            if recognized < 6:
+                layout.insert(index - confirmed, item)
+                rejected.append(bounds)
+            else:
+                confirmed += 1
+        if rejected:
+            layout[:] = [item for item in layout if id(item) not in additions
+                         or not _covered(_bounds(item['poly']), rejected)]
+        if confirmed:
+            _attach_recovered_row_fragments(layout, additions)
         read = [_bounds(item["poly"]) for item in layout
                 if item["category_id"] == CategoryId.OcrText
                 and not item.get("unassigned_text") and item.get("text", "").strip()]
@@ -429,3 +499,27 @@ def recover_unread_body_lines(scanned_pages, recognize, ocr_config):
         for layout, spans in pending:
             layout.extend(span for span in spans
                           if span["category_id"] == CategoryId.OcrText and span["text"].strip())
+
+
+def _attach_recovered_row_fragments(layout, additions):
+    bodies = [(item, _bounds(item['poly'])) for item in layout
+              if id(item) in additions and item['category_id'] == CategoryId.Text]
+    anchors = [(item, _bounds(item['poly'])) for item in layout
+               if id(item) in additions and item.get('layout_recovered_text')
+               and item['category_id'] == CategoryId.OcrText and item.get('text', '').strip()]
+    for item in layout:
+        if (id(item) not in additions or not item.get('unassigned_text')
+                or item['category_id'] != CategoryId.OcrText
+                or item['score'] < 0.9 or not item.get('text', '').strip()):
+            continue
+        x0, y0, x1, y1 = _bounds(item['poly'])
+        owners = [body for body, (l, t, r, b) in bodies if l <= x0 < x1 <= r and t <= y0 < y1 <= b
+                  and any(span.get('original_order') == body.get('original_order')
+                          and l <= a < c <= r and t <= u < v <= b
+                          and 0 <= max(x0 - c, a - x1) <= 1.5 * max(y1 - y0, v - u)
+                          and min(y1, v) - max(y0, u) >= 0.7 * max(y1 - y0, v - u)
+                          for span, (a, u, c, v) in anchors)]
+        if len(owners) == 1:
+            item.pop('unassigned_text')
+            item['layout_recovered_text'] = True
+            item['original_order'] = owners[0].get('original_order')

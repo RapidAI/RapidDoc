@@ -2,7 +2,10 @@ import pytest
 
 from rapid_doc.backend.pipeline.analyze_utils import _native_row_gaps, _without_native_rows
 from rapid_doc.backend.pipeline.layout_recovery import _conflicts_with_recognized, _native_lines
-from rapid_doc.backend.pipeline.layout_recovery import _has_foreground_ink, _between_layout_blocks
+from rapid_doc.backend.pipeline.layout_recovery import (
+    _attach_recovered_row_fragments, _between_layout_blocks, _has_foreground_ink,
+    _prose_media, _poly, recover_unread_body_lines,
+)
 from rapid_doc.backend.utils.utils import filter_overlap_boxes
 from rapid_doc.utils.span_block_fix import fill_spans_in_blocks
 import numpy as np
@@ -95,6 +98,53 @@ from rapid_doc.utils.span_pre_proc import (
     remove_overlaps_low_confidence_spans,
     remove_overlaps_min_spans,
 )
+
+
+def test_scanned_prose_only_releases_weak_unstructured_media():
+    media = {'category_id': CategoryId.ImageBody, 'original_label': 'image', 'score': 0.4,
+             'poly': [0, 0, 440, 0, 440, 900, 0, 900]}
+    lines = [((30, y, 330, y + 10), None) for y in range(50, 650, 30)]
+    assert _prose_media([media], lines, 1000, 1000) == {id(media)}
+    assert not _prose_media([media], lines[:5], 1000, 1000)
+    assert not _prose_media([dict(media, score=0.8)], lines, 1000, 1000)
+    assert not _prose_media([dict(media, original_label='chart')], lines, 1000, 1000)
+    body = dict(media, category_id=CategoryId.Text, original_label='text')
+    assert not _prose_media([media, body], lines, 1000, 1000)
+    table = dict(media, category_id=CategoryId.TableBody, original_label='table')
+    table['html'] = '<table>' + '<tr><td>A</td><td>Value</td></tr>' * 8 + '</table>'
+    assert _prose_media([table], lines, 1000, 1000) == {id(table)}
+    table['html'] = '<table>' + '<tr><td>Item</td><td>Value</td></tr>' * 8 + '</table>'
+    assert not _prose_media([table], lines, 1000, 1000)
+
+
+def test_recovered_row_only_takes_reliable_fragment_inside_unique_body():
+    def item(category, box, **fields):
+        return dict(category_id=category, poly=_poly(box), original_order=3, **fields)
+
+    body = item(CategoryId.Text, (10, 0, 100, 90))
+    anchor = item(CategoryId.OcrText, (10, 70, 20, 80),
+                  text='Label', layout_recovered_text=True)
+    fragment = item(CategoryId.OcrText, (30, 70, 100, 80),
+                    text='Value', unassigned_text=True, score=.98)
+    lower = item(CategoryId.OcrText, (30, 81, 100, 90),
+                 text='Other row', unassigned_text=True, score=.99)
+    layout = [body, anchor, fragment, lower]
+    before = [dict(entry) for entry in layout]
+    ids = {id(entry) for entry in layout}
+    _attach_recovered_row_fragments(layout, ids - {id(body)})
+    assert layout == before
+    _attach_recovered_row_fragments(layout, ids)
+    assert not fragment.get('unassigned_text')
+    assert fragment['original_order'] == anchor['original_order']
+    assert lower == before[-1]
+
+
+def test_scanned_prose_keeps_media_when_recognition_does_not_confirm_it():
+    media = {'category_id': CategoryId.ImageBody, 'poly': [0, 0, 400, 0, 400, 900, 0, 900]}
+    recovered = {'category_id': CategoryId.Text, 'poly': [20, 20, 300, 20, 300, 500, 20, 500]}
+    page = {'layout_res': [recovered], 'ocr_res_list': []}
+    recover_unread_body_lines([(page, [], [(0, media)], {id(recovered)})], None, {})
+    assert page['layout_res'] == [media]
 
 
 @pytest.mark.parametrize("category,field", [
