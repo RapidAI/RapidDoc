@@ -215,6 +215,7 @@ def _build_config():
     }
 
     table_config = {
+        # "fallback_model_type": "table_transformer",
         # "use_rule_table": True, # 非 OCR PDF 的高置信度有线表格优先使用 PDFium 原生字符与矢量线解析
         # "rule_table_score_threshold": 0.90, # 规则 HTML 低于该分数时回退当前配置的表格模型
         # "custom_model": PaddleOCRVLTableModel(),
