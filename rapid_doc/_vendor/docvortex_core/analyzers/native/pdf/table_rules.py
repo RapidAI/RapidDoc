@@ -970,7 +970,9 @@ def _trailing_table_continuation_grid(source: _PageSource, prepared: _PreparedPa
     )
 
 
-def _native_multicolumn_grid_bboxes(source: _PageSource, em: float, region: BBox) -> list[BBox]:
+def _native_multicolumn_grid_bboxes(
+    source: _PageSource, em: float, region: BBox, *, bar_candidate: bool = False,
+) -> list[BBox]:
     """用完整连通网格证明表格，并要求图形候选实际跨越有字单元格。"""
     axis_lines = _transform_axis_lines(source.drawing_lines, source.page_size, 0)
     fragments = _build_fragments([line for line in source.lines if line.angle == 0], source.page_size)
@@ -1007,6 +1009,14 @@ def _native_multicolumn_grid_bboxes(source: _PageSource, em: float, region: BBox
         # 到完整连通网格中检查重复数据行，不要求第二行数据也已被图形裁框包含。
         if not region_bands or (len(region_bands) < 2 and region[3] - region[1] < 3 * em):
             continue
+        # Nearby labels can expand a bar candidate past an otherwise complete grid.
+        if (bar_candidate and _bbox_overlap_in_first(bbox, region) >= 0.9
+                and _bbox_overlap_in_first(region, bbox) >= 2 / 3
+                and any(len(first) >= 4 and sum(
+                    len(first) == len(second) and all(abs(a - b) <= tolerance for a, b in zip(first, second))
+                    for second in region_bands[index + 1:]
+                ) >= 2 for index, first in enumerate(region_bands))):
+            return [bbox]
         if any(
             len(first) == len(second) and all(abs(a - b) <= tolerance for a, b in zip(first, second))
             for index, first in enumerate(proven_bands)

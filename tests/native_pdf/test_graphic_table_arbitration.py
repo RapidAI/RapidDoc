@@ -77,6 +77,17 @@ def test_surrounding_table_is_not_sufficient_to_override_graphic(kind):
     assert _native_multicolumn_grid_bboxes(source, 9, region) == []
 
 
+@pytest.mark.parametrize("scale,left", [(1, 40), (1.5, 85), (.8, 110)])
+def test_bar_bounds_expanded_around_complete_grid_use_repeated_cells(scale, left):
+    source, table = _merged_grid(scale, left)
+    x0, y0, x1, y1 = table
+    expanded = (x0 - 10 * scale, y0 - 5 * scale, x1 + 40 * scale, y1 + 50 * scale)
+    assert not _native_multicolumn_grid_bboxes(source, 9 * scale, expanded)
+    assert _native_multicolumn_grid_bboxes(source, 9 * scale, expanded, bar_candidate=True)
+    too_large = (*expanded[:2], expanded[2] + 30 * scale, expanded[3])
+    assert not _native_multicolumn_grid_bboxes(source, 9 * scale, too_large, bar_candidate=True)
+
+
 @pytest.mark.parametrize("scale,left", [(1, 45), (1.5, 85), (.8, 110)])
 @pytest.mark.parametrize("horizontal", [True, False])
 @pytest.mark.parametrize("grid", [False, True])
@@ -107,6 +118,9 @@ def test_real_bar_charts_keep_graphic_classification(scale, left, horizontal, gr
     source = _source(stream.getvalue())
     assert graphics._detect_native_bar_graphics(source, 10 * scale)
     assert graphics._detect_strong_graphic_bboxes(source)
+    blocks = pipeline._analyze_page_source(source)
+    assert any(block["type"] == "image" for block in blocks)
+    assert not any(block["type"] == "table" for block in blocks)
 
 
 def test_byd_shareholder_table_preserves_all_rows():

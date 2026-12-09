@@ -1,5 +1,5 @@
 //! 旧多列闭合网格证明；图形跨有字物理列/带且覆盖充分时才排除。
-use super::path_graphics::{area, array, bbox, integer, num, overlap_smaller, union, Box4};
+use super::path_graphics::{area, array, bbox, integer, num, overlap_first, overlap_smaller, union, Box4};
 use super::table_native_candidate::sum;
 use crate::legacy_page::{invalid, limit, validate_tree, Work};
 use num_rational::BigRational;
@@ -361,6 +361,12 @@ fn occupied(
     Ok(cols.len())
 }
 pub(super) fn grids(p: &Prepared, region: &Box4, work: &mut Work) -> Result<Vec<Box4>, Error> {
+    grids_with_bar_evidence(p, region, false, work)
+}
+
+pub(super) fn grids_with_bar_evidence(
+    p: &Prepared, region: &Box4, bar_candidate: bool, work: &mut Work,
+) -> Result<Vec<Box4>, Error> {
     let tolerance = 2f64.max(0.25 * p.em);
     let mut output = Vec::new();
     for component in &p.components {
@@ -388,7 +394,7 @@ pub(super) fn grids(p: &Prepared, region: &Box4, work: &mut Work) -> Result<Vec<
             continue;
         }
         let mut proven: Vec<Vec<f64>> = Vec::new();
-        let mut region_bands = 0;
+        let mut region_bands = Vec::new();
         for band in component.windows(2) {
             let top = center(&p.rules[band[0]].b, 1);
             let bottom = center(&p.rules[band[1]].b, 1);
@@ -413,13 +419,35 @@ pub(super) fn grids(p: &Prepared, region: &Box4, work: &mut Work) -> Result<Vec<
                         >= 2
                     && occupied(p, &rows, &positions, Some(region), work)? >= 2
                 {
-                    region_bands += 1
+                    region_bands.push(proven.len());
                 }
                 proven.push(positions);
             }
         }
-        if region_bands == 0 || (region_bands < 2 && region.n[3] - region.n[1] < 3. * p.em) {
+        if region_bands.is_empty() || (region_bands.len() < 2 && region.n[3] - region.n[1] < 3. * p.em) {
             continue;
+        }
+        // Nearby labels can expand a bar candidate past an otherwise complete grid.
+        if bar_candidate && overlap_first(&b, region) >= 0.9 && overlap_first(region, &b) >= 2. / 3. {
+            for (i, &first) in region_bands.iter().enumerate() {
+                let first = &proven[first];
+                if first.len() < 4 {
+                    continue;
+                }
+                let mut repeated = 0;
+                for &second in &region_bands[i + 1..] {
+                    let second = &proven[second];
+                    work.charge(first.len() + 1)?;
+                    if first.len() == second.len()
+                        && first.iter().zip(second).all(|(a, b)| (a - b).abs() <= tolerance)
+                    {
+                        repeated += 1;
+                        if repeated == 2 {
+                            return Ok(vec![b]);
+                        }
+                    }
+                }
+            }
         }
         let mut same = false;
         for i in 0..proven.len() {
@@ -502,5 +530,43 @@ fn log(n: usize) -> usize {
         1
     } else {
         usize::BITS as usize - (n - 1).leading_zeros() as usize + 1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expanded_bar_bounds_require_repeated_occupied_columns() {
+        let bands: &[(i32, i32, &[i32])] = &[
+            (210, 240, &[40, 240, 440]),
+            (240, 260, &[40, 440]),
+            (260, 290, &[40, 150, 240, 440]),
+            (290, 320, &[40, 150, 240, 310, 440]),
+            (320, 350, &[40, 150, 240, 310, 440]),
+            (350, 380, &[40, 150, 240, 310, 440]),
+        ];
+        let mut drawing_lines: Vec<_> = [210, 240, 260, 290, 320, 350, 380]
+            .into_iter()
+            .map(|y| json!({"bbox": [40, y, 440, y]}))
+            .collect();
+        let mut lines = Vec::new();
+        for &(top, bottom, tracks) in bands {
+            for &x in tracks {
+                drawing_lines.push(json!({"bbox": [x, top, x, bottom]}));
+            }
+            for &x in &tracks[..tracks.len() - 1] {
+                lines.push(json!({"bbox": [x + 6, bottom - 18, x + 29, bottom - 8]}));
+            }
+        }
+        let source = json!({"page_size": [650, 800], "drawing_lines": drawing_lines, "lines": lines});
+        let mut work = Work(0);
+        let prepared = prepare(&source, 9., &mut work).unwrap();
+        let expanded = bbox(&json!([30, 205, 480, 430])).unwrap();
+        let too_large = bbox(&json!([30, 205, 510, 430])).unwrap();
+        assert!(grids(&prepared, &expanded, &mut work).unwrap().is_empty());
+        assert_eq!(grids_with_bar_evidence(&prepared, &expanded, true, &mut work).unwrap().len(), 1);
+        assert!(grids_with_bar_evidence(&prepared, &too_large, true, &mut work).unwrap().is_empty());
     }
 }

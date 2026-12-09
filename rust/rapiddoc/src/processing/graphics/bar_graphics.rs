@@ -178,7 +178,7 @@ pub(super) fn detect_source(source: &Value, v: &Value, work: &mut Work) -> Resul
             if grid.is_none() {
                 grid = Some(super::graphic_grid::prepare(source, em, work)?);
             }
-            if !super::graphic_grid::grids(grid.as_ref().unwrap(), &bounds, work)?.is_empty() {
+            if !super::graphic_grid::grids_with_bar_evidence(grid.as_ref().unwrap(), &bounds, true, work)?.is_empty() {
                 continue;
             }
             output.push(bounds.raw);

@@ -1978,7 +1978,7 @@ def _detect_native_bar_graphics(source: _PageSource, em: float) -> list[BBox]:
                     )
                 from .table_rules import _native_multicolumn_grid_bboxes
 
-                if _native_multicolumn_grid_bboxes(source, em, bounds):
+                if _native_multicolumn_grid_bboxes(source, em, bounds, bar_candidate=True):
                     # 跨越多个有字单元格的底色不能成为柱图；单格内的真实柱图仍保持图形。
                     continue
                 outputs.append(bounds)
