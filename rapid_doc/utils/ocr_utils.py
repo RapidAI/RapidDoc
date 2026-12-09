@@ -217,6 +217,18 @@ def update_det_boxes(dt_boxes, mfd_res):
     return new_dt_boxes
 
 
+def _distinct_ocr_rows(first, second):
+    x0, y0, x1, y1 = first
+    l, t, r, b = second
+    height = min(y1 - y0, b - t)
+    width = min(x1 - x0, r - l)
+    return (height > 0 and width >= 1.5 * max(y1 - y0, b - t)
+            and height >= .65 * max(y1 - y0, b - t)
+            and min(x1, r) - max(x0, l) >= .6 * width
+            and min(y1, b) - max(y0, t) <= .35 * height
+            and abs((y0 + y1) - (t + b)) >= 1.4 * height)
+
+
 def merge_overlapping_spans(spans):
     """
     Merges overlapping spans on the same line.
@@ -224,33 +236,26 @@ def merge_overlapping_spans(spans):
     :param spans: A list of span coordinates [(x1, y1, x2, y2), ...]
     :return: A list of merged spans
     """
-    # Return an empty list if the input spans list is empty
-    if not spans:
-        return []
-
-    # Sort spans by their starting x-coordinate
     spans.sort(key=lambda x: x[0])
-
-    # Initialize the list of merged spans
-    merged = []
+    clusters = []
     for span in spans:
-        # Unpack span coordinates
         x1, y1, x2, y2 = span
-        # If the merged list is empty or there's no horizontal overlap, add the span directly
-        if not merged or merged[-1][2] < x1:
-            merged.append(span)
+        if not clusters or clusters[-1][0][2] < x1:
+            clusters.append((span, [span]))
         else:
-            # If there is horizontal overlap, merge the current span with the previous one
-            last_span = merged.pop()
-            # Update the merged span's top-left corner to the smaller (x1, y1) and bottom-right to the larger (x2, y2)
-            x1 = min(last_span[0], x1)
-            y1 = min(last_span[1], y1)
-            x2 = max(last_span[2], x2)
-            y2 = max(last_span[3], y2)
-            # Add the merged span back to the list
-            merged.append((x1, y1, x2, y2))
+            last, members = clusters[-1]
+            members.append(span)
+            clusters[-1] = ((min(last[0], x1), min(last[1], y1),
+                             max(last[2], x2), max(last[3], y2)), members)
 
-    # Return the list of merged spans
+    merged = []
+    for bbox, members in clusters:
+        # A tall box can connect two rows through the initial Y-overlap grouping.
+        if any(_distinct_ocr_rows(first, second) for i, first in enumerate(members)
+               for second in members[i + 1:]):
+            merged.extend(members)
+        else:
+            merged.append(bbox)
     return merged
 
 

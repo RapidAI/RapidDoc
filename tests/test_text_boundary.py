@@ -96,3 +96,14 @@ def test_surrogates_are_removed_in_the_shared_line_rules():
     assert merge_para_with_text({"type": "text", "lines": [
         {"spans": [{"type": "text", "content": "a\ud800b"}]},
     ]}) == "ab"
+def test_ocr_merge_keeps_adjacent_rows_with_a_bridging_box():
+    from rapid_doc.utils.ocr_utils import bbox_to_points, merge_det_boxes, points_to_bbox
+
+    upper = (10, 10, 210, 30)
+    lower = (10, 31, 210, 51)
+    bridge = (200, 14, 240, 47)
+    boxes = [bbox_to_points(box) for box in (upper, lower, bridge)]
+    assert {tuple(points_to_bbox(box)) for box in merge_det_boxes(boxes)} == {upper, lower, bridge}
+
+    same_row = [bbox_to_points(box) for box in (upper, (205, 11, 255, 31))]
+    assert [tuple(points_to_bbox(box)) for box in merge_det_boxes(same_row)] == [(10, 10, 255, 31)]

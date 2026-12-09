@@ -162,7 +162,20 @@ fn ordered(mut q: Vec<Quad>, work: &mut Work) -> Result<Vec<Quad>, Error> {
     }
     Ok(q)
 }
-fn merge(q: Vec<Quad>) -> Vec<Quad> {
+fn distinct_ocr_rows(first: B, second: B) -> bool {
+    let [x0, y0, x1, y1] = first.map(|n| n.v);
+    let [l, t, r, b] = second.map(|n| n.v);
+    let height = (y1 - y0).min(b - t);
+    let width = (x1 - x0).min(r - l);
+    height > 0.
+        && width >= 1.5 * (y1 - y0).max(b - t)
+        && height >= 0.65 * (y1 - y0).max(b - t)
+        && x1.min(r) - x0.max(l) >= 0.6 * width
+        && y1.min(b) - y0.max(t) <= 0.35 * height
+        && ((y0 + y1) - (t + b)).abs() >= 1.4 * height
+}
+
+fn merge(q: Vec<Quad>, work: &mut Work) -> Result<Vec<Quad>, Error> {
     let (mut aligned, mut angled) = (Vec::new(), Vec::new());
     for p in q {
         if angle(&p) {
@@ -201,9 +214,10 @@ fn merge(q: Vec<Quad>) -> Vec<Quad> {
             .lt(bounds[2].sub(bounds[0]))
         {
             line.sort_by(|a, b| a[0].v.partial_cmp(&b[0].v).unwrap());
-            let mut merged: Vec<B> = Vec::new();
+            let mut merged: Vec<(B, Vec<B>)> = Vec::new();
             for b in line {
-                if let Some(last) = merged.last_mut().filter(|l| !l[2].lt(b[0])) {
+                if let Some((last, members)) = merged.last_mut().filter(|(l, _)| !l[2].lt(b[0])) {
+                    members.push(b);
                     for i in 0..4 {
                         last[i] = if i < 2 {
                             last[i].min(b[i])
@@ -212,16 +226,32 @@ fn merge(q: Vec<Quad>) -> Vec<Quad> {
                         };
                     }
                 } else {
-                    merged.push(b);
+                    merged.push((b, vec![b]));
                 }
             }
-            out.extend(merged.into_iter().map(points));
+            for (bbox, members) in merged {
+                let mut distinct_rows = false;
+                'pairs: for (i, &first) in members.iter().enumerate() {
+                    for &second in &members[i + 1..] {
+                        work.charge(1)?;
+                        if distinct_ocr_rows(first, second) {
+                            distinct_rows = true;
+                            break 'pairs;
+                        }
+                    }
+                }
+                if distinct_rows {
+                    out.extend(members.into_iter().map(points));
+                } else {
+                    out.push(points(bbox));
+                }
+            }
         } else {
             out.extend(line.into_iter().map(points));
         }
     }
     out.append(&mut angled);
-    out
+    Ok(out)
 }
 fn cut(q: Vec<Quad>, masks: &[B], work: &mut Work) -> Result<Vec<Quad>, Error> {
     if masks.is_empty() {
@@ -274,7 +304,7 @@ pub fn boxes(request: &Value) -> Result<Value, Error> {
     validate_tree(request)?;
     let mut work = Work(0);
     Ok(json!(cut(
-        merge(ordered(quads(&request["boxes"])?, &mut work)?),
+        merge(ordered(quads(&request["boxes"])?, &mut work)?, &mut work)?,
         &masks(&request["masks"])?,
         &mut work
     )?))
@@ -357,7 +387,7 @@ pub fn plan(request: &Value) -> Result<Value, Error> {
     let mut processed = Vec::new();
     for (job, result) in jobs.iter().zip(results) {
         let mut q = cut(
-            merge(ordered(quads(result)?, &mut work)?),
+            merge(ordered(quads(result)?, &mut work)?, &mut work)?,
             &masks(&job["masks"])?,
             &mut work,
         )?;
@@ -427,6 +457,22 @@ pub fn plan(request: &Value) -> Result<Value, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merge_preserves_distinct_rows_and_still_joins_one_row() {
+        let quad = |b: [f64; 4]| points(b.map(N::np));
+        let upper = quad([10., 10., 210., 30.]);
+        let bridge = quad([200., 14., 240., 47.]);
+        let lower = quad([10., 31., 210., 51.]);
+        assert_eq!(
+            merge(vec![upper, lower, bridge], &mut Work(0)).unwrap(),
+            vec![upper, lower, bridge]
+        );
+        assert_eq!(
+            merge(vec![upper, quad([205., 11., 255., 31.])], &mut Work(0)).unwrap(),
+            vec![quad([10., 10., 255., 31.])]
+        );
+    }
 
     #[test]
     fn partial_native_region_recognizes_only_missing_row() {
