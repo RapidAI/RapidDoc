@@ -185,8 +185,12 @@ def test_unique_background_foreground_marginal_is_kept_but_repeated_header_is_no
     assert all(page.remaining_lines[1].semantic_type is None for page in pages)
 
 
-@pytest.mark.parametrize('owned_foreground', [True, False])
-def test_image_overlap_preserves_owned_foreground_through_final_markdown(tmp_path, owned_foreground):
+@pytest.mark.parametrize(('ownership', 'keep_text'), [
+    ('native', True),
+    ('ocr_layout', True),
+    ('unowned', False),
+])
+def test_image_overlap_preserves_owned_foreground_through_final_markdown(tmp_path, ownership, keep_text):
     from rapid_doc.model.docvortex_adapter import convert_docvortex_layout
     from rapid_doc.backend.pipeline.model_json_to_middle_json import page_model_info_to_page_info
     from rapid_doc.backend.pipeline.para_split import para_split
@@ -198,10 +202,12 @@ def test_image_overlap_preserves_owned_foreground_through_final_markdown(tmp_pat
         {'type':'image', 'bbox':[0,0,1,1], 'content':''},
         {'type':'text', 'bbox':[.4,.75,.9,.8], 'content':'Email: example@example.test'},
     ], 600, 800)
-    if not owned_foreground:
+    if ownership != 'native':
         layout[1].pop('native_text_region')
     layout.append({'category_id':CategoryId.OcrText, 'poly':layout[1]['poly'],
-                   'text':'Email: example@example.test', 'score':1, 'original_order':1, 'original_label':'text'})
+                   'text':'Email: example@example.test', 'score':1,
+                   'original_order':None if ownership == 'unowned' else layout[1]['original_order'],
+                   'original_label':'text'})
     image = Image.new('RGB', (600, 800), '#739ac4')
     page = page_model_info_to_page_info(
         {'layout_dets':layout}, {'img_pil':image,'scale':1}, {'size':(600,800),'ori_image_list':[]},
@@ -209,5 +215,5 @@ def test_image_overlap_preserves_owned_foreground_through_final_markdown(tmp_pat
     para_split([page])
     markdown = union_make([page], MakeMode.MM_MD, 'images')
     image.close()
-    assert ('example@example.test' in markdown) is owned_foreground
+    assert ('example@example.test' in markdown) is keep_text
     assert '![' in markdown
