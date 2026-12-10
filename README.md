@@ -120,7 +120,7 @@ result = parser("document.pdf")
 
 ### 1. OmniDocBench
 
-RapidDoc 在 OmniDocBench v1.6 全量 1,651 页上使用默认模型组合，版面用 PP-DocLayoutV4，OCR 用 PP-OCRv6 Small，公式用 PP-FormulaNet Plus-M，表格用 LynxTSR。
+RapidDoc 在 OmniDocBench v1.6 全量 1,651 页上使用默认模型组合，版面用 PP-DocLayoutV4，OCR 用 PP-OCRv6 Small，公式用 PP-FormulaNet_plus-M，表格用 LynxTSR。
 
 <table style="width:100%; border-collapse: collapse;">
     <caption>Comprehensive evaluation of document parsing on OmniDocBench (v1.6_full)</caption>
@@ -509,8 +509,6 @@ RapidDoc 在 OmniDocBench v1.6 全量 1,651 页上使用默认模型组合，版
 ### 安装与使用原 Python 实现
 
 以下安装命令使用 `rapid-doc`，不会安装新的 Rust 引擎；Rust 引擎的 Python 绑定请参阅 [Python SDK 文档](bindings/python/README.md)。
-
-PDF 表格默认使用 [LynxTSR FP32](docs/lynxtsr.md)。可通过 `table_config={"model_type": "unet_slanet_plus"}` 选择原有的 UNet 和 SLANet Plus 组合。
 
 #### 使用pip安装
 ```bash
