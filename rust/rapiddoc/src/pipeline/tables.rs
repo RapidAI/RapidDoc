@@ -506,6 +506,7 @@ impl Engine {
         mut rows: Value,
         fill: &Value,
         formulas: &Value,
+        recover_without_boxes: bool,
         resolve: &mut Resolver<'_>,
     ) -> Result<Option<(Vec<u8>, Value)>, Error> {
         if rows.is_null() || array(&rows)?.is_empty() {
@@ -513,7 +514,7 @@ impl Engine {
             let raw = self
                 .models
                 .with_lazy("detector", resolve, |m| m.detect_table_png(&source))?;
-            if raw.is_empty() {
+            if raw.is_empty() && !recover_without_boxes {
                 return Ok(None);
             }
             let boxes = op(
@@ -521,13 +522,20 @@ impl Engine {
                 json!({"boxes":wire(&raw.iter().map(|d|d.points).collect::<Vec<_>>())?,"masks":formulas}),
             )?;
             if array(&boxes)?.is_empty() {
-                return Err(error(
-                    "Legacy full OCR cannot recognize an empty list after formula cutting",
-                ));
-            }
-            rows = self.table_rows(&source, &boxes, true, resolve)?;
-            if array(&rows)?.is_empty() {
-                return Ok(None);
+                if !recover_without_boxes {
+                    return Err(error(
+                        "Legacy full OCR cannot recognize an empty list after formula cutting",
+                    ));
+                }
+                rows = json!([[], [], []]);
+            } else {
+                rows = self.table_rows(&source, &boxes, true, resolve)?;
+                if array(&rows)?.is_empty() {
+                    if !recover_without_boxes {
+                        return Ok(None);
+                    }
+                    rows = json!([[], [], []]);
+                }
             }
         }
         let payload = table_hints::payload(
@@ -543,13 +551,14 @@ impl Engine {
         role: &str,
         variant: &str,
         excluded: &[String],
+        lynxtsr_ocr_refine: bool,
         resolve: &mut Resolver<'_>,
         timings: &mut Timings,
     ) -> Result<(Value, Option<Grid>), Error> {
         // table_model already prepared and validated this common payload.
         // Reapplying empty image/formula hints only copied rows and performed
         // another lossless PNG round trip for every candidate.
-        if variant == "table-transformer" {
+        if matches!(variant, "table-transformer" | "lynxtsr") {
             let (width, height) = table_direction::dimensions(png)?;
             let mut tokens = vec![];
             for (i, b) in array(&rows[0])?.iter().enumerate() {
@@ -586,7 +595,7 @@ impl Engine {
                         text: rows[1][i]
                             .as_str()
                             .map(crate::processing::inline_output::unescape_html)
-                            .ok_or_else(|| error("Invalid TATR OCR text"))?,
+                            .ok_or_else(|| error("Invalid table OCR text"))?,
                         block_num: 0,
                         line_num: i,
                         span_num: 0,
@@ -595,10 +604,24 @@ impl Engine {
                 }
             }
             let started = std::time::Instant::now();
-            let mut cells = self
-                .models
-                .with_lazy(role, resolve, |m| m.transformer_cells_png(png, &tokens))?;
-            timings.add("table_transformer", started, 1);
+            let mut cells = if variant == "lynxtsr" {
+                self.models.lynxtsr_cells(role, &format!("{role}_head"), resolve, png, &tokens)?
+            } else {
+                self.models.with_lazy(role, resolve, |m| m.transformer_cells_png(png, &tokens))?
+            };
+            timings.add(if variant == "lynxtsr" { "lynxtsr" } else { "table_transformer" }, started, 1);
+            if variant == "lynxtsr" && lynxtsr_ocr_refine {
+                let started = std::time::Instant::now();
+                rapiddoc_inference::lynxtsr::refine_cell_text(
+                    png, &mut cells, &tokens, excluded, |images| {
+                        let results = self.models.with_lazy("recognizer", resolve, |model| {
+                            model.recognize_images(images, 6)
+                        })?;
+                        Ok(results.into_iter().map(|result| (result.text, result.confidence)).collect())
+                    },
+                )?;
+                timings.add("lynxtsr_ocr_refine", started, 1);
+            }
             cells.sort_by_key(|c| (c.row_nums[0], c.column_nums[0]));
             let nrows = cells
                 .iter()
@@ -907,6 +930,7 @@ impl Engine {
             rows,
             &hints["fill_images"],
             &hints["formulas"],
+            r.table_variant == "lynxtsr" && r.lynxtsr_ocr_refine,
             resolve,
         )?
         else {
@@ -1338,6 +1362,7 @@ impl Engine {
                     },
                     if route == "wired" { "unet" } else { variant },
                     excluded,
+                    r.lynxtsr_ocr_refine,
                     resolve,
                     timings,
                 )?;
@@ -1392,7 +1417,7 @@ impl Engine {
             };
             candidates.remove(selected.as_str()).unwrap()
         } else {
-            self.structure(&png, &rows, role, variant, excluded, resolve, timings)?
+            self.structure(&png, &rows, role, variant, excluded, r.lynxtsr_ocr_refine, resolve, timings)?
         };
         let mut candidate = candidate_html(op("normalize_legacy_table_html", html))?;
         if candidate.rejected.is_none() {

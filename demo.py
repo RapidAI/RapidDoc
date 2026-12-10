@@ -223,8 +223,8 @@ def _build_config():
         # 注：文字版pdf可以使用pypdfium2提取到表格内图片，扫描版或图片需要使用PP_DOCLAYOUT_PLUS_L/PP_DOCLAYOUTV2版面识别模型，才能识别到表格内的图片
         # "skip_text_in_image": True, # 是否跳过表格里图片中的文字（如表格单元格中嵌入的图片、图标、扫描底图等）
 
-        # "model_type": TableModelType.SLANETPLUS,
-        # "model_type": TableModelType.UNET_SLANET_PLUS,  # （默认） 有线表格使用unet，无线表格使用slanet_plus
+        # "model_type": TableModelType.LYNXTSR,
+        # "model_type": TableModelType.UNET_SLANET_PLUS,  # 有线表格使用unet，无线表格使用slanet_plus
         # "model_type": TableModelType.UNET_TATR,  # 有线 UNet，无线原版 TATR，低置信度时双跑选优。
         # "model_type": TableModelType.UNET_UNITABLE, # 有线表格使用unet，无线表格使用unitable
         # "model_type": TableModelType.UNITABLE,

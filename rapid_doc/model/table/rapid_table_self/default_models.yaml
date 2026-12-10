@@ -10,6 +10,13 @@ table_transformer:
   model_dir_or_path: https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/table/table_transformer_v1_1_all.onnx
   SHA256: 2c361306169b92b8fdf1ae677b0bbcc5111503729b598c388e5ef20237dc9085
 
+lynxtsr:
+  model_dir_or_path: https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/table/lynxtsr
+  cache_subdir: lynxtsr
+  SHA256:
+    eyes_splitter.onnx: 49fce9ac7aed286352c6590e5e3fd954039b309ada764f92d6a0c49566402198
+    head.onnx: f1e88cd6255c7083ce0a49fbd0210949686a0be921984e21e5507d9b114103bb
+
 slanet_plus:
   model_dir_or_path: https://www.modelscope.cn/models/RapidAI/RapidTable/resolve/v2.0.0/slanet-plus.onnx
   SHA256: d57a942af6a2f57d6a4a0372573c696a2379bf5857c45e2ac69993f3b334514b

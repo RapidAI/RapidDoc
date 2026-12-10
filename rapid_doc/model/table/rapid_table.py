@@ -57,7 +57,7 @@ class RapidTableModel(object):
             engine_cfg.update(table_config['engine_cfg'])
         self.use_compare_table = table_config.get('use_compare_table') if table_config else False
         self.cls_conf_threshold = table_config.get('cls_conf_threshold', 0.9) if table_config else 0.9
-        self.model_type = table_config.get("model_type", ModelType.UNET_SLANET_PLUS)
+        self.model_type = table_config.get("model_type", ModelType.LYNXTSR)
         if isinstance(self.model_type, str):
             self.model_type = ModelType('slanet_plus' if self.model_type == 'slanet-plus' else self.model_type)
         self.fallback_model_type = getattr(table_config.get('fallback_model_type'), 'value', table_config.get('fallback_model_type'))
@@ -70,7 +70,8 @@ class RapidTableModel(object):
         loss = self.fallback_text_loss_threshold
         if isinstance(loss, bool) or not isinstance(loss, (int, float)) or not 0 <= loss <= 1:
             raise ValueError('fallback_text_loss_threshold must be between 0 and 1')
-        supported = ('unet_slanet_plus', 'unet_tatr', 'slanet_plus', 'slanet-plus', 'unet', 'table_transformer', 'img2table')
+        supported = ('unet_slanet_plus', 'unet_tatr', 'slanet_plus', 'slanet-plus', 'unet',
+                     'table_transformer', 'lynxtsr', 'img2table')
         if self.fallback_model_type is not None and self.fallback_model_type not in supported:
             raise ValueError(f'Unsupported fallback_model_type: {self.fallback_model_type}')
         self._fallback_config = dict(table_config)
@@ -128,6 +129,8 @@ class RapidTableModel(object):
             self.table_model = RapidTable(input_args)
             if self.model_type in (ModelType.SLANETPLUS, ModelType.TABLE_TRANSFORMER):
                 self.table_model.cross_cell_ocr = self.ocr_engine
+            if self.model_type == ModelType.LYNXTSR and table_config.get('lynxtsr_ocr_refine', True):
+                self.table_model.cross_cell_ocr = self.ocr_engine
             if self.model_type == ModelType.UNET:
                 self._attach_wired_ocr_engine(self.table_model)
 
@@ -167,7 +170,8 @@ class RapidTableModel(object):
 
     def predict(self, image, ocr_result=None, fill_image_res=None, mfd_res=None, skip_text_in_image=True, skip_table_orientation=None, table_class=None, table_class_score=1.0, *, vector_lines=(), _allow_table_split=True):
         bgr_image = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
-        if (self.model_type in (ModelType.TABLE_TRANSFORMER, ModelType.IMG2TABLE) or self.fallback_model_type is not None or self.fallback_to_text) and ocr_result is not None:
+        if (self.model_type in (ModelType.TABLE_TRANSFORMER, ModelType.LYNXTSR, ModelType.IMG2TABLE)
+                or self.fallback_model_type is not None or self.fallback_to_text) and ocr_result is not None:
             # Formula/image placeholders must not mutate externally supplied OCR.
             ocr_result = deepcopy(ocr_result)
             ocr_result = [list(part) for part in ocr_result]
@@ -203,7 +207,7 @@ class RapidTableModel(object):
                 ocr_result = None
 
         if not ocr_result:
-            if self.model_type == ModelType.TABLE_TRANSFORMER:
+            if self.model_type in (ModelType.TABLE_TRANSFORMER, ModelType.LYNXTSR):
                 ocr_result = [[], [], []]
             else:
                 return None
@@ -305,7 +309,8 @@ class RapidTableModel(object):
                 config['model_dir_or_path'] = config.pop('fallback_model_dir_or_path', None)
                 self._fallback_model = RapidTableModel(self.ocr_engine, config)
                 self._fallback_model._collect_evidence = True
-            alternative = self._fallback_model._structure(bgr_image, ocr_result)
+            fallback_protected = protected if self.fallback_model_type == 'lynxtsr' else {}
+            alternative = self._fallback_model._structure(bgr_image, ocr_result, **fallback_protected)
             second = quality(alternative, ocr_result, excluded)
             backup = structure_evidence(alternative, ocr_result, excluded)
             alternative_grid = grid_evidence(getattr(alternative, 'grid', None), ocr_result, excluded)
@@ -521,7 +526,7 @@ class RapidTableModel(object):
         try:
             if self.model_type == ModelType.IMG2TABLE:
                 return normalize_table_html_cell_text(self.img2table_model.predict(bgr_image, ocr_result))
-            if self.model_type == ModelType.TABLE_TRANSFORMER:
+            if self.model_type in (ModelType.TABLE_TRANSFORMER, ModelType.LYNXTSR):
                 # The PDF/OCR pipeline escapes text once. XML serialization will
                 # escape it again, so restore raw text only at this boundary.
                 ocr_result = [ocr_result[0], [unescape(str(text)) for text in ocr_result[1]], ocr_result[2]]

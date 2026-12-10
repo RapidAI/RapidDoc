@@ -38,7 +38,7 @@ let result = engine.parse("document.pdf", &ParseOptions::default())?;
 println!("{}", result.markdown.as_str().unwrap_or(""));
 ```
 
-`Config` defaults match Python: auto parsing, 64 pages per window, 200 DPI, formula/table enabled, V3 layout, M formulas, UNET+SLANet tables and no fallback model. Legacy configuration maps remain available as `layout_config`, `ocr_config`, `formula_config`, `table_config`, `image_config`; model aliases, validation and session settings are shared rather than reimplemented per language.
+`Config` defaults match the Python binding: auto parsing, 64 pages per window, 200 DPI, formula and table recognition enabled, V4 layout, M formulas, LynxTSR FP32 tables, and model fallback disabled. The SDKs share model aliases, validation, session settings, and the `layout_config`, `ocr_config`, `formula_config`, `table_config` and `image_config` configuration maps.
 
 `ParseOptions.end_page` is exclusive. Python's inclusive `end_page_id` is converted at its adapter. `image_dir_name` and `draw_layout`/`draw_span`/`draw_line_sort` control output references and optional vector PDFs. Result fields include Markdown, middle data, content list, images and drawings; the SDK returns data without imposing a filesystem writer. `Middle` retains the typed Office tree or PDF tree until serialization; images retain their Vec/Arc ownership without an additional copy.
 

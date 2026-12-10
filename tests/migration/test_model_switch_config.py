@@ -18,7 +18,9 @@ class ModelSwitching(unittest.TestCase):
         self.assertEqual(models['layout_model'].model_id,'layout')
         self.assertEqual(r.CATALOG['defaults']['layout'], 'pp_doclayoutv4')
         self.assertEqual(models['formula_model'].model_id,'formula')
-        self.assertEqual(models['table_variant'],'unet-slanet-plus')
+        self.assertEqual(models['table_variant'],'lynxtsr')
+        self.assertEqual(models['table_model'].model_id,'lynxtsr_splitter')
+        self.assertEqual(models['table_model_head'].model_id,'lynxtsr_head')
         models=r.load_models({'model_type':'pp_doclayoutv2','model_dir_or_path':'custom-layout.onnx'},
             {},{'model_type':'pp_formulanet_plus_l','model_dir_or_path':'custom-formula.onnx'},
             {'model_type':'table_transformer','model_dir_or_path':'custom-table.onnx'})
@@ -65,7 +67,7 @@ class ModelSwitching(unittest.TestCase):
             'fallback_model_type': 'unet_tatr',
             'fallback_model_dir_or_path': 'fallback-wireless.onnx',
         })
-        self.assertEqual(models['table_variant'], 'unet-slanet-plus')
+        self.assertEqual(models['table_variant'], 'lynxtsr')
         self.assertEqual(models['fallback_table_variant'], 'unet-table-transformer')
         self.assertEqual(models['fallback_table_model'].model_id, 'table_transformer_v1_1_all')
         self.assertEqual(models['fallback_table_model'].override, 'fallback-wireless.onnx')

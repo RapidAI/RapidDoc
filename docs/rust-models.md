@@ -49,7 +49,7 @@ result = engine("example.pdf")
 完整 PDF 版面默认使用 `pp_doclayoutv4`（OmniDocAI 权重，RapidDoc 前后处理），也可选择 `pp_doclayoutv3`、`pp_doclayoutv2` 或 `docvortex_rule`。
 `pp_doclayout_plus_l` 可通过模型加载器与独立版面检测接口使用；其模型没有阅读顺序，Python 对应的 XY-cut 分支此前暂缓迁移，本次确认继续暂缓，因此不会拿检测框顺序替代阅读顺序。PDF 入口会明确提示这一限制。
 公式可选 `pp_formulanet_plus_s`、`pp_formulanet_plus_m`、`pp_formulanet_plus_l`。
-表格默认使用 `unet_slanet_plus`。设置 `table_config={"model_type": "unet_tatr"}` 时，有线表走 UNet，无线表走 Table Transformer。也可单独使用 `unet`、`slanet_plus` 或 `table_transformer`。
+表格默认使用 [`lynxtsr`](lynxtsr.md)。可显式选择 `unet_slanet_plus`、`unet`、`slanet_plus` 或 `table_transformer`。设置 `table_config={"model_type": "unet_tatr"}` 时，有线表走 UNet，无线表走 Table Transformer。
 各模型原有 `model_dir_or_path` 显式路径仍可使用。
 
 `docvortex_ocr` 使用原生 PDF 规则优先；未接纳时尝试 OCR 整词和图像线段。
@@ -59,7 +59,6 @@ result = engine("example.pdf")
 `use_word_box=False`（以及空值），与省略参数一致；当前生产表格链路尚未接入
 `True` 所需的原生及 OCR 字符框拆分，不会把启用请求静默当作关闭处理。
 
-默认仍为 V3、M、`unet_slanet_plus` 和 `docvortex`，不会因接入新模型而改变。
 现有 CUDA 图优化继续按已验证的默认权重哈希启用；新增模型先使用原始 ONNX 图，不套用其他规格的图改写。
 
 可选的备用模型与文字回退配置见 [表格回退](table-fallback.md)。独立 Python 和 Rust 接口配置一致，两个开关均默认关闭。

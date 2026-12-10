@@ -143,6 +143,7 @@ impl Config {
             "threshold":l.get("conf_thresh").filter(|v|v.as_f64().is_some_and(|n|n!=0.)).unwrap_or(&json!(0.3)),
             "markdown_ignore_labels":l.get("markdown_ignore_labels"),"use_det_mode":o.get("use_det_mode").unwrap_or(&json!("auto")),
             "table_force_ocr":t.get("force_ocr").and_then(Value::as_bool).unwrap_or(false),
+            "lynxtsr_ocr_refine":t.get("lynxtsr_ocr_refine").and_then(Value::as_bool).unwrap_or(true),
             "extract_original_image":i.get("extract_original_image").unwrap_or(&json!(false)),
             "image_ocr":i.get("ocr_enable").unwrap_or(&json!(false)),
             "extract_original_image_iou_thresh":i.get("extract_original_image_iou_thresh").unwrap_or(&json!(0.9)),

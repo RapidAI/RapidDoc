@@ -91,6 +91,7 @@ pub struct Request {
     pub cls_conf_threshold: f64,
     pub rule_table_score_threshold: f64,
     pub table_force_ocr: bool,
+    pub lynxtsr_ocr_refine: bool,
     pub extract_original_image: bool,
     pub image_ocr: bool,
     pub extract_original_image_iou_thresh: f64,
@@ -130,7 +131,7 @@ impl Default for Request {
             native_only: false,
             lang: Some("ch".into()),
             use_det_mode: "auto".into(),
-            table_variant: "unet-slanet-plus".into(),
+            table_variant: "lynxtsr".into(),
             fallback_table_variant: None,
             fallback_to_text: false,
             fallback_text_loss_threshold: 0.2,
@@ -139,6 +140,7 @@ impl Default for Request {
             cls_conf_threshold: 0.9,
             rule_table_score_threshold: 0.9,
             table_force_ocr: false,
+            lynxtsr_ocr_refine: true,
             extract_original_image: false,
             image_ocr: false,
             extract_original_image_iou_thresh: 0.9,
@@ -426,7 +428,7 @@ impl Engine {
             || r.fallback_table_variant.as_deref().is_some_and(|v| {
                 !matches!(
                     v,
-                    "unet" | "slanet-plus" | "unet-slanet-plus" | "unet-table-transformer" | "table-transformer"
+                    "unet" | "slanet-plus" | "unet-slanet-plus" | "unet-table-transformer" | "table-transformer" | "lynxtsr"
                 )
             })
             || !matches!(
@@ -438,6 +440,7 @@ impl Engine {
                     | "unet-slanet-1m"
                     | "unet-table-transformer"
                     | "table-transformer"
+                    | "lynxtsr"
             )
         {
             return Err(error("Invalid PDF pipeline options"));

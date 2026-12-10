@@ -147,6 +147,36 @@ impl Clone for Models {
     }
 }
 impl Models {
+    pub fn lynxtsr_cells(
+        &mut self,
+        splitter_role: &str,
+        head_role: &str,
+        resolve: &mut dyn FnMut(&str) -> Result<Descriptor, Error>,
+        png: &[u8],
+        tokens: &[crate::table_transformer::Token],
+    ) -> Result<Vec<crate::table_transformer::Cell>, Error> {
+        self.with_lazy(splitter_role, resolve, |_| Ok(()))?;
+        self.with_lazy(head_role, resolve, |_| Ok(()))?;
+        let splitter = self.session(splitter_role)?;
+        let head = self.session(head_role)?;
+        if Arc::ptr_eq(&splitter, &head) {
+            return Err(error(
+                ErrorCode::InvalidInput,
+                "LynxTSR requires separate splitter and head sessions",
+            ));
+        }
+        let splitter_first = Arc::as_ptr(&splitter) < Arc::as_ptr(&head);
+        let (first, second) = if splitter_first { (&splitter, &head) } else { (&head, &splitter) };
+        let poisoned = |_| error(ErrorCode::RuntimeUnavailable, "ONNX session lock poisoned");
+        let mut first = first.lock().map_err(poisoned)?;
+        let mut second = second.lock().map_err(poisoned)?;
+        let (splitter, head) = if splitter_first {
+            (&mut *first, &mut *second)
+        } else {
+            (&mut *second, &mut *first)
+        };
+        crate::lynxtsr::recognize(splitter, head, png, tokens)
+    }
     pub fn cuda_descriptor(&self, role: &str) -> Result<Option<Descriptor>, Error> {
         let cache = self
             .cache

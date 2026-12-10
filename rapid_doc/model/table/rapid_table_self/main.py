@@ -27,6 +27,7 @@ from .utils import (
 
 logger = Logger(logger_name=__name__).get_log()
 root_dir = Path(__file__).resolve().parent
+OCR_GRID_MODELS = (ModelType.TABLE_TRANSFORMER, ModelType.LYNXTSR)
 
 
 class RapidTable:
@@ -36,6 +37,8 @@ class RapidTable:
 
         if cfg.model_type == ModelType.TABLE_TRANSFORMER.value:
             cfg.model_type = ModelType.TABLE_TRANSFORMER
+        elif cfg.model_type == ModelType.LYNXTSR.value:
+            cfg.model_type = ModelType.LYNXTSR
 
         if not cfg.model_dir_or_path and cfg.model_type is not None:
             if cfg.model_type == ModelType.SLANET1M:
@@ -66,6 +69,10 @@ class RapidTable:
         return rapidocr_.RapidOCR(params=params)
 
     def _init_table_structer(self):
+        if self.cfg.model_type == ModelType.LYNXTSR:
+            from .table_structure.lynxtsr import LynxTSRRecognition
+
+            return LynxTSRRecognition(asdict(self.cfg))
         if self.cfg.model_type == ModelType.TABLE_TRANSFORMER:
             from .table_structure.table_transformer import TableTransformerRecognition
 
@@ -117,13 +124,16 @@ class RapidTable:
 
             imgs = self._load_imgs(img_contents[start_i:end_i])
 
-            if self.cfg.model_type == ModelType.TABLE_TRANSFORMER:
+            if self.cfg.model_type in OCR_GRID_MODELS:
                 if ocr_results is None and not self.cfg.use_ocr:
                     crop_ocr = [None] * len(imgs)
+                elif self.cfg.model_type == ModelType.LYNXTSR and ocr_results is not None:
+                    crop_ocr = ocr_results[start_i:end_i]
                 else:
                     dt_boxes, rec_res = self.get_ocr_results(imgs, start_i, end_i, ocr_results)
                     if len(dt_boxes) != len(imgs) or len(rec_res) != len(imgs):
-                        raise ValueError("Table Transformer image/OCR batch length mismatch")
+                        label = "LynxTSR" if self.cfg.model_type == ModelType.LYNXTSR else "Table Transformer"
+                        raise ValueError(f"{label} image/OCR batch length mismatch")
                     crop_ocr = [
                         None if boxes is None or len(boxes) == 0 else
                         (np.asarray(boxes).reshape(-1, 2, 2),
@@ -190,7 +200,7 @@ class RapidTable:
 
             for img, ocr_result in zip(imgs, ocr_results_batch):
                 img_h, img_w = img.shape[:2]
-                if self.cfg.model_type == ModelType.TABLE_TRANSFORMER and (
+                if self.cfg.model_type in OCR_GRID_MODELS and (
                     ocr_result is None or len(ocr_result[0]) == 0
                 ):
                     batch_dt_boxes.append(None)

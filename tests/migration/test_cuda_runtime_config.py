@@ -19,7 +19,7 @@ class CudaConfig(unittest.TestCase):
         r=runtime_module();mapping={'det':'ocr_detection','rec':'ocr_recognition','seal_det':'ocr_detection',
             'layout':'layout','table':'slanet','wired':'unet','formula':'formula'}
         with patch.object(r,'prepare_cuda_runtime'),patch.object(r,'runtime_path',return_value=Path('runtime')), \
-             patch.object(r,'resolve_model',side_effect=lambda role,override:(Path(role+'.onnx'),r.MANIFEST[role]['sha256'])), \
+             patch.object(r,'resolve_model',side_effect=lambda role,override:(Path(role+'.onnx'),r.CATALOG['models']['pp_doclayoutv3']['sha256'] if role=='layout' else r.MANIFEST[role]['sha256'])), \
              patch.object(r,'operator_library',return_value=Path('operators')), \
              patch.dict(os.environ,{'RAPIDDOC_CUDA_MODEL_MANIFEST':'missing-obsolete-manifest.json'}):
             for role,optimization in mapping.items():
@@ -44,7 +44,7 @@ class CudaConfig(unittest.TestCase):
     def test_disable_flags_preserve_requested_cuda_device(self):
         r=runtime_module();cfg={'engine_cfg':{'use_cuda':True,'mask_uint8':False}}
         models=r.load_models(cfg,{'onnx_ops':False,'EngineConfig.onnxruntime.use_cuda':True},
-            {'engine_cfg':{'use_cuda':True,'onnx_ops':False}},{'engine_cfg':{'use_cuda':True,'unet_conv_cache':False,'slanet_partition':False}})
+            {'engine_cfg':{'use_cuda':True,'onnx_ops':False}},{'model_type':'unet_slanet_plus','engine_cfg':{'use_cuda':True,'unet_conv_cache':False,'slanet_partition':False}})
         for role in ['detector','recognizer','seal_detector','seal_recognizer','layout_model','formula_model','wired_model']:
             self.assertEqual(models[role].device,'cuda');self.assertFalse(models[role].optimize)
         self.assertFalse(models['table_model'].partition_table)

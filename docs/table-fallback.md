@@ -1,6 +1,6 @@
 # 表格模型与文字回退
 
-独立 Python 包 `rapid_doc` 和 Rust 包 `rapid_doc_rust` 的 `RapidDoc(table_config=...)` 支持相同配置。两种回退均默认关闭，原有主模型 `unet_slanet_plus` 和规则优先顺序不变。
+独立 Python 包 `rapid_doc` 和 Rust 包 `rapid_doc_rust` 的 `RapidDoc(table_config=...)` 支持相同配置。默认主模型为 `lynxtsr`，两种回退均默认关闭。
 
 ```python
 table_config = {

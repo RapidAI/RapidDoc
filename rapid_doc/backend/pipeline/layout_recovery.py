@@ -170,14 +170,17 @@ def _paragraphs(lines, *, join_fragments=False):
 def _has_table_columns(html):
     if not html:
         return False
-    consistent_rows = 0
+    balanced_rows = populated_rows = 0
     for row in BeautifulSoup(html, 'html.parser').find_all('tr'):
         lengths = sorted((len(''.join(cell.get_text().split()))
                           for cell in row.find_all(['td', 'th'], recursive=False)), reverse=True)
         if len(lengths) >= 2 and lengths[1] and 4 * lengths[1] >= lengths[0]:
-            consistent_rows += 1
-            if consistent_rows >= 2:
-                return True
+            balanced_rows += 1
+        # A wide description column can dominate a genuine multi-column table.
+        if len(lengths) >= 3 and lengths[2] >= 8:
+            populated_rows += 1
+        if balanced_rows >= 2 or populated_rows >= 3:
+            return True
     return False
 
 

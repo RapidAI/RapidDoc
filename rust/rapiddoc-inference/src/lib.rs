@@ -103,6 +103,8 @@ mod table_runtime;
 pub mod table_structure;
 #[path = "table/transformer/mod.rs"]
 pub mod table_transformer;
+#[path = "table/lynxtsr/mod.rs"]
+pub mod lynxtsr;
 #[path = "table/unicode_data.rs"]
 mod table_unicode_data;
 #[path = "table/unet.rs"]

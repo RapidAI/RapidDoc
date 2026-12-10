@@ -119,6 +119,8 @@ rapid_doc = [
     "backend/onnx_ops/lib/*.dll",
     "model/table/rapid_table_self/table_structure/table_transformer/LICENSE",
     "model/table/rapid_table_self/table_structure/table_transformer/THIRD_PARTY_NOTICES.md",
+    "model/table/rapid_table_self/table_structure/lynxtsr/LICENSE",
+    "model/table/rapid_table_self/table_structure/lynxtsr/NOTICE",
     "_vendor/docvortex_core/UPSTREAM.md",
     "_vendor/docvortex_core/licenses/*.txt",
     "_vendor/docvortex_core/resources/fonts/*",

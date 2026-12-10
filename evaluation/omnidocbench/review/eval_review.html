@@ -20,7 +20,7 @@ main{display:block;min-height:0;overflow:visible}
 #runControls[hidden]{display:none}#runControls label{white-space:nowrap;display:flex;align-items:center;gap:6px;min-width:230px;flex:1}#runControls select{min-width:0;flex:1;width:100%;max-width:650px}#runStatus{flex-basis:100%;overflow-wrap:anywhere}
 </style>
 <header><small>RAPIDDOC · EVALUATION REVIEW</small><h1>Rust 逐页问题定位</h1><p>点击文件即可并排核对原 PDF 和 Markdown。筛选阈值用于排查，不是官方及格线；低分不等于解析代码错误。</p><div id="runControls" hidden class="toolbar"><label>评测目录 <select id="runSelect" aria-label="评测目录"></select></label><label>对比基准 <select id="baselineSelect" aria-label="对比基准"></select></label><button id="refreshRuns">刷新目录</button><button id="chooseRun">选择其他评测目录</button><span id="runStatus" class="hint" role="status"></span></div><div class="stats"><div class="stat"><b id="allCount">—</b><span>有评分页面</span></div><div class="stat"><b id="lowCount">—</b><span>至少一项偏低</span></div><div class="stat"><b id="severeCount">—</b><span>较严重</span></div><div class="stat"><b id="reviewedCount">0</b><span>已核对</span></div></div></header>
-<div class="shell"><aside><div class="filters"><input id="search" placeholder="搜索文件名" aria-label="搜索文件名"><select id="scope" aria-label="筛选范围"><option value="top20">优先核对前 20 页</option><option value="severe">较严重页面</option><option value="low">所有偏低页面</option><option value="all">全部有评分页面</option><option value="unreviewed">偏低且未核对</option></select><select id="sort" aria-label="排序指标"></select><div id="count" class="hint"></div><details class="hint"><summary>筛选与排序规则</summary>偏低：文字编辑距离 ≥0.2，或公式 CDM &lt;80，或表格 TEDS &lt;80，或阅读顺序距离 ≥0.5。<br>较严重：文字距离 ≥0.5，或公式/表格分数 &lt;50，或阅读距离 ≥0.8。<br>默认按对原始综合分的损失贡献排序，缺失指标不参与。阅读顺序、表格结构不计入官方 overall。不是额外发明的页面总分。</details><div class="row"><button id="export">导出核对记录</button><a id="csvLink" href="worst_pages.csv">CSV</a></div><div id="storageWarning" class="hint"></div></div><div id="list"></div></aside>
+<div class="shell"><aside><div class="filters"><input id="search" placeholder="搜索文件名" aria-label="搜索文件名"><select id="scope" aria-label="筛选范围"><option value="top20">优先核对前 20 页</option><option value="severe">较严重页面</option><option value="low">所有偏低页面</option><option value="all">全部有评分页面</option><option value="unreviewed">偏低且未核对</option></select><select id="sort" aria-label="排序指标"></select><div id="count" class="hint"></div><details class="hint"><summary>筛选与排序规则</summary>偏低：文字编辑距离 ≥0.2，或公式 CDM &lt;80，或表格 TEDS &lt;80，或阅读顺序距离 ≥0.5。<br>较严重：文字距离 ≥0.5，或公式/表格分数 &lt;50，或阅读距离 ≥0.8。<br>默认按对原始综合分的损失贡献排序，缺失指标不参与。阅读顺序、表格结构不计入官方 overall。选择对比基准后，可按全部、表格、文字或公式的掉分排序。全部取这三项中退步最大的一项。</details><div class="row"><button id="export">导出核对记录</button><a id="csvLink" href="worst_pages.csv">CSV</a></div><div id="storageWarning" class="hint"></div></div><div id="list"></div></aside>
 <main><div class="selection"><div id="filename">选择左侧文件</div><div class="toolbar"><button id="prev">← 上一页</button><button id="next">下一页 →</button><span id="position" class="hint"></span><a id="pdfLink" target="_blank" rel="noopener">打开原 PDF</a><a id="mdLink" target="_blank" rel="noopener">打开 Markdown 文件</a></div><div id="metrics" class="metrics"></div></div>
 <div class="panes"><section class="pane"><div class="panehead"><b>原 PDF · 页面预览</b><div><button id="zoomOut">−</button><span id="zoomLabel">100%</span><button id="zoomIn">＋</button></div></div><div id="pdfCanvas" class="document"><img id="pdfImage" alt="原 PDF 页面"><p id="pdfMissing" hidden>预览不可用，请通过上方链接打开原 PDF。</p></div></section><section class="pane"><div class="panehead"><b>预测 Markdown</b><div><button id="rendered" class="primary">排版预览</button><button id="source">源码</button></div></div><iframe id="markdown" title="Markdown 预览" sandbox=""></iframe></section></div>
 <details class="review"><summary>问题记录与评分片段（点击展开）</summary><div class="row"><select id="issue" aria-label="问题类型"><option value="">选择问题类型</option><option>文字遗漏/多识别</option><option>文字识别错误</option><option>版面/阅读顺序</option><option>表格结构/合并格</option><option>表格内容</option><option>公式</option><option>方向错误</option><option>标注或评分匹配</option><option>实际效果可以接受</option><option>待进一步定位</option></select><button id="mark" class="primary">标为已核对</button><span id="saved" class="hint"></span></div><textarea id="notes" placeholder="记录看到的问题，例如：表头第三列被合并；结果仅保存在本机浏览器，不修改评分或 Markdown。" aria-label="核对备注"></textarea><details id="sampleDetails"><summary>查看最差匹配片段：标注 vs 预测</summary><div id="samples" class="samples"></div></details><div id="comparison" class="hint"></div></details></main></div>
@@ -29,15 +29,71 @@ let rows=__DATA__,dataset=__DATASET__,key='rapiddoc-review:'+dataset;
 const metrics=__METRICS__,$=id=>document.getElementById(id),names=Object.keys(metrics),live=!!window.REVIEW_LIVE;
 let saved={};try{saved=JSON.parse(localStorage.getItem(key)||'{}')}catch(e){$('storageWarning').textContent='浏览器不允许保存记录，请使用“导出核对记录”。'}
 let filtered=[],selected=null,zoom=100,raw=false;
-const impactSort=(a,b)=>b.impact-a.impact;
-let top20=new Set([...rows].sort(impactSort).slice(0,20).map(r=>r.file));
-function sortChoices(){ $('sort').replaceChildren();for(const [value,text]of [['impact','对综合分影响最大'],['worst','最大单项问题程度'],...names.map(k=>[k,metrics[k][0]+'最差优先']),...(rows.some(r=>r.regression!=null)?[['regression','较基准退步最多']]:[])]){let o=document.createElement('option');o.value=value;o.textContent=text;$('sort').append(o)}}
+const regressionMetrics = {table: '表格', text: '文字', formula: '公式'};
+const regressionPrefix = 'regression:';
+function regressionValue(row, metric) {
+    if (metric !== 'all') return row.deltas[metric];
+    return Math.max(...Object.keys(regressionMetrics).map(key => row.deltas[key] ?? -Infinity));
+}
+function sortChoices() {
+    const control = $('sort');
+    const current = control.value;
+    const options = [
+        ['impact', '对综合分影响最大'],
+        ['worst', '最大单项问题程度'],
+        ...names.map(key => [key, metrics[key][0] + '最差优先']),
+    ];
+    if (rows.some(row => Object.keys(regressionMetrics).some(key => row.deltas[key] != null))) {
+        for (const [key, label] of Object.entries({all: '全部', ...regressionMetrics})) {
+            options.push([regressionPrefix + key, '较基准掉分最多 · ' + label]);
+        }
+    }
+    control.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
+    if (options.some(([value]) => value === current)) control.value = current;
+}
 sortChoices();
 function number(k,v){return v==null?'—':(metrics[k][1]?v*100:v).toFixed(3)}
 function stats(){$('issue').disabled=$('notes').disabled=$('mark').disabled=!selected;$('allCount').textContent=rows.length;$('lowCount').textContent=rows.filter(r=>r.severity>=1).length;$('severeCount').textContent=rows.filter(r=>r.severity===2).length;$('reviewedCount').textContent=rows.filter(r=>saved[r.file]?.reviewed).length}
 function persist(){if(!selected)return;saved[selected.file]={...(saved[selected.file]||{}),issue:$('issue').value,notes:$('notes').value,updated:new Date().toISOString()};try{localStorage.setItem(key,JSON.stringify(saved));$('saved').textContent='记录已保存到本机浏览器'}catch(e){$('storageWarning').textContent='无法持久保存，请导出核对记录。'}stats()}
-function list(){const q=$('search').value.toLowerCase(),scope=$('scope').value,sort=$('sort').value;filtered=rows.filter(r=>r.file.toLowerCase().includes(q)&&(scope==='top20'?top20.has(r.file):scope==='severe'?r.severity===2:scope==='low'?r.severity>=1:scope==='unreviewed'?r.severity>=1&&!saved[r.file]?.reviewed:true)&&(sort==='regression'?r.regression>1e-9:names.includes(sort)?r.metrics[sort]!=null:true));const priority=r=>sort==='impact'?r.impact:sort==='worst'?r.worst:sort==='regression'?r.regression:(metrics[sort][1]?1-r.metrics[sort]:r.metrics[sort]);filtered.sort((a,b)=>priority(b)-priority(a));$('count').textContent=`${filtered.length} 页 · 点击文件进入核对`;drawList();if(!selected||!filtered.some(r=>r.file===selected.file)){if(filtered.length)select(filtered[0]);else clearSelection()}else updatePosition()}
-function drawList(){const scroll=$('list').scrollTop;$('list').replaceChildren();for(const r of filtered){let b=document.createElement('button');b.className='item'+(selected?.file===r.file?' active':'');let n=document.createElement('div');n.className='filename';n.textContent=r.file;let m=document.createElement('div');m.className='meta';let tags=document.createElement('span');tags.className=saved[r.file]?.reviewed?'ok':r.severity===2?'pill':'';tags.textContent=saved[r.file]?.reviewed?'✓ 已核对':r.severity===2?'较严重':r.severity===1?'偏低':'待查';let loss=document.createElement('span');loss.textContent='综合分损失 '+r.impact.toFixed(4);m.append(tags,loss);b.append(n,m);b.onclick=()=>select(r);$('list').append(b)}$('list').scrollTop=scroll}
+function rankedRows(source, query, scope, sort) {
+    const regression = sort.startsWith(regressionPrefix) ? sort.slice(regressionPrefix.length) : '';
+    const priority = row => {
+        if (regression) return regressionValue(row, regression);
+        if (sort === 'impact' || sort === 'worst') return row[sort];
+        const value = row.metrics[sort];
+        if (value != null) return metrics[sort][1] ? 1 - value : value;
+    };
+    const ranked = [];
+    for (const row of source) {
+        if (!row.file.toLowerCase().includes(query)) continue;
+        if (scope === 'severe' && row.severity !== 2) continue;
+        if (scope === 'low' && row.severity < 1) continue;
+        if (scope === 'unreviewed' && (row.severity < 1 || saved[row.file]?.reviewed)) continue;
+        const score = priority(row);
+        if (score == null || (regression && score <= 1e-9)) continue;
+        ranked.push({row, score});
+    }
+    ranked.sort((a, b) => b.score - a.score);
+    return (scope === 'top20' ? ranked.slice(0, 20) : ranked).map(entry => entry.row);
+}
+function list() {
+    filtered = rankedRows(rows, $('search').value.toLowerCase(), $('scope').value, $('sort').value);
+    $('count').textContent = `${filtered.length} 页 · 点击文件进入核对`;
+    drawList();
+    if (selected && filtered.some(row => row.file === selected.file)) updatePosition();
+    else if (filtered.length) select(filtered[0]);
+    else clearSelection();
+}
+function lossLabel(row) {
+    const sort = $('sort').value;
+    if (!sort.startsWith(regressionPrefix)) return '综合分损失 ' + row.impact.toFixed(4);
+    const metric = sort.slice(regressionPrefix.length);
+    const delta = regressionValue(row, metric);
+    return metric === 'text'
+        ? '文字编辑距离 +' + delta.toFixed(4)
+        : (metric === 'all' ? '最大单项退步 ' : regressionMetrics[metric] + '掉分 ') + (100 * delta).toFixed(2);
+}
+function drawList(){const scroll=$('list').scrollTop;$('list').replaceChildren();for(const r of filtered){let b=document.createElement('button');b.className='item'+(selected?.file===r.file?' active':'');let n=document.createElement('div');n.className='filename';n.textContent=r.file;let m=document.createElement('div');m.className='meta';let tags=document.createElement('span');tags.className=saved[r.file]?.reviewed?'ok':r.severity===2?'pill':'';tags.textContent=saved[r.file]?.reviewed?'✓ 已核对':r.severity===2?'较严重':r.severity===1?'偏低':'待查';let loss=document.createElement('span');loss.textContent=lossLabel(r);m.append(tags,loss);b.append(n,m);b.onclick=()=>select(r);$('list').append(b)}$('list').scrollTop=scroll}
 function updatePosition(){let i=filtered.findIndex(r=>r.file===selected?.file);$('position').textContent=i<0?'':`${i+1} / ${filtered.length}`;$('prev').disabled=i<=0;$('next').disabled=i<0||i>=filtered.length-1}
 function move(delta){let i=filtered.findIndex(r=>r.file===selected?.file);if(filtered[i+delta])select(filtered[i+delta])}
 function link(id,url){$(id).hidden=!url;if(url)$(id).href=url}
@@ -56,11 +112,11 @@ async function loadPreview(r){
  catch(error){if(epoch!==runEpoch)return;r.previewPromise=false;if(selected===r){$('pdfMissing').hidden=false;$('pdfMissing').textContent='预览生成失败：'+error.message}}
 }
 async function loadRun(){
- const epoch=++runEpoch;rows=[];selected=null;top20=new Set();list();$('runStatus').textContent='读取评分数据…';
+ const epoch=++runEpoch;rows=[];selected=null;list();$('runStatus').textContent='读取评分数据…';
  try{const value=await api('/api/run?'+runQuery());if(epoch!==runEpoch)return;
  rows=value.rows;dataset=value.dataset;key='rapiddoc-review:'+dataset;saved={};try{saved=JSON.parse(localStorage.getItem(key)||'{}')}catch(error){}
  document.querySelector('h1').textContent=value.title;document.title=value.title;
- top20=new Set([...rows].sort(impactSort).slice(0,20).map(r=>r.file));sortChoices();$('csvLink').href='/api/csv?'+runQuery();
+ sortChoices();$('csvLink').href='/api/csv?'+runQuery();
  $('runStatus').textContent='预测目录：'+value.predictions;list();stats();
  const url=new URL(location.href);url.search=runQuery().toString();history.replaceState(null,'',url);
  }catch(error){if(epoch===runEpoch)$('runStatus').textContent=error.message}

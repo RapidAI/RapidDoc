@@ -20,6 +20,7 @@ class EngineType(Enum):
 class ModelType(Enum):
     IMG2TABLE = "img2table"
     TABLE_TRANSFORMER = "table_transformer"
+    LYNXTSR = "lynxtsr"
     SLANETPLUS = "slanet_plus"
     SLANET1M = "slanet_1m"
     UNITABLE = "unitable"

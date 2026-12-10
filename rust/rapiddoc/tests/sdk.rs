@@ -165,6 +165,51 @@ fn table_warmup_does_not_load_unrelated_models() {
 }
 
 #[test]
+fn lynxtsr_loads_both_artifacts_in_primary_and_fallback_modes() {
+    use std::path::Path;
+
+    let mut config = RapidDocConfig::default();
+    config.table_config["model_dir_or_path"] = json!("weights");
+    let plan = config.model_plan().unwrap();
+    let request = config.request(&ParseOptions::default(), &plan).unwrap();
+    assert_eq!(plan.models["table_model"].model_id, "lynxtsr_splitter");
+    assert_eq!(plan.models["table_model_head"].model_id, "lynxtsr_head");
+    assert_eq!(plan.models["table_model_head"].path.as_deref(), Some(Path::new("weights").join("head.onnx").as_path()));
+    assert!(plan.warmup_roles(&request).contains(&"table_model_head"));
+
+    config.table_config = json!({"model_type":"table_transformer", "fallback_model_type":"lynxtsr",
+                                 "fallback_model_dir_or_path":"backup"});
+    let plan = config.model_plan().unwrap();
+    let request = config.request(&ParseOptions::default(), &plan).unwrap();
+    assert_eq!(plan.models["fallback_table_model"].model_id, "lynxtsr_splitter");
+    assert_eq!(plan.models["fallback_table_model_head"].model_id, "lynxtsr_head");
+    assert_eq!(plan.models["fallback_table_model"].path.as_deref(), Some(Path::new("backup").join("eyes_splitter.onnx").as_path()));
+    assert!(plan.warmup_roles(&request).contains(&"fallback_table_model_head"));
+    assert!(!plan.warmup_roles(&request).contains(&"table_model_head"));
+}
+
+#[test]
+#[ignore = "Requires a local FP32 model directory and PDF runtimes"]
+fn lynxtsr_pdf_smoke() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut config = RapidDocConfig {
+        formula_enable: false, parse_method: "ocr".into(), device: "cpu".into(), doc_orientation_classify: false,
+        ..Default::default()
+    }.layout_model("pp_doclayoutv3");
+    config.ocr_config["seal_enable"] = json!(false);
+    config.table_config["use_rule_table"] = json!(false);
+    config.table_config["engine_cfg"] = json!({"intra_op_num_threads":4});
+    config.table_config["model_dir_or_path"] = json!(root.join("build/lynxtsr-compare/weights"));
+    let engine = RapidDoc::new(config, RuntimeResources { allow_download: false, ..Default::default() });
+    let pdf = root.join("demo/pdfs/49－长表格-密集型.pdf");
+    let result = engine.parse(pdf, &ParseOptions { end_page: Some(1), ..Default::default() }).unwrap();
+    assert!(result.markdown.as_str().unwrap().contains("<table"));
+    let roles = engine.loaded_model_roles();
+    assert!(roles.iter().any(|role| role == "table_model"));
+    assert!(roles.iter().any(|role| role == "table_model_head"));
+}
+
+#[test]
 fn public_defaults_and_selection_aliases_match_python() {
     let mut config = RapidDocConfig::default()
         .layout_model("pp_doclayoutv2")

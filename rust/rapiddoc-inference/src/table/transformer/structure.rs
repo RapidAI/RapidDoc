@@ -99,7 +99,7 @@ pub struct Cell {
     pub column_header: bool,
     pub text: String,
     #[serde(skip)]
-    spans: Vec<usize>,
+    pub(crate) spans: Vec<usize>,
 }
 impl Cell {
     pub fn token_indices(&self) -> &[usize] {

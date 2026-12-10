@@ -206,7 +206,8 @@ formula_config = {
 |              rule_table_engine              | 内置规则表格引擎 | docvortex | docvortex：迁入的原生表格；pdfium：原有 PDFium 规则实现 |
 |                use_rule_table                |     优先基于 PDFium 规则解析      |             True              |          非 OCR PDF 的高置信度有线表格优先使用 PDFium 原生字符与矢量线解析            |
 |           rule_table_score_threshold         | 规则 HTML 低于该分数时回退当前配置的表格模型 |             0.90              | 原生规则表格低于阈值时回退当前配置的表格模型 |
-|                  model_type                  |            模型             |        UNET_SLANET_PLUS        |                 有线表格使用unet，无线表格使用slanet_plus                  |
+| model_type | 表格结构模型 | lynxtsr | LynxTSR FP32，可显式选择 unet_slanet_plus 等模型 |
+| lynxtsr_ocr_refine | 跨列文字拆分和空单元格补识别 | True | 使用 LynxTSR 时生效 |
 |                 engine_type                  |           推理引擎            | ONNXRUNTIME |                             None                              |  torch仅支持UNITABLE模型   |
 |                 use_word_box                 |        使用单字坐标匹配单元格        |              False              |                                                               |
 |              use_compare_table               |   启用表格结果比较（同时跑有线/无线并比对）   |             False              |       如果开启，分类判断为有线表格时，也会用无线表格模型识别，然后比较两个模型选择有效单元格识别结果多的       |
@@ -234,7 +235,8 @@ table_config = {
     # "skip_text_in_image": True, # 是否跳过表格里图片中的文字（如表格单元格中嵌入的图片、图标、扫描底图等）
 
     # "model_type": TableModelType.SLANETPLUS,
-    # "model_type": TableModelType.UNET_SLANET_PLUS,  # （默认） 有线表格使用unet，无线表格使用slanet_plus
+    # "model_type": TableModelType.LYNXTSR,  # 默认
+    # "model_type": TableModelType.UNET_SLANET_PLUS,  # 有线表格使用unet，无线表格使用slanet_plus
     # "model_type": TableModelType.UNET_UNITABLE, # 有线表格使用unet，无线表格使用unitable
     # "model_type": TableModelType.UNITABLE,
     # "model_dir_or_path": "", #单个模型使用。如SLANET_PLUS、UNITABLE

@@ -88,6 +88,16 @@
       "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/table/table_transformer_v1_1_all.onnx",
       "sha256": "2c361306169b92b8fdf1ae677b0bbcc5111503729b598c388e5ef20237dc9085"
     },
+    "lynxtsr_splitter": {
+      "filename": "eyes_splitter.onnx",
+      "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/table/lynxtsr/eyes_splitter.onnx",
+      "sha256": "49fce9ac7aed286352c6590e5e3fd954039b309ada764f92d6a0c49566402198"
+    },
+    "lynxtsr_head": {
+      "filename": "head.onnx",
+      "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/table/lynxtsr/head.onnx",
+      "sha256": "f1e88cd6255c7083ce0a49fbd0210949686a0be921984e21e5507d9b114103bb"
+    },
     "pp_doclayout_plus_l": {
       "filename": "pp_doclayout_plus_l.onnx",
       "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/v1.0.0/layout/PP-DocLayout_plus-L/pp_doclayout_plus_l.onnx",

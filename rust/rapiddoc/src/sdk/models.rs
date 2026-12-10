@@ -92,6 +92,7 @@ fn variant(name: &str) -> Result<&'static str, Error> {
         "slanet_plus" | "slanet-plus" => Ok("slanet-plus"),
         "unet" => Ok("unet"),
         "table_transformer" => Ok("table-transformer"),
+        "lynxtsr" => Ok("lynxtsr"),
         _ => Err(invalid(format!("Unsupported table model: {name}"))),
     }
 }
@@ -115,7 +116,7 @@ impl ModelPlan {
             "model_type model_dir_or_path docvortex_mode docvortex_layout_diagnostics layout_shape_mode conf_thresh markdown_ignore_labels engine_type engine_cfg iou_thresh",
             "engine_type engine_cfg Det.engine_type Rec.engine_type Det.model_path Rec.model_path use_det_mode seal_enable onnx_ops custom_model crop_sampling EngineConfig.onnxruntime.intra_op_num_threads EngineConfig.onnxruntime.inter_op_num_threads EngineConfig.onnxruntime.use_cuda EngineConfig.onnxruntime.cuda_ep_cfg.device_id EngineConfig.onnxruntime.gpu_id Det.limit_side_len Det.limit_type Det.thresh Det.box_thresh Det.unclip_ratio Det.use_dilation Det.mean Det.std",
             "model_type model_dir_or_path engine_type engine_cfg batch_num",
-            "model_type model_dir_or_path engine_type engine_cfg unet.model_dir_or_path slanet_plus.model_dir_or_path table_transformer.model_dir_or_path cls.model_dir_or_path cls.model_type use_compare_table cls_conf_threshold enable_blank_cell_rec force_ocr use_rule_table rule_table_engine rule_table_score_threshold fallback_model_type fallback_model_dir_or_path fallback_text_loss_threshold fallback_to_text use_word_box",
+            "model_type model_dir_or_path engine_type engine_cfg unet.model_dir_or_path slanet_plus.model_dir_or_path table_transformer.model_dir_or_path cls.model_dir_or_path cls.model_type use_compare_table cls_conf_threshold enable_blank_cell_rec force_ocr lynxtsr_ocr_refine use_rule_table rule_table_engine rule_table_score_threshold fallback_model_type fallback_model_dir_or_path fallback_text_loss_threshold fallback_to_text use_word_box",
         ];
         for (config, keys) in [l, o, f, t].iter().zip(allowed) {
             if !config.is_object() {
@@ -178,7 +179,7 @@ impl ModelPlan {
         ) {
             return Err(unsupported(format!("Unsupported formula model: {formula}")));
         }
-        let table = text(t, "model_type", "unet_slanet_plus");
+        let table = text(t, "model_type", "lynxtsr");
         let table_variant = variant(table)?.into();
         if t.get("fallback_to_text").is_some_and(|v| !v.is_boolean()) {
             return Err(invalid("fallback_to_text must be bool"));
@@ -308,6 +309,22 @@ impl ModelPlan {
             }
             models.insert("fallback_table_model".into(), m);
         }
+        for (variant, role, directory) in [
+            (Some(table), "table_model", option_path(t, "model_dir_or_path")),
+            (fallback, "fallback_table_model", option_path(t, "fallback_model_dir_or_path")),
+        ] {
+            if variant != Some("lynxtsr") {
+                continue;
+            }
+            let splitter = models.get_mut(role).unwrap();
+            splitter.model_id = "lynxtsr_splitter".into();
+            splitter.path = directory.as_ref().map(|dir| dir.join("eyes_splitter.onnx"));
+            splitter.optimize = false;
+            let mut head = splitter.clone();
+            head.model_id = "lynxtsr_head".into();
+            head.path = directory.map(|dir| dir.join("head.onnx"));
+            models.insert(format!("{role}_head"), head);
+        }
         Ok(Self {
             models,
             table_variant,
@@ -327,6 +344,9 @@ impl ModelPlan {
         if r.table_enabled {
             roles.push("orientation");
             roles.push("table_model");
+            if r.table_variant == "lynxtsr" {
+                roles.push("table_model_head");
+            }
             for variant in
                 std::iter::once(r.table_variant.as_str()).chain(r.fallback_table_variant.as_deref())
             {
@@ -336,6 +356,9 @@ impl ModelPlan {
             }
             if r.fallback_table_variant.is_some() {
                 roles.push("fallback_table_model");
+                if r.fallback_table_variant.as_deref() == Some("lynxtsr") {
+                    roles.push("fallback_table_model_head");
+                }
             }
         }
         if r.doc_orientation_classify

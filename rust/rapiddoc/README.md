@@ -45,7 +45,7 @@ let result = engine.parse("document.pdf", &ParseOptions::default())?;
 println!("{}", result.markdown.as_str().unwrap_or(""));
 ```
 
-默认配置与 Python 一致：自动解析，每批 64 页、200 DPI，开启公式和表格，使用 V3 版面、M 公式、UNET+SLANet 表格模型，不配置额外兜底模型。
+默认配置与 Python 绑定一致：自动解析，每批 64 页、200 DPI，开启公式和表格，使用 V4 版面、M 公式和 LynxTSR FP32 表格模型，模型回退默认关闭。
 
 原有配置映射仍可使用 `layout_config`、`ocr_config`、`formula_config`、`table_config` 和 `image_config`。模型别名、参数校验与会话设置由共享 SDK 处理，各语言无需重复实现。
 

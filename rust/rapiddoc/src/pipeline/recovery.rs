@@ -142,22 +142,27 @@ fn has_table_columns(html: &str) -> bool {
     let rows = crate::cached_regex!(r"(?is)<tr\b[^>]*>(.*?)</tr\s*>");
     let cells = crate::cached_regex!(r"(?is)<t[dh]\b[^>]*>(.*?)</t[dh]\s*>");
     let tags = crate::cached_regex!(r"(?s)<[^>]*>");
-    rows.captures_iter(html)
-        .filter(|row| {
-            let mut lengths: Vec<_> = cells
-                .captures_iter(&row[1])
-                .map(|cell| {
-                    let text = crate::processing::inline_output::unescape_html(
-                        &tags.replace_all(&cell[1], ""),
-                    );
-                    text.chars().filter(|c| !c.is_whitespace()).count()
-                })
-                .collect();
-            lengths.sort_unstable_by(|a, b| b.cmp(a));
-            matches!(lengths.as_slice(), [a, b, ..] if *b > 0 && 4 * b >= *a)
-        })
-        .nth(1)
-        .is_some()
+    let (mut balanced_rows, mut populated_rows) = (0, 0);
+    for row in rows.captures_iter(html) {
+        let mut lengths: Vec<_> = cells
+            .captures_iter(&row[1])
+            .map(|cell| {
+                let text = crate::processing::inline_output::unescape_html(
+                    &tags.replace_all(&cell[1], ""),
+                );
+                text.chars().filter(|c| !c.is_whitespace()).count()
+            })
+            .collect();
+        lengths.sort_unstable_by(|a, b| b.cmp(a));
+        balanced_rows +=
+            usize::from(matches!(lengths.as_slice(), [a, b, ..] if *b > 0 && 4 * b >= *a));
+        // A wide description column can dominate a genuine multi-column table.
+        populated_rows += usize::from(matches!(lengths.as_slice(), [_, _, c, ..] if *c >= 8));
+        if balanced_rows >= 2 || populated_rows >= 3 {
+            return true;
+        }
+    }
+    false
 }
 
 fn prose_media(dets: &[Value], lines: &[Bounds], width: f64, height: f64) -> Vec<usize> {
@@ -462,7 +467,16 @@ mod tests {
             vec![0]
         );
         table["html"] = json!("<table><tr><td>Item</td><td>Value</td></tr><tr><td>Item</td><td>Value</td></tr></table>");
-        assert!(prose_media(&[table], &lines, 1000., 1000.).is_empty());
+        assert!(prose_media(std::slice::from_ref(&table), &lines, 1000., 1000.).is_empty());
+        let long_text = "Detailed description ".repeat(10);
+        let row = format!(
+            "<tr><td>{long_text}</td><td>Reference</td><td>Test result</td><td> </td></tr>"
+        );
+        table["html"] = json!(format!("<table>{}</table>", row.repeat(3)));
+        assert!(prose_media(std::slice::from_ref(&table), &lines, 1000., 1000.).is_empty());
+        let row = format!("<tr><td>{long_text}</td><td>A</td><td>B</td><td> </td></tr>");
+        table["html"] = json!(format!("<table>{}</table>", row.repeat(3)));
+        assert_eq!(prose_media(&[table], &lines, 1000., 1000.), vec![0]);
     }
 
     #[test]

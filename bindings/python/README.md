@@ -135,7 +135,7 @@ engine = RapidDoc(
 | --- | --- | --- |
 | `layout_config.model_type` | `pp_doclayoutv4` | `pp_doclayoutv3`、`pp_doclayoutv2`、`docvortex_rule` |
 | `formula_config.model_type` | `pp_formulanet_plus_m` | `pp_formulanet_plus_s`、`pp_formulanet_plus_l` |
-| `table_config.model_type` | `unet_slanet_plus` | `slanet_plus`、`unet`、`table_transformer` |
+| `table_config.model_type` | `lynxtsr` | `unet_slanet_plus`、`slanet_plus`、`unet`、`table_transformer` |
 
 上例显式开启了 OCR 规则表格、备用模型和文字回退。默认规则引擎为 `docvortex`；备用模型与文字回退默认关闭，可分别用 `fallback_model_type=None`、`fallback_to_text=False` 关闭。
 

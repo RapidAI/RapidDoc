@@ -115,6 +115,13 @@ def test_scanned_prose_only_releases_weak_unstructured_media():
     assert _prose_media([table], lines, 1000, 1000) == {id(table)}
     table['html'] = '<table>' + '<tr><td>Item</td><td>Value</td></tr>' * 8 + '</table>'
     assert not _prose_media([table], lines, 1000, 1000)
+    long_text = 'Detailed description ' * 10
+    row = f'<tr><td>{long_text}</td><td>Reference</td><td>Test result</td><td> </td></tr>'
+    table['html'] = '<table>' + row * 3 + '</table>'
+    assert not _prose_media([table], lines, 1000, 1000)
+    row = f'<tr><td>{long_text}</td><td>A</td><td>B</td><td> </td></tr>'
+    table['html'] = '<table>' + row * 3 + '</table>'
+    assert _prose_media([table], lines, 1000, 1000) == {id(table)}
 
 
 def test_recovered_row_only_takes_reliable_fragment_inside_unique_body():

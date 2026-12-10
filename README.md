@@ -120,16 +120,8 @@ result = parser("document.pdf")
 
 ### 1. OmniDocBench
 
-RapidDoc 使用 Rust Python 绑定在 OmniDocBench v1.6 全量 1,651 页上评测了 PP-DocLayoutV4。两组均使用 RapidDoc 的版面后处理和 UNET_SLANET_PLUS 表格模型。
+RapidDoc 在 OmniDocBench v1.6 全量 1,651 页上使用默认模型组合，版面用 PP-DocLayoutV4，OCR 用 PP-OCRv6 Small，公式用 PP-FormulaNet Plus-M，表格用 LynxTSR。
 
-| 评测配置 | 综合分 ↑ | 正文编辑距离 ↓ | 公式 CDM ↑ | 表格 TEDS ↑ | 表格结构 TEDS ↑ | 阅读顺序编辑距离 ↓ |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| V4，TATR 回退关闭（默认模型配置） | 90.967 | 0.046 | 94.859 | 82.642 | 89.373 | 0.127 |
-| V4，显式开启 TATR 回退 | 91.920 | 0.046 | 94.859 | 85.502 | 91.273 | 0.127 |
-
-两组评测均在 CUDA 上运行，关闭页面方向校正和 DocVortex。显式开启 TATR 的全量结果来自空白行保护加入前的版本。[关闭回退评分](evaluation/omnidocbench/results/overall_full_omni_v4_unet_slanet_plus.csv) · [TATR 回退 A/B 评分（B 组）](evaluation/omnidocbench/results/overall_full_v4_table_selector_ab_20261206.csv)
-
-下方对比表中的 RapidDoc 行为历史 PP-DocLayoutV3 成绩，使用 PP-OCRv6-small、PP-FormulaNet_plus-M 和 UNET_SLANET_PLUS。
 <table style="width:100%; border-collapse: collapse;">
     <caption>Comprehensive evaluation of document parsing on OmniDocBench (v1.6_full)</caption>
     <thead>
@@ -224,6 +216,17 @@ RapidDoc 使用 Rust Python 绑定在 OmniDocBench v1.6 全量 1,651 页上评�
             <td>0.135</td>
         </tr>
         <tr>
+            <td><strong>RapidDoc</strong></td>
+            <td>Pipeline Tools</td>
+            <td>-</td>
+            <td><strong>93.348</strong></td>
+            <td><strong>0.046</strong></td>
+            <td><strong>94.859</strong></td>
+            <td><strong>89.784</strong></td>
+            <td><strong>94.867</strong></td>
+            <td><strong>0.127</strong></td>
+        </tr>
+        <tr>
             <td>Logics-Parsing-v2</td>
             <td>Specialized VLMs</td>
             <td>4B</td>
@@ -255,6 +258,17 @@ RapidDoc 使用 Rust Python 绑定在 OmniDocBench v1.6 全量 1,651 页上评�
             <td>88.04</td>
             <td>91.06</td>
             <td>0.131</td>
+        </tr>
+        <tr>
+            <td><strong>RapidDoc (V3)</strong></td>
+            <td>Pipeline Tools</td>
+            <td>-</td>
+            <td><strong>93.082</strong></td>
+            <td><strong>0.046</strong></td>
+            <td><strong>94.812</strong></td>
+            <td><strong>89.034</strong></td>
+            <td><strong>94.109</strong></td>
+            <td><strong>0.134</strong></td>
         </tr>
         <tr>
             <td>MinerU-2.5</td>
@@ -310,17 +324,6 @@ RapidDoc 使用 Rust Python 绑定在 OmniDocBench v1.6 全量 1,651 页上评�
             <td>83.88</td>
             <td>87.45</td>
             <td>0.140</td>
-        </tr>
-        <tr>
-            <td><strong>RapidDoc</strong></td>
-            <td><strong>Pipeline Tools</strong></td>
-            <td><strong>-</strong></td>
-            <td><strong>90.60</strong></td>
-            <td><strong>0.047</strong></td>
-            <td><strong>94.36</strong></td>
-            <td><strong>82.14</strong></td>
-            <td><strong>88.51</strong></td>
-            <td><strong>0.135</strong></td>
         </tr>
         <tr>
             <td>DeepSeek-OCR 2</td>
@@ -506,6 +509,8 @@ RapidDoc 使用 Rust Python 绑定在 OmniDocBench v1.6 全量 1,651 页上评�
 ### 安装与使用原 Python 实现
 
 以下安装命令使用 `rapid-doc`，不会安装新的 Rust 引擎；Rust 引擎的 Python 绑定请参阅 [Python SDK 文档](bindings/python/README.md)。
+
+PDF 表格默认使用 [LynxTSR FP32](docs/lynxtsr.md)。可通过 `table_config={"model_type": "unet_slanet_plus"}` 选择原有的 UNet 和 SLANet Plus 组合。
 
 #### 使用pip安装
 ```bash
