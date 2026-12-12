@@ -66,7 +66,7 @@ curl -X POST "http://localhost:8888/parse" \
 | 变量名                                | 默认值      | 说明                   |
 |------------------------------------|----------|----------------------|
 | `API_PORT`                         | `8888`   | RapidDoc Web API 端口  |
-| `PADDLEOCRVL_VERSION`              |          | paddleocr-vl 版本      |
+| `PADDLEOCRVL_VERSION`              |          | PaddleOCR-VL 服务版本，支持 v1、v1.5、v1.6、v1.8 |
 | `PADDLEOCRVL_VL_REC_BACKEND`       |          | paddleocr-vl backend |
 | `PADDLEOCRVL_VL_VL_REC_SERVER_URL` |          | paddleocr-vl url     |
 

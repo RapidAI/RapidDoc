@@ -549,7 +549,7 @@ os.environ['MINERU_DEVICE_MODE'] = "cuda:1"
 vl模型的部署，参考[官方文档](https://www.paddleocr.ai/main/version3.x/pipeline_usage/PaddleOCR-VL.html#31-vlm)
 ```python
 import os
-os.environ['PADDLEOCRVL_VERSION'] = "v1.6"
+os.environ['PADDLEOCRVL_VERSION'] = "v1.8"  # 支持 v1、v1.5、v1.6、v1.8，须与服务版本一致
 os.environ['PADDLEOCRVL_VL_REC_BACKEND'] = "vllm-server"
 os.environ['PADDLEOCRVL_VL_VL_REC_SERVER_URL'] = "http://localhost:8118/v1"
 

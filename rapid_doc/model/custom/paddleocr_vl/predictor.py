@@ -22,11 +22,16 @@ import numpy as np
 from rapid_doc.model.custom.paddleocr_vl.genai import GenAIClient, GenAIConfig
 
 
-class DocVLMPredictor():
+PADDLEOCR_VL_MODELS = {
+    "v1": "PaddleOCR-VL-0.9B",
+    "v1.5": "PaddleOCR-VL-1.5-0.9B",
+    "v1.6": "PaddleOCR-VL-1.6-0.9B",
+    "v1.8": "PaddleOCR-VL-1.8-0.9B",
+}
 
-    model_group = {
-        "PaddleOCR-VL": {"PaddleOCR-VL-0.9B", "PaddleOCR-VL-1.5-0.9B", "PaddleOCR-VL-1.6-0.9B"},
-    }
+
+class DocVLMPredictor:
+    model_group = {"PaddleOCR-VL": set(PADDLEOCR_VL_MODELS.values())}
 
     def __init__(
         self,

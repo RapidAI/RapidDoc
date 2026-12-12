@@ -14,7 +14,7 @@ services:
     environment:
       - TZ=${TIMEZONE:-UTC}
       #- MINERU_DEVICE_MODE=cuda:0
-      #- PADDLEOCRVL_VERSION=v1.6
+      #- PADDLEOCRVL_VERSION=v1.8
       #- PADDLEOCRVL_VL_REC_BACKEND=vllm-server
       #- PADDLEOCRVL_VL_VL_REC_SERVER_URL=http://localhost:8118/v1
     restart: always

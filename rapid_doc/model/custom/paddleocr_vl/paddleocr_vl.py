@@ -5,12 +5,11 @@ VL OCR 模块 - 支持 PaddleOCR-VL 模型
 import os
 import threading
 
-from loguru import logger
 from tqdm import tqdm
 
 from rapid_doc.model.custom import CustomBaseModel
 from rapid_doc.model.custom.paddleocr_vl.genai import GenAIConfig
-from rapid_doc.model.custom.paddleocr_vl.predictor import DocVLMPredictor
+from rapid_doc.model.custom.paddleocr_vl.predictor import DocVLMPredictor, PADDLEOCR_VL_MODELS
 from rapid_doc.model.custom.paddleocr_vl.uilts import convert_otsl_to_html, crop_margin, tokenize_figure_of_table
 
 class VLModelPool:
@@ -26,12 +25,12 @@ class VLModelPool:
                     backend = os.getenv('PADDLEOCRVL_VL_REC_BACKEND', 'vllm-server')
                     server_url = os.getenv('PADDLEOCRVL_VL_VL_REC_SERVER_URL')
                     paddleocrvl_version = os.getenv('PADDLEOCRVL_VERSION')
-                    # 环境变量校验
+                    supported_versions = ", ".join(PADDLEOCR_VL_MODELS)
                     if not paddleocrvl_version:
                         raise RuntimeError(
                             "PADDLEOCRVL_VERSION not set — VL OCR is disabled. "
                             "Please set environment variable PADDLEOCRVL_VERSION "
-                            "(e.g. v1 or v1.5 or v1.6)."
+                            f"(supported: {supported_versions})."
                         )
                     if not server_url:
                         raise RuntimeError(
@@ -43,19 +42,11 @@ class VLModelPool:
                         server_url=server_url
                     )
 
-                    if not paddleocrvl_version:
-                        logger.warning("PADDLEOCRVL_VERSION not set, VL OCR disabled")
-                        return
-                    if paddleocrvl_version == "v1":
-                        model_name = "PaddleOCR-VL-0.9B"
-                    elif paddleocrvl_version == "v1.5":
-                        model_name = "PaddleOCR-VL-1.5-0.9B"
-                    elif paddleocrvl_version == "v1.6":
-                        model_name = "PaddleOCR-VL-1.6-0.9B"
-                    else:
+                    model_name = PADDLEOCR_VL_MODELS.get(paddleocrvl_version)
+                    if model_name is None:
                         raise ValueError(
-                            f"environment PADDLEOCRVL_VERSION Unsupported: {paddleocrvl_version}. "
-                            "Supported versions: v1, v1.5, v1.6"
+                            f"Unsupported PADDLEOCRVL_VERSION: {paddleocrvl_version}. "
+                            f"Supported versions: {supported_versions}"
                         )
                     cls._vl_model = DocVLMPredictor(
                         model_name=model_name,

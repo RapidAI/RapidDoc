@@ -119,7 +119,7 @@ os.environ['MINERU_DEVICE_MODE'] = "cuda"
 os.environ['MINERU_DEVICE_MODE'] = "cuda:1"
 
 # paddleocr-vl模型配置
-os.environ['PADDLEOCRVL_VERSION'] = "v1.5"
+os.environ['PADDLEOCRVL_VERSION'] = "v1.8"  # 支持 v1、v1.5、v1.6、v1.8，须与服务版本一致
 os.environ['PADDLEOCRVL_VL_REC_BACKEND'] = "vllm-server"
 os.environ['PADDLEOCRVL_VL_VL_REC_SERVER_URL'] = "http://localhost:8118/v1"
 ```
