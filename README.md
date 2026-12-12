@@ -10,7 +10,7 @@
 
 **框架基于 [Mineru](https://github.com/opendatalab/MinerU) 二次开发，移除 VLM，专注于 Pipeline 产线下的高效文档解析，在 CPU 上也能保持不错的解析速度。**
 
-**本项目所使用的默认模型主要来源于 [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) 的 [PP-StructureV3](https://www.paddleocr.ai/main/version3.x/pipeline_usage/PP-StructureV3.html) 系列（OCR、版面分析、公式识别、阅读顺序恢复，以及部分表格识别模型），并已全部转换为 ONNX 格式，支持在 CPU/GPU 上高效推理。**
+**OCR、版面和公式默认采用 PaddleOCR 系列模型，PDF 表格结构默认使用 LynxTSR。默认模型通过 ONNX Runtime 在 CPU 和 CUDA 上运行。**
 
 **同时支持自定义OCR、公式、表格模型，需实现 CustomBaseModel 的 batch_predict 方法，目前内置 [PaddleOCRVL](https://www.paddleocr.ai/main/version3.x/pipeline_usage/PaddleOCR-VL.html) 系列模型的集成。**
 
@@ -35,7 +35,7 @@ Rust SDK 的 CPU 平台包覆盖 Windows/Linux x64 与 ARM64，以及 macOS 14+ 
 
 Rust 引擎支持 PDF、DOC、DOCX、XLS、XLSX、PPT、PPTX，Office 格式直接原生解析；PDF 模型推理使用 ONNX Runtime。PDFium、ORT、GEOS 及 CUDA 算子等运行库的提供方式随语言和平台包而异，不能只复制一个动态库部署。模型缺失时按配置自动下载，也可使用已有模型目录，详见[模型配置](docs/rust-models.md)。
 
-原 Python 与 Rust 的配置和扩展能力尚未完全一致：Rust 完整 PDF 流程支持 V2/V3 版面、公式 S/M/L、UNET/SLANet 和 Table Transformer；Plus-L 完整 PDF 阅读顺序、增强阅读顺序及 `use_word_box=True` 字符框拆分仍未接入。原 Python 的 Torch、其他 OCR 推理引擎及 `CustomBaseModel` 扩展不代表 Rust 绑定也支持。完整支持范围与默认值以各 SDK 文档为准。
+原 Python 与 Rust 的配置和扩展能力尚未完全一致：Rust 完整 PDF 流程支持 V2/V3/V4 版面、公式 S/M/L、LynxTSR、UNET/SLANet 和 Table Transformer；Plus-L 完整 PDF 阅读顺序、增强阅读顺序及 `use_word_box=True` 字符框拆分仍未接入。原 Python 的 Torch、其他 OCR 推理引擎及 `CustomBaseModel` 扩展不代表 Rust 绑定也支持。完整支持范围与默认值以各 SDK 文档为准。
 
 现有 [Docker / FastAPI 部署](docker/README.md)仍使用原 Python 实现，尚未切换为 Rust 镜像。两套引擎的输出、耗时和内存应在相同模型、参数及文档下比较，不保证仅更换语言即可获得固定倍数的性能提升。
 
@@ -55,8 +55,9 @@ Rust 引擎支持 PDF、DOC、DOCX、XLS、XLSX、PPT、PPTX，Office 格式直�
   - CPU/CUDA 下默认使用 ONNX Runtime：CPU 安装 `rapid-doc[cpu]`，CUDA GPU 安装 `rapid-doc[gpu]`
 
 - **版面识别**
-  - 模型使用 `PP-DocLayout` 系列 ONNX 模型（v2、plus-L、L、M、S）
-    - **PP-DocLayoutV3**：自带阅读顺序，支持异形框，默认使用
+  - 使用 `PP-DocLayout` 系列 ONNX 模型（V4、V3、V2、plus-L、L、M、S）
+    - **PP-DocLayoutV4** 默认使用，自带阅读顺序，支持异形框和页面方向校正
+    - **PP-DocLayoutV3**：自带阅读顺序，支持异形框
     - **PP-DocLayoutV2**：自带阅读顺序
     - **PP-DocLayout_plus-L**：效果好运行稳定
     - **PP-DocLayout-L**：速度快，效果也不错
@@ -72,9 +73,8 @@ Rust 引擎支持 PDF、DOC、DOCX、XLS、XLSX、PPT、PPTX，Office 格式直�
   - 显式选择 Torch 引擎时，需自行安装对应的 Torch 依赖
 
 - **表格识别**
-  - 基于 [rapid_table_self](rapid_doc/model/table/rapid_table_self) 增强，在原有基础上增强为多模型串联方案：
-    - **表格分类**（区分有线/无线表格）
-    - **[有线表格识别UNET](https://github.com/RapidAI/TableStructureRec)** + SLANET_plus/UNITABLE（作为无线表格识别）
+  - PDF 表格结构默认使用 [LynxTSR FP32](docs/lynxtsr.md)，识别有线和无线表格的行、列及合并单元格。
+  - 默认复用 RapidDoc 的 PP-OCRv6 Small 识别单元格文字，按网格拆分有空白间隔的跨列文字，并对有字迹的空单元格补识别。
 
 ### 内置的 DocVortex 原生 PDF 解析
 
@@ -106,7 +106,7 @@ result = parser("document.pdf")
 `docvortex_mode` 默认为 `off`，此时直接使用 `model_type`。`rule` 优先用 DocVortex 解析电子版 PDF；`rule_plus_s` 额外用 PP-DocLayout-S 定位公式、公式编号和印章。配置 PP 版面模型作为 `model_type` 时，扫描页或 DocVortex 异常页逐页回退到该模型。只配置 `model_type="docvortex_rule"` 时保留原始 DocVortex 结果，不执行 PP 版面兜底，便于对比效果；没有原生版面结果的页面会为空。若同时设置 `docvortex_mode="rule_plus_s"`，仍会运行 PP-DocLayout-S 补充识别。表格优先使用 DocVortex 已生成的 HTML，或按表格区域恢复原生结构；未命中时使用现有表格模型。
 
 - **阅读顺序恢复**
-  - PP-DocLayoutV2和PP-DocLayoutV3使用版面模型自带的阅读顺序
+  - PP-DocLayoutV2、V3 和 V4 使用版面模型自带的阅读顺序
   - 其余版面模型，使用 PP-StructureV3 阅读顺序恢复算法，基于xycut算法和版面的结果
 
 - **推理方式**
@@ -219,11 +219,11 @@ RapidDoc 在 OmniDocBench v1.6 全量 1,651 页上使用默认模型组合，版
             <td><strong>RapidDoc</strong></td>
             <td>Pipeline Tools</td>
             <td>-</td>
-            <td><strong>93.348</strong></td>
+            <td><strong>93.362</strong></td>
             <td><strong>0.046</strong></td>
-            <td><strong>94.859</strong></td>
-            <td><strong>89.784</strong></td>
-            <td><strong>94.867</strong></td>
+            <td><strong>94.865</strong></td>
+            <td><strong>89.820</strong></td>
+            <td><strong>94.995</strong></td>
             <td><strong>0.127</strong></td>
         </tr>
         <tr>
@@ -626,6 +626,7 @@ for output in outputs:
 - [MinerU](https://github.com/opendatalab/MinerU)
 - [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)
 - [RapidOCR](https://github.com/RapidAI/RapidOCR)
+- [LynxTSR](https://github.com/torvexlabs/lynxtsr)
 
 ## Star History
 

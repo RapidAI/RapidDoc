@@ -10,7 +10,7 @@ RapidDoc also supports native parsing for `docx/doc`, `pptx/ppt`, and `xlsx/xls`
 
 The project is based on [MinerU](https://github.com/opendatalab/MinerU), with VLM components removed. It focuses on efficient pipeline-based document parsing and keeps good performance even on CPU.
 
-Most default models come from the [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) [PP-StructureV3](https://www.paddleocr.ai/main/version3.x/pipeline_usage/PP-StructureV3.html) family, including OCR, layout analysis, formula recognition, reading-order recovery, and some table models. These models are converted to ONNX for efficient CPU/GPU inference.
+RapidDoc uses PaddleOCR models by default for OCR, layout analysis, and formula recognition, and LynxTSR for PDF table structure recognition. The default models run on CPU and CUDA through ONNX Runtime.
 
 RapidDoc also supports custom OCR, formula, and table models by implementing the `CustomBaseModel.batch_predict` method. Integration for the [PaddleOCR-VL](https://www.paddleocr.ai/main/version3.x/pipeline_usage/PaddleOCR-VL.html) series is included.
 
@@ -31,7 +31,7 @@ RapidDoc provides the original Python implementation and a shared Rust engine. T
 
 The Rust engine supports PDF, DOC, DOCX, XLS, XLSX, PPT and PPTX, with native Office parsing and ONNX Runtime for PDF model inference. Delivery of PDFium, ORT, GEOS and CUDA operators depends on the language and platform package; deploying a single shared library is insufficient. Missing models can be downloaded automatically or supplied through an existing model directory; see [model configuration](docs/rust-models.md).
 
-Feature parity is not complete. The Rust PDF pipeline supports V2/V3 layout, S/M/L formula models, UNET/SLANet and Table Transformer. Full Plus-L PDF reading order, enhanced reading order and character-box splitting with `use_word_box=True` remain deferred. Python's Torch, alternative OCR engines and `CustomBaseModel` extensions are not automatically available in the Rust bindings. Consult the SDK guides for supported options and defaults.
+Feature parity is not complete. The Rust PDF pipeline supports V2/V3/V4 layout, S/M/L formula models, LynxTSR, UNET/SLANet and Table Transformer. Full Plus-L PDF reading order, enhanced reading order and character-box splitting with `use_word_box=True` remain deferred. Python's Torch, alternative OCR engines and `CustomBaseModel` extensions are not automatically available in the Rust bindings. Consult the SDK guides for supported options and defaults.
 
 The existing [Docker / FastAPI deployment](docker/README.md) uses the original Python implementation; a Rust image has not replaced it. Compare output, time and memory with identical models, parameters and documents. A language change alone does not guarantee a fixed performance multiplier.
 
@@ -40,9 +40,9 @@ The existing [Docker / FastAPI deployment](docker/README.md) uses the original P
 This section describes the original Python implementation. See the SDK guides above for Rust model and parameter support.
 
 - OCR recognition powered by [RapidOCR](https://github.com/RapidAI/RapidOCR), using ONNX Runtime by default on CPU/CUDA, with other engines available through explicit configuration.
-- Layout analysis with PP-DocLayout models, including PP-DocLayoutV3 as the default.
+- Layout analysis defaults to PP-DocLayoutV4, with built-in reading order, polygonal regions, and page orientation correction.
 - Formula recognition with PP-FormulaNet_plus models, using ONNX Runtime by default on CPU/CUDA. Explicit Torch configuration requires installing the corresponding Torch dependencies.
-- Table recognition with table classification, wired-table recognition, and SLANET_plus/UNITABLE for wireless tables.
+- PDF table structure recognition defaults to LynxTSR FP32 for rows, columns, and merged cells in ruled and borderless tables. RapidDoc uses PP-OCRv6 Small for cell text, splits cross-column text at gaps, and re-runs OCR on empty cells with visible ink. See the [LynxTSR integration guide](docs/lynxtsr.md).
 - Reading-order recovery using layout model output or PP-StructureV3-style XY-cut logic.
 - Native Office parsing for Word, PowerPoint, and Excel files.
 - Markdown, Word, HTML, JSON, and image output workflows.
@@ -150,13 +150,14 @@ If model paths are not specified, RapidDoc downloads models automatically on fir
 
 See the [RapidDoc comparison with AnyDoc and pdf-inspector](docs/benchmarks/firecrawl.md) for same-machine results on the public Office fixtures and 200 OpenDataLoader Bench PDFs.
 
-On the full 1,651-page OmniDocBench v1.6 benchmark, RapidDoc with PP-DocLayoutV4 and UNET_SLANET_PLUS scored **90.967** overall and **82.642** table TEDS with TATR fallback disabled, the default model configuration. With TATR fallback explicitly enabled, it scored **91.920** overall and **85.502** table TEDS in the full run before blank-row protection was added. See the [benchmark tables and evaluation settings](README.md#基准测试结果).
+RapidDoc's default configuration for the full 1,651-page OmniDocBench v1.6 benchmark uses PP-DocLayoutV4, PP-OCRv6 Small, PP-FormulaNet_plus-M, and LynxTSR. See the [benchmark tables](README.md#基准测试结果).
 
 ## Acknowledgements
 
 - [MinerU](https://github.com/opendatalab/MinerU)
 - [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)
 - [RapidOCR](https://github.com/RapidAI/RapidOCR)
+- [LynxTSR](https://github.com/torvexlabs/lynxtsr)
 
 ## License
 

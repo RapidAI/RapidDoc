@@ -20,6 +20,16 @@ python evaluation/omnidocbench/generate_result_tables.py 'E:\Download\OmniDocBen
 
 已有的指标汇总 CSV 和新生成的汇总都放在 `results/`。原始 PDF、预测 Markdown、图片、评分明细 JSON 和日志放在外部评测数据目录。核对工具沿用 `pdfs`、`<预测目录名>` 和 `result_<预测目录名>` 的目录约定，详见[评测核对页面](../../docs/evaluation-review.md)。
 
+## V4 + LynxTSR 全量评测
+
+OmniDocBench v1.6 全量 1,651 页，各组均在同一张 RTX 4090 上完成解析，失败 0 页。CUDA 耗时仅统计解析。
+
+| 后端 | 总分 ↑ | 文字编辑距离 ↓ | 公式 CDM ↑ | 表格 TEDS ↑ | TEDS-S ↑ | 阅读顺序编辑距离 ↓ | CUDA 解析耗时 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Rust（像素裁图）](results/overall_full_v4_lynxtsr_rust_20261212.csv) | **93.362** | 0.046 | 94.865 | 89.820 | 94.995 | 0.127 | 2,656.2 s |
+| [Rust](results/overall_full_v4_lynxtsr_rust_20261211.csv) | **93.350** | 0.046 | 94.865 | 89.784 | 94.867 | 0.127 | 2,659.4 s |
+| [Python](results/overall_full_v4_lynxtsr_python_20261211.csv) | **93.341** | 0.046 | 94.852 | 89.770 | 94.867 | 0.127 | 3,101.3 s |
+
 ## V4 权重全量对照
 
 OmniDocBench v1.6 全量 1,651 页使用同一份 Rust CUDA 构建、LynxTSR、OCR、公式和后处理，只更换 V4 版面权重。方向校正和 DocVortex 均关闭。
