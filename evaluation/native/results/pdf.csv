@@ -1,0 +1,3 @@
+engine,run,files,nonempty,total_ms,peak_rss_mib,overall_mean,nid_mean,nid_s_mean,teds_mean,teds_s_mean,mhs_mean,mhs_s_mean
+RapidDoc Rust,rapid-pdf,200,200,122508.292,,0.904291,0.913488,0.923262,0.920009,0.934073,0.874283,0.939377
+docling.rs,docling-pdf,200,200,5731.021,,0.603401,0.907046,0.88692,0.0,0.0,0.0,0.0

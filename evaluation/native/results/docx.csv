@@ -1,0 +1,13 @@
+dataset,format,engine,run,files,nonempty,total_ms,peak_rss_mib,scored_files,word_f1,table_cell_recall,heading_recall,passed,checks
+docling,docx,RapidDoc Rust,rapid-docling-chart,40,40,338.679,,40,0.98,0.958,0.985,,
+docling,doc,RapidDoc Rust,rapid-docling-chart,5,5,15.933,,2,1.0,1.0,0.875,,
+anydoc,docx,RapidDoc Rust,rapid-anydoc-chart,11,11,7.602,,,,,,48,68
+anydoc,doc,RapidDoc Rust,rapid-anydoc-chart,4,4,1.174,,,,,,22,26
+docling,docx,RapidDoc Python,rapid-python-docling-chart,40,40,2114.632,,40,0.98,0.958,0.985,,
+docling,doc,RapidDoc Python,rapid-python-docling-chart,5,5,251.609,,2,1.0,1.0,0.875,,
+anydoc,docx,RapidDoc Python,rapid-python-anydoc-chart,11,11,120.03,,,,,,47,68
+anydoc,doc,RapidDoc Python,rapid-python-anydoc-chart,4,4,11.293,,,,,,22,26
+docling,docx,docling.rs,docling-docling,40,40,832.762,,40,0.988,0.994,1.0,,
+docling,doc,docling.rs,docling-docling,5,5,89.374,,2,1.0,1.0,1.0,,
+anydoc,docx,docling.rs,docling-anydoc,11,11,37.763,,,,,,47,68
+anydoc,doc,docling.rs,docling-anydoc,4,1,,,,,,,10,26
