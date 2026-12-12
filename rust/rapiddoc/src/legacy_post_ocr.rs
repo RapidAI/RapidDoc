@@ -125,6 +125,7 @@ pub fn apply(request: &Value) -> Result<Value, Error> {
             .as_f64()
             .filter(|v| v.is_finite())
             .ok_or_else(invalid)?;
+        let reliable = score >= 0.8 && !text.trim().is_empty();
         let (text, score) = if score > 0.5 {
             (
                 text,
@@ -135,17 +136,35 @@ pub fn apply(request: &Value) -> Result<Value, Error> {
         } else {
             ("", 0.)
         };
-        checked.push((text, score));
+        checked.push((text, score, reliable));
     }
     let mut pages = request["pages"].clone();
-    for (target, (text, score)) in targets.iter().zip(checked) {
+    for (target, (text, score, reliable)) in targets.iter().zip(checked) {
         let span = pages
             .pointer_mut(&target.path)
             .and_then(Value::as_object_mut)
             .ok_or_else(invalid)?;
         span.remove("np_img");
+        if span.remove("_repair_native") == Some(Value::Bool(true)) && !reliable {
+            continue;
+        }
         span.insert("content".into(), json!(text));
         span.insert("score".into(), json!(score));
     }
     Ok(pages)
+}
+
+#[test]
+fn sparse_unicode_repair_rejects_weak_results() {
+    for (text, confidence, expected) in
+        [("new", 0.7999, "old"), ("", 1., "old"), ("new", 0.8, "new")]
+    {
+        let span = json!({"content":"old","np_img":"retry","score":1,"_repair_native":true});
+        let page = json!({"preproc_blocks":[{"type":"text","lines":[{"spans":[span]}]}],"discarded_blocks":[]});
+        let out = apply(&json!({"pages":[page],"results":[[text,confidence]]})).unwrap();
+        let result = &out[0]["preproc_blocks"][0]["lines"][0]["spans"][0];
+        assert_eq!(result["content"], expected);
+        assert!(result.get("np_img").is_none());
+        assert!(result.get("_repair_native").is_none());
+    }
 }

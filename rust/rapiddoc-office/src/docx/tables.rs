@@ -71,6 +71,89 @@ pub(super) fn symbol_number(input: &str) -> Option<num_bigint::BigInt> {
     let number = num_bigint::BigInt::parse_bytes(digits.as_bytes(), 16)?;
     Some(if negative { -number } else { number })
 }
+fn symbol_map() -> &'static BTreeMap<String, BTreeMap<u32, char>> {
+    static SYMBOLS: OnceLock<BTreeMap<String, BTreeMap<u32, char>>> = OnceLock::new();
+    SYMBOLS.get_or_init(|| {
+        let records: Vec<(String, u32, u32)> =
+            serde_json::from_str(include_str!("mammoth_symbols.json"))
+                .expect("generated symbol data");
+        let mut symbols: BTreeMap<String, BTreeMap<u32, char>> = BTreeMap::new();
+        for (font, code, value) in records {
+            symbols
+                .entry(font)
+                .or_default()
+                .insert(code, char::from_u32(value).expect("symbol scalar"));
+        }
+        symbols
+    })
+}
+
+// Table signatures deliberately retain Mammoth's own slot mapping.
+pub(crate) fn word_symbol(font: &str, value: u32) -> String {
+    let slot = if (0xf020..=0xf0ff).contains(&value) {
+        value & 0xff
+    } else {
+        value
+    };
+    if slot > 255 {
+        return String::new();
+    }
+    if let Some(c) = rapiddoc_core::symbol::decode(font, 0xf000 + slot) {
+        return c.to_string();
+    }
+    let font = match rapiddoc_core::symbol::normalized_name(font).as_str() {
+        "mtextra" => {
+            return match slot {
+                32 => " ",
+                60 => "◃",
+                62 => "▹",
+                67 => "∐",
+                68 => "ƛ",
+                73 => "∩",
+                75 => "…",
+                76 => "⋯",
+                77 => "⋮",
+                78 => "⋰",
+                79 => "⋱",
+                81 => "∵",
+                85 => "∪",
+                96 => "‵",
+                97 => "↦",
+                98 => "↕",
+                99 => "⇕",
+                102 => "≻",
+                104 => "ℏ",
+                108 => "ℓ",
+                109 => "∓",
+                111 => "∘",
+                112 => "≺",
+                _ => "",
+            }
+            .to_owned()
+        }
+        "wingdings" => "Wingdings",
+        "wingdings2" => "Wingdings 2",
+        "wingdings3" => "Wingdings 3",
+        "webdings" => "Webdings",
+        _ => return String::new(),
+    };
+    symbol_map()
+        .get(font)
+        .and_then(|values| values.get(&slot))
+        .map(char::to_string)
+        .unwrap_or_default()
+}
+
+pub(super) fn run_symbol(node: Node<'_, '_>) -> String {
+    let Some(value) = attr(node, "char")
+        .and_then(symbol_number)
+        .and_then(|v| u32::try_from(v).ok())
+    else {
+        return String::new();
+    };
+    word_symbol(attr(node, "font").unwrap_or(""), value)
+}
+
 pub fn char_fragment(node: Node<'_, '_>) -> String {
     if is_word(node, "t") {
         return text(node);
@@ -84,20 +167,7 @@ pub fn char_fragment(node: Node<'_, '_>) -> String {
     if !is_word(node, "sym") {
         return String::new();
     }
-    static SYMBOLS: OnceLock<BTreeMap<String, BTreeMap<u32, char>>> = OnceLock::new();
-    let symbols = SYMBOLS.get_or_init(|| {
-        let records: Vec<(String, u32, u32)> =
-            serde_json::from_str(include_str!("mammoth_symbols.json"))
-                .expect("generated symbol data");
-        let mut symbols: BTreeMap<String, BTreeMap<u32, char>> = BTreeMap::new();
-        for (font, code, value) in records {
-            symbols
-                .entry(font)
-                .or_default()
-                .insert(code, char::from_u32(value).expect("symbol scalar"));
-        }
-        symbols
-    });
+    let symbols = symbol_map();
     let font = attr(node, "font").unwrap_or("");
     let code = attr(node, "char").unwrap_or("");
     let parse_hex = |s: &str| symbol_number(s).and_then(|v| u32::try_from(v).ok());

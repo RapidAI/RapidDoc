@@ -144,6 +144,83 @@ fn retain<T>(values: &mut Vec<T>, keep: &[bool]) {
     values.retain(|_| *iter.next().unwrap());
 }
 
+fn cjk(c: char) -> bool {
+    matches!(c as u32, 0x3040..=0x30ff | 0x3400..=0x9fff | 0xac00..=0xd7a3 | 0x20000..=0x323af)
+}
+
+fn join_parts<'a>(parts: impl IntoIterator<Item = &'a str>, across_rows: bool) -> String {
+    let mut out = String::new();
+    let mut previous = "";
+    let mut url_path = false;
+    for part in parts {
+        let Some(right) = part.chars().next() else {
+            continue;
+        };
+        let starts_url =
+            across_rows && (part.starts_with("https://") || part.starts_with("http://"));
+        let extends_url = url_path && !starts_url && !right.is_whitespace();
+        let mut tail = previous.chars().rev();
+        if let Some(left) = tail.next() {
+            let compact = left.is_whitespace()
+                || right.is_whitespace()
+                || (cjk(left) && cjk(right))
+                || (right.is_ascii_digit()
+                    && tail.next().is_some_and(|c| {
+                        (left == '.' && c.is_ascii_digit())
+                            || (left == '-' && c.is_ascii_alphanumeric())
+                    }));
+            if extends_url
+                || (across_rows && rapiddoc_core::cell_boundary::continues(previous, part))
+            {
+                if left == '\u{ad}' {
+                    out.pop();
+                }
+            } else if !compact {
+                out.push(' ');
+            }
+        }
+        out.push_str(part);
+        url_path = (starts_url || extends_url)
+            && part.ends_with('/')
+            && !part.contains(char::is_whitespace);
+        previous = part;
+    }
+    out
+}
+
+#[test]
+fn cell_boundaries() {
+    for (parts, expected) in [
+        (["https://ex.am/", "one/", "two"], "https://ex.am/one/two"),
+        (
+            ["https://ex.am/", "one/", "https://other/"],
+            "https://ex.am/one/ https://other/",
+        ),
+        (["folder/", "one/", "two"], "folder/ one/ two"),
+        (["12.", "34", "56"], "12.34 56"),
+        (["https://ex.am/", "one/", " two"], "https://ex.am/one/ two"),
+    ] {
+        assert_eq!(join_parts(parts, true), expected);
+    }
+    for (left, right, expected) in [
+        ("金额12.5", "00", "金额12.500"),
+        ("设备000", "4", "设备0004"),
+        ("17", "32", "17 32"),
+        ("inter-", "national", "inter-national"),
+        ("inter\u{ad}", "national", "international"),
+    ] {
+        assert_eq!(join_parts([left, right], true), expected);
+    }
+    assert_eq!(join_parts(["金额12.5", "00"], false), "金额12.5 00");
+    assert_eq!(
+        join_parts(
+            ["中华", "人民", "12.", "35", "AB-", "123", "New", "York", "1", "2"],
+            true
+        ),
+        "中华人民 12.35 AB-123 New York 1 2"
+    );
+}
+
 pub(super) fn order_text(indices: &[usize], tokens: &[Token]) -> String {
     let mut words: Vec<_> = indices
         .iter()
@@ -166,10 +243,10 @@ pub(super) fn order_text(indices: &[usize], tokens: &[Token]) -> String {
     let mut lines = Vec::new();
     let mut current: Vec<(f64, &str)> = Vec::new();
     let (mut top, mut height) = (0.0, 0.0_f64);
-    let flush = |line: &mut Vec<(f64, &str)>| {
+    fn flush<'a>(line: &mut Vec<(f64, &'a str)>) -> Vec<(f64, &'a str)> {
         line.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(b.1)));
-        line.drain(..).map(|(_, s)| s).collect::<Vec<_>>().join(" ")
-    };
+        std::mem::take(line)
+    }
     for (cy, x, h, text) in words {
         if !current.is_empty() && cy - top > 0.5 * height.max(h).max(1e-6) {
             lines.push(flush(&mut current));
@@ -183,7 +260,11 @@ pub(super) fn order_text(indices: &[usize], tokens: &[Token]) -> String {
     if !current.is_empty() {
         lines.push(flush(&mut current));
     }
-    lines.join(" ")
+    let ordered: Vec<_> = lines
+        .into_iter()
+        .map(|line| join_parts(line.into_iter().map(|(_, text)| text), false))
+        .collect();
+    join_parts(ordered.iter().map(String::as_str), true)
 }
 
 pub(super) fn classify(nr: usize, nc: usize, scores: &[f32], row_scores: &[f32]) -> Grid {

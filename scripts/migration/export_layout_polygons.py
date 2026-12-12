@@ -56,6 +56,6 @@ def main():
         out=session.run(None,dict(image=tensor,im_shape=np.array([[800,800]],np.float32),scale_factor=np.array([[800/rgb.shape[0],800/rgb.shape[1]]],np.float32)))
         count=int(out[1][0]);add('pdf-'+name,out[0][:count],out[2][:count],rgb.shape[1],rgb.shape[0])
     source='rapid_doc/model/layout/rapid_layout_self/model_handler/pp_doclayout/post_process.py'
-    write_json(target,dict(source=source,source_sha256=digest((ROOT/source).read_bytes()),labels=labels,cases=cases))
+    write_json(target,dict(source=source,source_sha256=digest((ROOT/source).read_bytes()),opencv=cv2.__version__,labels=labels,cases=cases))
     print('Original polygon layout references:',len(cases),'cases')
 if __name__=='__main__':main()

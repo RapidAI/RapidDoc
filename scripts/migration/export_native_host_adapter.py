@@ -3,8 +3,10 @@ import copy,json,math
 from types import SimpleNamespace
 from common import ROOT,write_json
 from rapid_doc.model.docvortex_adapter import convert_docvortex_layout,docvortex_layout_fallback_reason,merge_docvortex_supplements,_table_text_angle,_LABELS
-def main():
+def main(replay_dir=None):
     target=ROOT/'build/migration/native-host-adapter.json'
+    if replay_dir is not None:
+        target = replay_dir / target.name
     if target.exists():raise FileExistsError(target)
     cases=[]
     def add(op,q,label,actual=None):

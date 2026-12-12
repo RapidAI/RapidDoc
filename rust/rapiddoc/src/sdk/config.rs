@@ -125,6 +125,7 @@ impl Config {
         let mut request = json!({
             "start_page":options.start_page,"end_page":options.end_page,"window":self.pdf_pages_batch,
             "doc_orientation_classify":options.doc_orientation_classify.unwrap_or(self.doc_orientation_classify),"docvortex_mode":mode,"native_only":native_only,
+            "docvortex_min_text_coverage":l["docvortex_min_text_coverage"].as_f64().unwrap_or(0.),
             "docvortex_layout_diagnostics":l["docvortex_layout_diagnostics"].as_bool().unwrap_or(false),
             "native_text":method!="ocr","auto_classify":method=="auto","clamp_page_range":true,
             "formula_enabled":options.formula_enable.unwrap_or(self.formula_enable),"formula_batch_size":f.get("batch_num").unwrap_or(&json!(1)),

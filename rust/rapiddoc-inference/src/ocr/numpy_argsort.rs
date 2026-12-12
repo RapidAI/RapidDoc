@@ -161,12 +161,11 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        for (c, scalar_expected) in data["cases"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .zip(scalar_data["indices"].as_array().unwrap())
-        {
+        let cases = data["cases"].as_array().unwrap();
+        let scalar_orders = scalar_data["indices"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        assert_eq!(cases.len(), scalar_orders.len());
+        for (c, scalar_expected) in cases.iter().zip(scalar_orders) {
             let values: Vec<f64> = serde_json::from_value(c["values"].clone()).unwrap();
             let expected: Vec<usize> = serde_json::from_value(c["indices"].clone()).unwrap();
             assert_eq!(indices(&values).unwrap(), expected);

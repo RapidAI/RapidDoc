@@ -6,11 +6,14 @@ from dataclasses import dataclass
 from io import BytesIO
 import math
 from statistics import median
+from tempfile import TemporaryFile
 from typing import Literal
 
 from pypdf import PdfReader, PdfWriter
+from pypdf.errors import PdfReadError
 from pypdf.generic import ArrayObject, DictionaryObject, FloatObject, NameObject, NumberObject, TextStringObject
 
+from . import _pagination_png
 from ._pagination_image import (
     extract_full_page_image, image_color_space, normalized_image, occupied_rows,
     write_encoded_image_page, write_image_page,
@@ -95,7 +98,7 @@ def _source_links(page):
     return links, omitted
 
 
-def _protected_ranges(document, index, links):
+def _protected_ranges(document, index, links, target):
     """Protect text, linked areas, and local drawings from cuts."""
     if document.page_char_count(index) > _MAX_ITEMS:
         raise PaginationLimitError("native_character_budget")
@@ -132,6 +135,11 @@ def _protected_ranges(document, index, links):
         x0, y0, x1, y1 = path.bbox
         w, h = x1 - x0, y1 - y0
         if (w >= width * 0.95 and h >= height * 0.95) or (w <= 2 and h > width * 3):
+            continue
+        # A grid or chart can be one stroked path containing many labels.
+        # Keep it together when it fits on a slice, even if it encloses text.
+        if path.stroke_visible and path.segment_count >= 8 and h <= target:
+            boxes.append(path.bbox)
             continue
         if h > width * 0.5 or (w >= width * 0.35 and h > 40):
             enclosed = 0
@@ -208,6 +216,9 @@ def prepare_image_pdf(image_bytes: bytes, *, dpi: float = 200, target_aspect_rat
     _validate_options(target_aspect_ratio, max_pages)
     if not math.isfinite(dpi) or dpi <= 0:
         raise ValueError("dpi must be finite and positive")
+    info = _pagination_png.probe(image_bytes, target_aspect_ratio)
+    if info:
+        return _prepare_banded_png(image_bytes, info, target_aspect_ratio, max_pages, dpi)
     image, profile = normalized_image(image_bytes)
     with image, PdfWriter() as writer, BytesIO() as output:
         reason = None
@@ -231,6 +242,35 @@ def prepare_image_pdf(image_bytes: bytes, *, dpi: float = 200, target_aspect_rat
         if output.tell() > _MAX_BYTES:
             raise PaginationLimitError("output_byte_budget")
         return PreparedImagePdf(output.getvalue(), image.size, mapping, reason)
+
+
+def _prepare_banded_png(data, info, ratio, max_pages, dpi):
+    width, height, _ = info
+    target = width * ratio
+    if height > 1.5 * target * max_pages:
+        raise PaginationLimitError("output_page_budget")
+    scale = 72 / dpi
+    if not (0 < scale and math.isfinite(scale * max(width, height))):
+        raise ValueError("Invalid physical page size for the requested dpi")
+    with TemporaryFile() as spool, PdfWriter() as writer, BytesIO() as output:
+        protected = _pagination_png.scan(data, info, spool)
+        reason = None
+        try:
+            cuts = tuple(round(cut) for cut in _plan_cuts(height, target, protected, max_pages))
+        except VectorUnsupported as exc:
+            reason = str(exc)
+            cuts = (0, height)
+        mapping = tuple(zip(cuts, cuts[1:]))
+        spool.seek(0)
+        color = image_color_space(writer)
+        for start, end in mapping:
+            rows = end - start
+            payload = _pagination_png.encode(spool, rows * width * 3)
+            write_encoded_image_page(writer, payload, width, rows, width * scale, rows * scale, color)
+        writer.write(output)
+        if output.tell() > _MAX_BYTES:
+            raise PaginationLimitError("output_byte_budget")
+        return PreparedImagePdf(output.getvalue(), (width, height), mapping, reason)
 
 
 def _write_links(writer, page_index, links, top, bottom, width):
@@ -293,13 +333,25 @@ def prepare_long_page_pdf(pdf_bytes: bytes, *, target_aspect_ratio: float = math
         raise ValueError("raster_dpi must be finite and positive")
     if len(pdf_bytes) > _MAX_BYTES:
         raise PaginationLimitError("input_byte_budget")
-    reader = PdfReader(BytesIO(pdf_bytes), strict=True)
-    if reader.is_encrypted:
-        return PreparedLongPagePdf(pdf_bytes, reason="encrypted_pdf")
-    catalog = reader.trailer["/Root"]
     mappings = ()
     try:
-        sizes = [_geometry(page)[1] for page in reader.pages]
+        try:
+            reader = PdfReader(BytesIO(pdf_bytes), strict=True)
+            if reader.is_encrypted:
+                return PreparedLongPagePdf(pdf_bytes, reason="encrypted_pdf")
+            catalog = reader.trailer["/Root"]
+            sizes = [_geometry(page)[1] for page in reader.pages]
+        except (PdfReadError, UnicodeDecodeError, KeyError, IndexError) as error:
+            # Only bypass strict structure errors for a source PDFium can still read.
+            try:
+                with PDFDocument(pdf_bytes) as native:
+                    if not len(native):
+                        raise error
+                    for index in range(len(native)):
+                        native.page_size(index)
+            except Exception as native_error:
+                raise error from native_error
+            return PreparedLongPagePdf(pdf_bytes, reason="unreadable_pdf_structure")
         mappings = tuple(PagePaginationMapping(i, i, (0., h), "passthrough") for i, (_, h) in enumerate(sizes))
         long_pages = {i for i, (w, h) in enumerate(sizes) if h > 1.5 * w * target_aspect_ratio}
         if not long_pages:
@@ -354,8 +406,8 @@ def prepare_long_page_pdf(pdf_bytes: bytes, *, target_aspect_ratio: float = math
                     try:
                         if has_form_text:
                             raise VectorUnsupported("text_in_form")
-                        cuts = _plan_cuts(height, width * target_aspect_ratio,
-                                          _protected_ranges(native, i, links), remaining)
+                        target = width * target_aspect_ratio
+                        cuts = _plan_cuts(height, target, _protected_ranges(native, i, links, target), remaining)
                         slices = build_slices(page, reader, cuts, operations)
                         verify_slices(native, i, slices, cuts, width)
                     except VectorUnsupported as exc:

@@ -90,7 +90,8 @@ pub fn mask_polygon(
         let dy = (p[1] - q[1]) as f32;
         perimeter += ((dx * dx + dy * dy) as f64).sqrt();
     }
-    let polygon = approximate(&points, perimeter * 0.004)?;
+    let legacy = matches!(crate::crop::sampling(), crate::crop::Sampling::OpenCv411);
+    let polygon = approximate_closed(&points, perimeter * 0.004, legacy)?;
     #[cfg(test)]
     if std::env::var_os("RAPIDDOC_LAYOUT_TRACE").is_some() {
         eprintln!(
@@ -103,6 +104,10 @@ pub fn mask_polygon(
     Ok(Some(custom_vertices(&polygon, max_allowed_dist)))
 }
 pub(crate) fn approximate(points: &[P], epsilon: f64) -> Result<Vec<P>, Error> {
+    approximate_closed(points, epsilon, false)
+}
+
+fn approximate_closed(points: &[P], epsilon: f64, legacy_line_distance: bool) -> Result<Vec<P>, Error> {
     let n = points.len();
     if n == 0 {
         return Ok(vec![]);
@@ -158,9 +163,10 @@ pub(crate) fn approximate(points: &[P], epsilon: f64) -> Result<Vec<P>, Error> {
                 let current = pos;
                 pos = (pos + 1) % n;
                 let projection = (p[0] - start[0]) * dx + (p[1] - start[1]) * dy;
-                let dist = if projection < 0. {
+                // OpenCV 4.11 measures distance to the unbounded line.
+                let dist = if !legacy_line_distance && projection < 0. {
                     ((p[0] - start[0]).powi(2) + (p[1] - start[1]).powi(2)) * length
-                } else if projection > length {
+                } else if !legacy_line_distance && projection > length {
                     ((p[0] - end[0]).powi(2) + (p[1] - end[1]).powi(2)) * length
                 } else {
                     ((p[1] - start[1]) * dx - (p[0] - start[0]) * dy).powi(2)

@@ -18,6 +18,8 @@ pub(crate) fn affine_white(
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum Sampling {
+    #[serde(rename = "opencv411")]
+    OpenCv411,
     #[serde(rename = "opencv4")]
     OpenCv4,
     #[default]
@@ -350,7 +352,7 @@ fn with_rotation_limits(
         pixels
     } else {
         match SAMPLING.get() {
-            Sampling::OpenCv4 => opencv4::resample(bytes, width, height, matrix, w, h)?,
+            Sampling::OpenCv411 | Sampling::OpenCv4 => opencv4::resample(bytes, width, height, matrix, w, h)?,
             Sampling::OpenCv5 => resample(bytes, width, height, matrix.map(|v| v as f32), w, h)?,
         }
     };
@@ -684,7 +686,11 @@ mod capacity_tests {
                 cases += 1;
             }
         }
-        assert!(unsafe { resample_axis_fma(&[0, 1, 2], 1, 1, [0.; 9], 1, 1) }.is_err());
+        // A singular transform maps the full crop to the first source pixel.
+        let source = [7, 21, 43, 89, 123, 255];
+        let singular = unsafe { resample_axis_fma(&source, 2, 1, [0.; 9], 3, 2) }.unwrap();
+        assert_eq!(singular, source[..3].repeat(6));
+        assert_eq!(singular, resample_impl(&source, 2, 1, [0.; 9], 3, 2).unwrap());
         let (width, height) = (193, 117);
         let pixels = (0..width * height * 3)
             .map(|i| (i * 31 % 256) as u8)
@@ -782,8 +788,12 @@ mod capacity_tests {
         let record = serde_json::json!({"scalar_seconds":scalar,"hardware_seconds":hardware,"scalar_median_seconds":(scalar[2]+scalar[3])/2.,"hardware_median_seconds":(hardware[2]+hardware[3])/2.,"scope":"Same cubic transform arithmetic, 64 exact image comparisons; only runtime FMA instruction selection differs"});
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../build/fma-crop-kernel-timing.json");
-        assert!(!path.exists());
-        std::fs::write(path, serde_json::to_vec_pretty(&record).unwrap()).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        match std::fs::File::create_new(path) {
+            Ok(file) => serde_json::to_writer_pretty(file, &record).unwrap(),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+            Err(e) => panic!("Cannot store FMA timing: {e}"),
+        }
         println!("Hardware FMA crop: {record}");
     }
 

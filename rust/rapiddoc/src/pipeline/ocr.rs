@@ -1,6 +1,24 @@
 //! Original formula -> native OCR plan -> detection -> cross-page recognition order.
 use super::*;
 
+fn can_keep_native(
+    pages: &Value,
+    targets: &[crate::legacy_post_ocr::Target],
+    error: &Error,
+) -> bool {
+    matches!(
+        error.code,
+        ErrorCode::ModelMissing | ErrorCode::DeviceUnavailable | ErrorCode::RuntimeUnavailable
+    ) && targets.iter().all(|target| {
+        pages.pointer(&target.path).is_some_and(|span| {
+            span["_repair_native"] == true
+                && span["content"]
+                    .as_str()
+                    .is_some_and(|s| !s.trim().is_empty())
+        })
+    })
+}
+
 /// Python groups detector regions over the entire page window, then collects
 /// recognition crops page by page. Equal-aspect crops must enter NumPy's sort
 /// in that same order: changing their padded batch neighbours changes logits.
@@ -430,16 +448,21 @@ impl Engine {
             .map(|t| Ok((**image(&images, &t.image)?).clone()))
             .collect::<Result<Vec<_>, Error>>()?;
         let results = if pngs.is_empty() {
-            vec![]
+            Ok(vec![])
         } else {
             self.models.with_lazy("recognizer", resolve, |model| {
                 model.recognize_batch_png(&pngs, 6)
-            })?
+            })
         };
-        let rows = results
-            .iter()
-            .map(|r| (&r.text, r.confidence))
-            .collect::<Vec<_>>();
+        let rows = match &results {
+            Ok(items) => items
+                .iter()
+                .map(|r| (r.text.as_str(), r.confidence))
+                .collect::<Vec<_>>(),
+            // Reuse the low-confidence path to discard crops and repair flags.
+            Err(err) if can_keep_native(&pages, &targets, err) => vec![("", 0.); targets.len()],
+            Err(err) => return Err(err.clone()),
+        };
         let pages = crate::legacy_post_ocr::apply(&json!({"pages":pages,"results":rows}))?;
         let mut pages = crate::legacy_page::optimize_formula_numbers(&pages)?;
         for (page, &ocr) in pages.as_array_mut().unwrap().iter_mut().zip(ocr_pages) {
@@ -449,4 +472,26 @@ impl Engine {
         }
         crate::legacy_paragraphs::split(&pages)
     }
+}
+
+#[test]
+fn sparse_unicode_repair_only_tolerates_unavailable_optional_models() {
+    let mut pages = json!([{"preproc_blocks":[{"type":"text","lines":[{"spans":[
+        {"content":"native","_repair_native":true,"np_img":"retry"}
+    ]}]}],"discarded_blocks":[]}]);
+    let targets = crate::legacy_post_ocr::plan(&pages).unwrap();
+    let mut error = Error {
+        code: ErrorCode::ModelMissing,
+        message: "recognizer".into(),
+    };
+    assert!(can_keep_native(&pages, &targets, &error));
+    error.code = ErrorCode::ResourceLimit;
+    assert!(!can_keep_native(&pages, &targets, &error));
+    error.code = ErrorCode::RuntimeUnavailable;
+    pages[0]["preproc_blocks"][0]["lines"][0]["spans"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"content":"","np_img":"required"}));
+    let mixed = crate::legacy_post_ocr::plan(&pages).unwrap();
+    assert!(!can_keep_native(&pages, &mixed, &error));
 }

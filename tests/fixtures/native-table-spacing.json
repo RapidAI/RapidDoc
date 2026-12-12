@@ -1,0 +1,879 @@
+{
+  "engine": {
+    "request": {
+      "table_input": {
+        "angle": 0,
+        "chars": [
+          {
+            "bbox": [
+              5.0,
+              4.0,
+              20.0,
+              12.0
+            ],
+            "char": "R0C0",
+            "char_idx": 0
+          },
+          {
+            "bbox": [
+              65.0,
+              4.0,
+              80.0,
+              12.0
+            ],
+            "char": "R0C1",
+            "char_idx": 1
+          },
+          {
+            "bbox": [
+              5.0,
+              18.0,
+              20.0,
+              26.0
+            ],
+            "char": "R1C0",
+            "char_idx": 2
+          },
+          {
+            "bbox": [
+              65.0,
+              18.0,
+              80.0,
+              26.0
+            ],
+            "char": "R1C1",
+            "char_idx": 3
+          },
+          {
+            "bbox": [
+              5.0,
+              36.0,
+              20.0,
+              44.0
+            ],
+            "char": "R2C0",
+            "char_idx": 4
+          },
+          {
+            "bbox": [
+              65.0,
+              36.0,
+              80.0,
+              44.0
+            ],
+            "char": "R2C1",
+            "char_idx": 5
+          },
+          {
+            "bbox": [
+              5.0,
+              66.0,
+              20.0,
+              74.0
+            ],
+            "char": "R3C0",
+            "char_idx": 6
+          },
+          {
+            "bbox": [
+              65.0,
+              66.0,
+              80.0,
+              74.0
+            ],
+            "char": "R3C1",
+            "char_idx": 7
+          },
+          {
+            "bbox": [
+              5.0,
+              96.0,
+              20.0,
+              104.0
+            ],
+            "char": "R4C0",
+            "char_idx": 8
+          },
+          {
+            "bbox": [
+              65.0,
+              96.0,
+              80.0,
+              104.0
+            ],
+            "char": "R4C1",
+            "char_idx": 9
+          }
+        ],
+        "drawing_lines": [
+          {
+            "bbox": [
+              0.0,
+              -0.1,
+              120.0,
+              0.1
+            ],
+            "orientation": "horizontal",
+            "width": 0.2
+          },
+          {
+            "bbox": [
+              0.0,
+              29.9,
+              120.0,
+              30.1
+            ],
+            "orientation": "horizontal",
+            "width": 0.2
+          },
+          {
+            "bbox": [
+              0.0,
+              119.9,
+              120.0,
+              120.1
+            ],
+            "orientation": "horizontal",
+            "width": 0.2
+          }
+        ],
+        "page_size": [
+          1000.0,
+          1000.0
+        ],
+        "rectangles": [
+          {
+            "bbox": [
+              0.0,
+              31.0,
+              60.0,
+              43.0
+            ],
+            "fill_visible": false,
+            "form_depth": 0,
+            "segment_count": 5,
+            "stroke_visible": true
+          },
+          {
+            "bbox": [
+              60.0,
+              31.0,
+              120.0,
+              43.0
+            ],
+            "fill_visible": false,
+            "form_depth": 0,
+            "segment_count": 5,
+            "stroke_visible": true
+          },
+          {
+            "bbox": [
+              0.0,
+              61.0,
+              60.0,
+              73.0
+            ],
+            "fill_visible": false,
+            "form_depth": 0,
+            "segment_count": 5,
+            "stroke_visible": true
+          },
+          {
+            "bbox": [
+              60.0,
+              61.0,
+              120.0,
+              73.0
+            ],
+            "fill_visible": false,
+            "form_depth": 0,
+            "segment_count": 5,
+            "stroke_visible": true
+          },
+          {
+            "bbox": [
+              0.0,
+              91.0,
+              60.0,
+              103.0
+            ],
+            "fill_visible": false,
+            "form_depth": 0,
+            "segment_count": 5,
+            "stroke_visible": true
+          },
+          {
+            "bbox": [
+              60.0,
+              91.0,
+              120.0,
+              103.0
+            ],
+            "fill_visible": false,
+            "form_depth": 0,
+            "segment_count": 5,
+            "stroke_visible": true
+          }
+        ],
+        "table_bbox": [
+          0.0,
+          0.0,
+          120.0,
+          120.0
+        ]
+      }
+    },
+    "html": "<table><tbody><tr><td>R0C0 R1C0</td><td>R0C1 R1C1</td></tr><tr><td>R2C0</td><td>R2C1</td></tr><tr><td>R3C0</td><td>R3C1</td></tr><tr><td>R4C0</td><td>R4C1</td></tr></tbody></table>"
+  },
+  "cell": {
+    "request": {
+      "cell": {
+        "bbox": [
+          0.0,
+          0.0,
+          60.0,
+          30.0
+        ],
+        "col": 0,
+        "colspan": 1,
+        "content": "R0C0R1C0",
+        "row": 0,
+        "rowspan": 1,
+        "source_char_indices": [
+          0,
+          2
+        ]
+      },
+      "chars_by_source": {
+        "0": {
+          "bbox": [
+            5.0,
+            4.0,
+            20.0,
+            12.0
+          ],
+          "char": "R0C0",
+          "char_idx": 0
+        },
+        "1": {
+          "bbox": [
+            65.0,
+            4.0,
+            80.0,
+            12.0
+          ],
+          "char": "R0C1",
+          "char_idx": 1
+        },
+        "2": {
+          "bbox": [
+            5.0,
+            18.0,
+            20.0,
+            26.0
+          ],
+          "char": "R1C0",
+          "char_idx": 2
+        },
+        "3": {
+          "bbox": [
+            65.0,
+            18.0,
+            80.0,
+            26.0
+          ],
+          "char": "R1C1",
+          "char_idx": 3
+        },
+        "4": {
+          "bbox": [
+            5.0,
+            36.0,
+            20.0,
+            44.0
+          ],
+          "char": "R2C0",
+          "char_idx": 4
+        },
+        "5": {
+          "bbox": [
+            65.0,
+            36.0,
+            80.0,
+            44.0
+          ],
+          "char": "R2C1",
+          "char_idx": 5
+        },
+        "6": {
+          "bbox": [
+            5.0,
+            66.0,
+            20.0,
+            74.0
+          ],
+          "char": "R3C0",
+          "char_idx": 6
+        },
+        "7": {
+          "bbox": [
+            65.0,
+            66.0,
+            80.0,
+            74.0
+          ],
+          "char": "R3C1",
+          "char_idx": 7
+        },
+        "8": {
+          "bbox": [
+            5.0,
+            96.0,
+            20.0,
+            104.0
+          ],
+          "char": "R4C0",
+          "char_idx": 8
+        },
+        "9": {
+          "bbox": [
+            65.0,
+            96.0,
+            80.0,
+            104.0
+          ],
+          "char": "R4C1",
+          "char_idx": 9
+        },
+        "10": {
+          "bbox": [
+            5.0,
+            126.0,
+            20.0,
+            134.0
+          ],
+          "char": "R5C0",
+          "char_idx": 10
+        },
+        "11": {
+          "bbox": [
+            65.0,
+            126.0,
+            80.0,
+            134.0
+          ],
+          "char": "R5C1",
+          "char_idx": 11
+        }
+      },
+      "glyphs": [
+        {
+          "advance_bbox": null,
+          "bbox": [
+            5.0,
+            4.0,
+            20.0,
+            12.0
+          ],
+          "explicit_break_before": false,
+          "explicit_space_before": false,
+          "glyph_id": 0,
+          "origin": null,
+          "source_index": 0,
+          "spacing_bbox": null,
+          "text": "R0C0",
+          "visual_row": 0,
+          "writing_angle": 0
+        },
+        {
+          "advance_bbox": null,
+          "bbox": [
+            5.0,
+            18.0,
+            20.0,
+            26.0
+          ],
+          "explicit_break_before": false,
+          "explicit_space_before": false,
+          "glyph_id": 2,
+          "origin": null,
+          "source_index": 2,
+          "spacing_bbox": null,
+          "text": "R1C0",
+          "visual_row": 1,
+          "writing_angle": 0
+        }
+      ],
+      "median_height": 8.0,
+      "origins": {},
+      "possible_space_indices": null,
+      "preserve_font_styles": false,
+      "roles": {
+        "0": "sup"
+      },
+      "tight_bboxes": {}
+    },
+    "html": "R0C0R1C0"
+  },
+  "render": {
+    "request": {
+      "origins": {
+        "0": [
+          10.0,
+          30.0
+        ],
+        "1": [
+          19.0,
+          30.0
+        ]
+      },
+      "preserve_font_styles": true,
+      "result": {
+        "cells": [
+          {
+            "bbox": [
+              0.0,
+              0.0,
+              200.0,
+              100.0
+            ],
+            "col": 0,
+            "colspan": 3,
+            "content": "AB",
+            "row": 0,
+            "rowspan": 2,
+            "source_char_indices": [
+              0,
+              1
+            ]
+          }
+        ],
+        "cols": 1,
+        "confidence": 1.0,
+        "diagnostics": [],
+        "html": "SENTINEL<&>",
+        "rows": 1,
+        "source": "vector_grid",
+        "text": {
+          "glyphs": [
+            {
+              "advance_bbox": null,
+              "bbox": [
+                10.0,
+                20.0,
+                18.0,
+                30.0
+              ],
+              "explicit_break_before": false,
+              "explicit_space_before": false,
+              "glyph_id": 0,
+              "origin": null,
+              "source_index": 0,
+              "spacing_bbox": null,
+              "text": "A",
+              "visual_row": 0,
+              "writing_angle": 0
+            },
+            {
+              "advance_bbox": null,
+              "bbox": [
+                19.0,
+                20.0,
+                27.0,
+                30.0
+              ],
+              "explicit_break_before": false,
+              "explicit_space_before": false,
+              "glyph_id": 1,
+              "origin": null,
+              "source_index": 1,
+              "spacing_bbox": null,
+              "text": "B",
+              "visual_row": 0,
+              "writing_angle": 0
+            }
+          ],
+          "median_glyph_height": 10.0,
+          "median_glyph_width": 8.0,
+          "rows": []
+        }
+      },
+      "table_input": {
+        "angle": 0,
+        "chars": [
+          {
+            "bbox": [
+              10.0,
+              20.0,
+              18.0,
+              30.0
+            ],
+            "char": "A",
+            "char_idx": 0,
+            "font": {
+              "flags": 0,
+              "name": "Arial-BoldItalic",
+              "size": 10.0,
+              "weight": 700.0
+            },
+            "origin": [
+              10.0,
+              30.0
+            ],
+            "tight_bbox": [
+              11.0,
+              20.0,
+              14.0,
+              30.0
+            ],
+            "writing_angle": 0.0
+          },
+          {
+            "bbox": [
+              19.0,
+              20.0,
+              27.0,
+              30.0
+            ],
+            "char": "B",
+            "char_idx": 1,
+            "font": {
+              "flags": 0,
+              "name": "Arial-BoldItalic",
+              "size": 10.0,
+              "weight": 700.0
+            },
+            "origin": [
+              19.0,
+              30.0
+            ],
+            "tight_bbox": [
+              20.0,
+              20.0,
+              23.0,
+              30.0
+            ],
+            "writing_angle": 0.0
+          }
+        ],
+        "drawing_lines": [],
+        "page_size": [
+          200.0,
+          100.0
+        ],
+        "rectangles": [],
+        "table_bbox": [
+          0.0,
+          0.0,
+          200.0,
+          100.0
+        ]
+      },
+      "tight_bboxes": {
+        "0": [
+          11.0,
+          20.0,
+          14.0,
+          30.0
+        ],
+        "1": [
+          20.0,
+          20.0,
+          23.0,
+          30.0
+        ]
+      }
+    },
+    "html": "<table><tbody><tr><td rowspan=\"2\" colspan=\"3\"><b><i>A B</i></b></td></tr></tbody></table>"
+  },
+  "block": {
+    "request": {
+      "calibrated_char_bboxes": null,
+      "candidates": [
+        {
+          "angle": 0,
+          "annotations": [],
+          "bbox": [
+            0.0,
+            0.0,
+            120.0,
+            150.0
+          ],
+          "core_bbox": null,
+          "inferred_grid": [],
+          "inferred_grid_authoritative": false,
+          "line_indices": [],
+          "local_bbox": [
+            0.0,
+            0.0,
+            120.0,
+            150.0
+          ],
+          "preserve_inline_font_styles": false,
+          "score": 1.0
+        }
+      ],
+      "source": {
+        "chars": [
+          {
+            "bbox": [
+              5.0,
+              4.0,
+              20.0,
+              12.0
+            ],
+            "char": "R0C0",
+            "char_idx": 0
+          },
+          {
+            "bbox": [
+              65.0,
+              4.0,
+              80.0,
+              12.0
+            ],
+            "char": "R0C1",
+            "char_idx": 1
+          },
+          {
+            "bbox": [
+              5.0,
+              18.0,
+              20.0,
+              26.0
+            ],
+            "char": "R1C0",
+            "char_idx": 2
+          },
+          {
+            "bbox": [
+              65.0,
+              18.0,
+              80.0,
+              26.0
+            ],
+            "char": "R1C1",
+            "char_idx": 3
+          },
+          {
+            "bbox": [
+              5.0,
+              36.0,
+              20.0,
+              44.0
+            ],
+            "char": "R2C0",
+            "char_idx": 4
+          },
+          {
+            "bbox": [
+              65.0,
+              36.0,
+              80.0,
+              44.0
+            ],
+            "char": "R2C1",
+            "char_idx": 5
+          },
+          {
+            "bbox": [
+              5.0,
+              66.0,
+              20.0,
+              74.0
+            ],
+            "char": "R3C0",
+            "char_idx": 6
+          },
+          {
+            "bbox": [
+              65.0,
+              66.0,
+              80.0,
+              74.0
+            ],
+            "char": "R3C1",
+            "char_idx": 7
+          },
+          {
+            "bbox": [
+              5.0,
+              96.0,
+              20.0,
+              104.0
+            ],
+            "char": "R4C0",
+            "char_idx": 8
+          },
+          {
+            "bbox": [
+              65.0,
+              96.0,
+              80.0,
+              104.0
+            ],
+            "char": "R4C1",
+            "char_idx": 9
+          },
+          {
+            "bbox": [
+              5.0,
+              126.0,
+              20.0,
+              134.0
+            ],
+            "char": "R5C0",
+            "char_idx": 10
+          },
+          {
+            "bbox": [
+              65.0,
+              126.0,
+              80.0,
+              134.0
+            ],
+            "char": "R5C1",
+            "char_idx": 11
+          }
+        ],
+        "drawing_lines": [
+          {
+            "bbox": [
+              0.0,
+              -0.1,
+              120.0,
+              0.1
+            ],
+            "orientation": "horizontal",
+            "width": 0.2
+          },
+          {
+            "bbox": [
+              0.0,
+              29.9,
+              120.0,
+              30.1
+            ],
+            "orientation": "horizontal",
+            "width": 0.2
+          },
+          {
+            "bbox": [
+              0.0,
+              149.9,
+              120.0,
+              150.1
+            ],
+            "orientation": "horizontal",
+            "width": 0.2
+          }
+        ],
+        "lines": [],
+        "page_index": 1,
+        "page_size": [
+          1000.0,
+          1000.0
+        ],
+        "path_infos": [
+          {
+            "bbox": [
+              0.0,
+              31.0,
+              60.0,
+              43.0
+            ],
+            "fill_visible": true,
+            "form_depth": 0,
+            "segment_count": 5,
+            "stroke_visible": true
+          },
+          {
+            "bbox": [
+              60.0,
+              31.0,
+              120.0,
+              43.0
+            ],
+            "fill_visible": true,
+            "form_depth": 0,
+            "segment_count": 5,
+            "stroke_visible": true
+          },
+          {
+            "bbox": [
+              0.0,
+              61.0,
+              60.0,
+              73.0
+            ],
+            "fill_visible": true,
+            "form_depth": 0,
+            "segment_count": 5,
+            "stroke_visible": true
+          },
+          {
+            "bbox": [
+              60.0,
+              61.0,
+              120.0,
+              73.0
+            ],
+            "fill_visible": true,
+            "form_depth": 0,
+            "segment_count": 5,
+            "stroke_visible": true
+          },
+          {
+            "bbox": [
+              0.0,
+              91.0,
+              60.0,
+              103.0
+            ],
+            "fill_visible": true,
+            "form_depth": 0,
+            "segment_count": 5,
+            "stroke_visible": true
+          },
+          {
+            "bbox": [
+              60.0,
+              91.0,
+              120.0,
+              103.0
+            ],
+            "fill_visible": true,
+            "form_depth": 0,
+            "segment_count": 5,
+            "stroke_visible": true
+          },
+          {
+            "bbox": [
+              0.0,
+              121.0,
+              60.0,
+              133.0
+            ],
+            "fill_visible": true,
+            "form_depth": 0,
+            "segment_count": 5,
+            "stroke_visible": true
+          },
+          {
+            "bbox": [
+              60.0,
+              121.0,
+              120.0,
+              133.0
+            ],
+            "fill_visible": true,
+            "form_depth": 0,
+            "segment_count": 5,
+            "stroke_visible": true
+          }
+        ]
+      }
+    },
+    "html": "<table><tbody><tr><td>R0C0 R1C0</td><td>R0C1 R1C1</td></tr><tr><td>R2C0</td><td>R2C1</td></tr><tr><td>R3C0</td><td>R3C1</td></tr><tr><td>R4C0</td><td>R4C1</td></tr><tr><td>R5C0</td><td>R5C1</td></tr></tbody></table>"
+  }
+}

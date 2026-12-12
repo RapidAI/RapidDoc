@@ -8,6 +8,7 @@ from docx.text.hyperlink import Hyperlink
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 from pydantic import AnyUrl
+from .run_text import _extract_inline_text, _extract_run_text
 from .formatting_types import Formatting, Script
 from .....content.spans import (
     append_equation_span,
@@ -211,7 +212,7 @@ class _DocxStyles:
             if self._is_hidden_run(content):
                 index += step
                 continue
-            text = content.text or ""
+            text = _extract_run_text(content)
             if text.strip():
                 return self._get_format_from_run(content)
             index += step
@@ -417,7 +418,7 @@ class _DocxStyles:
         inner_contents: list[Union[Run, Hyperlink]],
     ) -> str:
         """Rebuild paragraph plain text from visible inline containers."""
-        return "".join(content.text or "" for content in inner_contents)
+        return "".join(_extract_inline_text(content) for content in inner_contents)
 
     def _get_paragraph_text(self, paragraph: Paragraph) -> str:
         """Return paragraph plain text, including inline ``w:sdt`` content."""

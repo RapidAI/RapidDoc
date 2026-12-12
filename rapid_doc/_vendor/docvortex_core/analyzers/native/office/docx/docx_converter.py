@@ -319,18 +319,18 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
         Returns:
 
         """
+        paragraph = Paragraph(element, self.docx_obj)
+        paragraph_text = self._get_paragraph_text(paragraph)
         is_section_end = False
         has_section_break = element.find(".//w:sectPr", namespaces=DocxConverter._BLIP_NAMESPACES) is not None
         if has_section_break and not self._is_layout_only_section_break(element):
             # 如果没有text内容
-            if element.text == "":
+            if paragraph_text == "":
                 self._start_new_page()
             else:
                 # 标记本节结束，处理完文本之后再分节
                 is_section_end = True
-        paragraph = Paragraph(element, self.docx_obj)
         paragraph_elements = self._get_paragraph_elements(paragraph)
-        paragraph_text = self._get_paragraph_text(paragraph)
         paragraph_anchor = self._extract_paragraph_bookmark(element)
         text, equations = self._handle_equations_in_text(
             element=element,
@@ -398,7 +398,10 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
                     text=text,
                     equations=equations,
                 )
-            # 列表项已处理，返回
+            if is_section_end:
+                if self.pre_num_id != -1:
+                    self._close_active_list()
+                self._start_new_page()
             return None
         elif (  # 列表结束处理
             numid is None and self.pre_num_id != -1 and p_style_id not in ["Title", "Heading"]

@@ -184,6 +184,106 @@ pub struct RenderedPage {
     pub scale: f64,
 }
 
+// Called under the PDFium lock. Inspect placement matrices without decoding pixels.
+// A single painted rectangle may be a scan's background or border.
+unsafe fn content_dpi(
+    api: &dyn PdfiumLibraryBindings,
+    page: FPDF_PAGE,
+    base: f64,
+    candidate: f64,
+) -> Option<f64> {
+    let mut stack = vec![(page as FPDF_PAGEOBJECT, 0, [1., 0., 0., 1., 0., 0.])];
+    let mut remaining = 256;
+    let mut paths = 0;
+    let mut source: f64 = 0.;
+    while let Some((container, depth, parent)) = stack.pop() {
+        let count = if depth == 0 {
+            api.FPDFPage_CountObjects(page)
+        } else {
+            api.FPDFFormObj_CountObjects(container)
+        };
+        if depth > 15 || !(0..=remaining).contains(&count) {
+            return None;
+        }
+        remaining -= count;
+        for i in 0..count {
+            let obj = if depth == 0 {
+                api.FPDFPage_GetObject(page, i)
+            } else {
+                api.FPDFFormObj_GetObject(container, i as _)
+            };
+            if obj.is_null() {
+                return None;
+            }
+            match api.FPDFPageObj_GetType(obj) {
+                1 => {
+                    if api.FPDFTextObj_GetTextRenderMode(obj) != 3 {
+                        return Some(candidate);
+                    }
+                }
+                2 => {
+                    let (mut fill, mut stroke) = (0, 0);
+                    if api.FPDFPath_GetDrawMode(obj, &mut fill, &mut stroke) == 0 {
+                        return None;
+                    }
+                    if fill != 0 || stroke != 0 {
+                        paths += 1;
+                        if paths > 1 || api.FPDFPath_CountSegments(obj) > 5 {
+                            return Some(candidate);
+                        }
+                    }
+                }
+                kind @ (3 | 5) => {
+                    let mut m: FS_MATRIX = std::mem::zeroed();
+                    if api.FPDFPageObj_GetMatrix(obj, &mut m) == 0 {
+                        return None;
+                    }
+                    let local = [m.a, m.b, m.c, m.d, m.e, m.f].map(f64::from);
+                    let matrix = crate::form_structure::multiply(local, parent);
+                    if kind == 5 {
+                        stack.push((obj, depth + 1, matrix));
+                        continue;
+                    }
+                    let (mut w, mut h) = (0, 0);
+                    let x = matrix[0].hypot(matrix[1]);
+                    let y = matrix[2].hypot(matrix[3]);
+                    if api.FPDFImageObj_GetImagePixelSize(obj, &mut w, &mut h) == 0
+                        || w == 0
+                        || h == 0
+                        || !x.is_finite()
+                        || !y.is_finite()
+                        || x <= 1e-6
+                        || y <= 1e-6
+                    {
+                        return None;
+                    }
+                    source = source.max(w as f64 * 72. / x).max(h as f64 * 72. / y);
+                }
+                _ => return None,
+            }
+        }
+    }
+    Some(if source == 0. && paths > 0 {
+        candidate
+    } else {
+        source.clamp(base, candidate)
+    })
+}
+
+fn small_page_dpi(width: f64, height: f64, dpi: f64) -> f64 {
+    let short = width.min(height);
+    let long = width.max(height);
+    if short <= 0. || dpi >= 320. {
+        return dpi;
+    }
+    let ratio = (595.276 / short).min(841.890 / long);
+    if ratio > 1.01 {
+        (dpi * ratio).min(320.)
+    } else {
+        dpi
+    }
+}
+
 /// Original public PDF API: 200 DPI by default, capped to a 3500 pixel long edge.
 pub fn render_model_page(
     library: &Path,
@@ -194,18 +294,10 @@ pub fn render_model_page(
     password: Option<&str>,
     limits: &Limits,
 ) -> Result<RenderedPage, Error> {
-    let max_pixels = rapiddoc_core::resources::limit(max_pixels);
-    render_mode(
-        library,
-        bytes,
-        page_index,
-        dpi,
-        max_pixels,
-        password,
-        limits,
-        true,
-        Some(3500.),
+    render_model_page_with_pixels(
+        library, bytes, page_index, dpi, max_pixels, password, limits,
     )
+    .map(|(page, _)| page)
 }
 
 /// Keep the exact pre-encoding RGB buffer for the current page's layout model.
@@ -231,6 +323,12 @@ pub fn render_model_page_with_pixels(
         limits,
         true,
         Some(3500.),
+        std::env::var("RAPIDDOC_PDF_AUTO_UPSCALE").is_ok_and(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        }),
     )?;
     Ok((page, pixels))
 }
@@ -304,7 +402,7 @@ fn render_mode(
 ) -> Result<RenderedPage, Error> {
     let max_pixels = rapiddoc_core::resources::limit(max_pixels);
     render_mode_pixels(
-        library, bytes, page_index, dpi, max_pixels, password, limits, rgb, max_edge,
+        library, bytes, page_index, dpi, max_pixels, password, limits, rgb, max_edge, false,
     )
     .map(|(page, _)| page)
 }
@@ -320,6 +418,7 @@ fn render_mode_pixels(
     limits: &Limits,
     rgb: bool,
     max_edge: Option<f64>,
+    auto_upscale: bool,
 ) -> Result<(RenderedPage, Vec<u8>), Error> {
     let max_pixels = rapiddoc_core::resources::limit(max_pixels);
     limits.check_input(bytes)?;
@@ -360,11 +459,20 @@ fn render_mode_pixels(
         }
         let page_width = api.FPDF_GetPageWidthF(handles.page) as f64;
         let page_height = api.FPDF_GetPageHeightF(handles.page) as f64;
+        let dpi = if auto_upscale {
+            let candidate = small_page_dpi(page_width, page_height, dpi);
+            if candidate > dpi {
+                content_dpi(api, handles.page, dpi, candidate).unwrap_or(dpi)
+            } else {
+                dpi
+            }
+        } else {
+            dpi
+        };
         let scale = max_edge.map_or(dpi / 72., |edge| {
             (dpi / 72.).min(edge / page_width.max(page_height))
         });
-        let (width, height) = if let Some(edge) = max_edge {
-            let scale = (dpi / 72.).min(edge / page_width.max(page_height));
+        let (width, height) = if max_edge.is_some() {
             ((page_width * scale).ceil(), (page_height * scale).ceil())
         } else {
             (
@@ -584,4 +692,41 @@ mod api_tests {
             );
         }
     }
+}
+
+#[test]
+fn adaptive_scan_dpi_respects_image_resolution_and_form_scale() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let library = root.join(".venv/Lib/site-packages/pypdfium2_raw/pdfium.dll");
+    let bytes = include_bytes!("../../../tests/fixtures/small-page-dpi.pdf");
+    for (i, expected) in [240., 320., 200., 240., 320., 200.].into_iter().enumerate() {
+        let (page, _) = render_mode_pixels(
+            &library,
+            bytes,
+            i,
+            200.,
+            16_000_000,
+            None,
+            &Limits::pdf_host(),
+            true,
+            Some(3500.),
+            true,
+        )
+        .unwrap();
+        assert!(
+            (page.scale * 72. - expected).abs() < 1e-6,
+            "page {i}: {}",
+            page.scale
+        );
+    }
+}
+
+#[test]
+fn adaptive_model_dpi_respects_aspect_and_limit() {
+    assert_eq!(small_page_dpi(200., 300., 200.), 320.);
+    assert_eq!(small_page_dpi(300., 200., 200.), 320.);
+    assert_eq!(small_page_dpi(595., 842., 200.), 200.);
+    assert_eq!(small_page_dpi(100., 1000., 200.), 200.);
+    assert_eq!(small_page_dpi(100., 100., 400.), 400.);
+    assert!((small_page_dpi(500., 650., 200.) - 238.1104).abs() < 1e-6);
 }

@@ -86,6 +86,13 @@ fn date_format(s: &str) -> bool {
     }
     false
 }
+pub(crate) fn date_kind(code: &str) -> (bool, bool) {
+    static DURATION: OnceLock<regex::Regex> = OnceLock::new();
+    let duration = DURATION
+        .get_or_init(|| regex::Regex::new(r"(?i)\[(?:hh?|mm?|ss?)\]").unwrap())
+        .is_match(code.split(';').next().unwrap_or(""));
+    (date_format(code), duration)
+}
 pub(crate) fn formats(text: Option<&str>) -> Result<Vec<(bool, bool)>> {
     let Some(text) = text else {
         return Ok(vec![]);
@@ -100,11 +107,7 @@ pub(crate) fn formats(text: Option<&str>) -> Result<Vec<(bool, bool)>> {
                 .and_then(|s| s.parse::<u32>().ok())
                 .zip(n.attribute("formatCode"))
             {
-                static DURATION: OnceLock<regex::Regex> = OnceLock::new();
-                let duration = DURATION
-                    .get_or_init(|| regex::Regex::new(r"(?i)\[(?:hh?|mm?|ss?)\]").unwrap())
-                    .is_match(code.split(';').next().unwrap_or(""));
-                custom.insert(id, (date_format(code), duration));
+                custom.insert(id, date_kind(code));
             }
         }
     }

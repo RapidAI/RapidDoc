@@ -170,6 +170,7 @@ mod tests {
     #[test]
     fn old_complete_table_materialization() {
         let f = corpus();
+        let f = crate::current_python::current("native-table-materialization", f);
         for c in f["renders"].as_array().unwrap() {
             assert_eq!(
                 render(&c["request"]).unwrap_or_else(|e| panic!("{}: {e}", c["label"])),

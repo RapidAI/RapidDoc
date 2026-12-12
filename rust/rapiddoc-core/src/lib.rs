@@ -1,12 +1,14 @@
 //! 不依赖 Python、PDFium 或推理运行库的基础契约。
 
 use serde::{Deserialize, Serialize};
+pub mod cell_boundary;
 pub mod document;
 pub mod geometry;
 pub mod ocr;
 pub mod pillow_resize;
 pub mod progress;
 pub mod resources;
+pub mod symbol;
 
 /// 解析错误的稳定分类，调用方不应依靠错误文案分支。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

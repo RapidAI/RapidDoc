@@ -17,6 +17,7 @@ const UNKNOWN: Position = (1_000_000_000, 1_000_000_000);
 type Visual = (Position, usize, Value);
 #[derive(Default)]
 pub(super) struct Context {
+    chart_slots: usize,
     image_equations: image_mtef::Decoder,
     ole_equations: mtef::OoxmlDecoder,
     cell_image_cache: BTreeMap<String, String>,
@@ -591,7 +592,8 @@ impl Context {
             visuals.push(((t.anchor.1, t.anchor.0), i, table::block(t, singleton)));
         }
         for (i, (p, path)) in charts.iter().enumerate() {
-            if let Some((rows, cols)) = chart_axes(package, path, &sheet.name)? {
+            if let Some((rows, cols)) = chart_axes(package, path, &sheet.name, self.chart_slots)? {
+                self.chart_slots += rows.len() * cols.len();
                 let t = sheet.cells.synthetic(&rows, &cols)?;
                 visuals.push((
                     p.unwrap_or(UNKNOWN),
@@ -685,6 +687,7 @@ fn chart_axes(
     package: &mut Package,
     part: &str,
     sheet: &str,
+    used: usize,
 ) -> Result<Option<(Vec<u32>, Vec<u32>)>> {
     let Some(text) = package.read_xml(part)? else {
         return Ok(None);
@@ -743,21 +746,73 @@ fn chart_axes(
             formulas.push(f);
         }
     }
-    let mut rows = BTreeSet::new();
-    let mut cols = BTreeSet::new();
+    chart_selection(&formulas, sheet, used)
+}
+
+// Count the interval union before expanding either axis. Overlapping series
+// reference the same cells and must not consume the workbook budget twice.
+fn merge_ranges(ranges: &mut Vec<(u32, u32)>) -> usize {
+    ranges.sort_unstable();
+    let mut kept = 0;
+    for i in 0..ranges.len() {
+        let (a, b) = ranges[i];
+        if kept > 0 && a <= ranges[kept - 1].1 + 1 {
+            ranges[kept - 1].1 = b.max(ranges[kept - 1].1);
+        } else {
+            ranges[kept] = (a, b);
+            kept += 1;
+        }
+    }
+    ranges.truncate(kept);
+    ranges.iter().map(|(a, b)| (b - a + 1) as usize).sum()
+}
+
+fn chart_selection(
+    formulas: &[&str],
+    sheet: &str,
+    used: usize,
+) -> Result<Option<(Vec<u32>, Vec<u32>)>> {
+    if formulas.is_empty() {
+        return Ok(None);
+    }
+    let (mut rows, mut cols) = (Vec::new(), Vec::new());
     for formula in formulas {
         let Some((r, c, rr, cc)) = chart_reference(formula, sheet) else {
             return Ok(None);
         };
-        rows.extend(r..=rr);
-        cols.extend(c..=cc);
+        if r > rr || c > cc || rr >= 1_048_576 || cc >= 16_384 {
+            return Ok(None);
+        }
+        rows.push((r, rr));
+        cols.push((c, cc));
     }
-    Ok(if rows.is_empty() || cols.is_empty() {
-        None
-    } else {
-        Some((rows.into_iter().collect(), cols.into_iter().collect()))
-    })
+    let count = merge_ranges(&mut rows).saturating_mul(merge_ranges(&mut cols));
+    if used.saturating_add(count) > 1_000_000 {
+        return Err(Error::new(
+            ErrorKind::ResourceLimit,
+            "XLSX chart selections exceed 1000000 cells",
+        ));
+    }
+    Ok(Some((
+        rows.into_iter().flat_map(|(a, b)| a..=b).collect(),
+        cols.into_iter().flat_map(|(a, b)| a..=b).collect(),
+    )))
 }
+
+#[test]
+fn bounded_chart_selection() {
+    let references = ["Sheet!A1:A3", "Sheet!C2:C4"];
+    assert_eq!(
+        chart_selection(&references, "Sheet", 999_992).unwrap(),
+        Some((vec![0, 1, 2, 3], vec![0, 2]))
+    );
+    assert!(chart_selection(&references, "Sheet", 999_993).is_err());
+    assert!(chart_selection(&["Sheet!A1:XFE1"], "Sheet", 0)
+        .unwrap()
+        .is_none());
+    assert!(chart_selection(&["Sheet!A1:XFD1048576"], "Sheet", 0).is_err());
+}
+
 fn chart_reference(formula: &str, sheet: &str) -> Option<(u32, u32, u32, u32)> {
     // openpyxl.range_to_tuple keeps doubled apostrophes and rejects '=' prefixes.
     static RANGE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();

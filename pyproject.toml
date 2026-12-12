@@ -26,9 +26,11 @@ dependencies = [
     "tqdm>=4.67.1",
     "requests",
     "pypdfium2>=5.10.1,<6.0.0",
-    "pypdf>=5.6.0",
+    # Vector pagination uses byte offsets before pypdf 7.3 stream read-ahead.
+    "pypdf>=5.6.0,<7.3",
     "reportlab",
     "pdftext>=0.6.2,<0.8.0",
+    "fonttools>=4.0",
     "json-repair>=0.46.2",
     "robust-downloader>=0.0.2",
     "beautifulsoup4>=4.13.5,<5",

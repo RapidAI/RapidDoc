@@ -5,6 +5,7 @@ mod codecs;
 pub mod fib;
 pub mod fields;
 pub mod formatting;
+mod fonts;
 pub mod lists;
 pub mod navigation;
 pub mod paragraph;

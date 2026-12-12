@@ -363,6 +363,7 @@ class PDFDocument:
         self._form_reader = None
         self._form_reader_ready = False
         self._unicode_fallbacks: dict[int, dict[int, int]] = {}
+        self._unicode_font_repairs = {}
         self.render_scale = render_scale
         self.render_max_edge = render_max_edge
 
@@ -477,6 +478,7 @@ class PDFDocument:
             self._form_reader_ready = False
             if hasattr(self, "_unicode_fallbacks"):
                 self._unicode_fallbacks.clear()
+                self._unicode_font_repairs.clear()
             if getattr(self, "_pdf_doc_opened", None) is not None:
                 with _pdfium_lock:
                     _try_close(self._pdf_doc_opened)
@@ -779,11 +781,13 @@ class PDFDocument:
             return None
 
     def _resolve_page_unicode(self, page_idx: int, textpage: pdfium.PdfTextPage, indices: list[int]) -> dict[int, int]:
-        """Only inspect font resources for explicit NUL characters; keep no native handles."""
+        """仅在读取到可疑字符时核实当前资源和原字符码，缓存不含页面句柄。"""
         if page_idx not in self._unicode_fallbacks:
-            from .unicode_fallback import recover_null_unicode
-            all_indices = [i for i in range(textpage.count_chars()) if pdfium_c.FPDFText_GetUnicode(textpage.raw, i) == 0]
-            self._unicode_fallbacks[page_idx] = recover_null_unicode(textpage, all_indices, self._get_form_resource_page(page_idx))
+            from .unicode_fallback import recover_page_unicode
+
+            self._unicode_fallbacks[page_idx] = recover_page_unicode(
+                textpage, indices, self._get_form_resource_page(page_idx), self._unicode_font_repairs
+            )
         replacements = self._unicode_fallbacks[page_idx]
         return {index: replacements[index] for index in indices if index in replacements}
 

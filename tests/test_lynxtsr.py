@@ -4,7 +4,7 @@ import numpy as np
 import onnxruntime as ort
 
 from rapid_doc.model.table.rapid_table_self import ModelType, RapidTable, RapidTableInput
-from rapid_doc.model.table.rapid_table_self.table_structure.lynxtsr.grid import build_cells
+from rapid_doc.model.table.rapid_table_self.table_structure.lynxtsr.grid import build_cells, order_text
 from rapid_doc.model.table.rapid_table_self.table_structure.lynxtsr.main import _CudaFeatureBindings
 from rapid_doc.model.table.rapid_table_self.table_structure.lynxtsr.reread import refine_cell_text
 from rapid_doc.model.table.rapid_table_self.table_structure.table_transformer.main import cells_to_result, ocr_to_tokens
@@ -78,3 +78,37 @@ def test_cuda_binding_passes_the_same_features_to_the_head(monkeypatch):
     assert [call.args[0] for call in head_inputs] == ["f0", "f1"]
     assert [call.args[1] for call in head_inputs] == [call.args[1] for call in split_outputs[-2:]]
     assert all(call.args[2:] == ("cuda", 2) for call in allocator.call_args_list)
+
+
+def test_cell_boundaries_across_rows_and_columns():
+    parts = ["中华", "人民", "12.", "35", "AB-", "123", "New", "York", "1", "2"]
+    for dx, dy in [(30, 0), (0, 12)]:
+        spans = [{"text": text, "bbox": [i*dx, i*dy, i*dx+25, i*dy+10]}
+                 for i, text in enumerate(parts)]
+        assert order_text(reversed(spans)) == "中华人民 12.35 AB-123 New York 1 2"
+
+
+def test_wrapped_numeric_suffixes_are_not_separate_same_line_values():
+    for left, right, expected in [
+        ("金额12.5", "00", "金额12.500"), ("金额12.", "50", "金额12.50"),
+        ("型号12", "3", "型号123"), ("17", "32", "17 32"), ("0.35", "0.18", "0.35 0.18"),
+        ("inter-", "national", "inter-national"), ("inter\u00ad", "national", "international"),
+        ("https://ex.am/", "one/", "https://ex.am/one/"),
+    ]:
+        assert order_text([{"bbox": [0, 0, 20, 10], "text": left},
+                           {"bbox": [0, 15, 20, 25], "text": right}]) == expected
+    assert order_text([{"bbox": [0, 0, 20, 10], "text": "金额12.5"},
+                       {"bbox": [50, 0, 70, 10], "text": "00"}]) == "金额12.5 00"
+
+def test_lynxtsr_multirow_continuations():
+    for parts, expected in [
+        (["https://ex.am/", "one/", "two"], "https://ex.am/one/two"),
+        (["https://ex.am/", "one/", "https://other/"], "https://ex.am/one/ https://other/"),
+        (["folder/", "one/", "two"], "folder/ one/ two"),
+        (["12.", "34", "56"], "12.34 56"),
+        (["https://ex.am/", "one/", " two"], "https://ex.am/one/ two"),
+        (["12.", "34", "0.25"], "12.34 0.25"),
+        (["金额12.5", "00", "元"], "金额12.500 元"),
+    ]:
+        assert order_text([{"text": part, "bbox": [0, i*15, 20, i*15+10]}
+                           for i, part in enumerate(parts)]) == expected

@@ -331,6 +331,72 @@ fn overlap(a: [f64; 4], b: [f64; 4]) -> f64 {
     }
 }
 
+fn composite_tables(dets: &[&Value], boxes: &[[f64; 4]]) -> Vec<bool> {
+    let mut removed = vec![false; dets.len()];
+    let tables: Vec<_> = boxes
+        .iter()
+        .enumerate()
+        .filter_map(|(i, b)| {
+            (dets[i]["original_label"] == "table" && b[2] - b[0] >= 6. && b[3] - b[1] >= 6.)
+                .then_some(i)
+        })
+        .collect();
+    let mut parents = tables.clone();
+    parents.sort_by(|&a, &b| area(boxes[a]).total_cmp(&area(boxes[b])));
+    for i in parents {
+        let p = boxes[i];
+        let size = area(p);
+        let mut children = Vec::new();
+        let mut coverage = 0.;
+        let mut smallest = size;
+        for &j in &tables {
+            let c = boxes[j];
+            if removed[j] || area(c) >= size {
+                continue;
+            }
+            let inside = (p[2].min(c[2]) - p[0].max(c[0])).max(0.)
+                * (p[3].min(c[3]) - p[1].max(c[1])).max(0.);
+            if inside >= 0.9 * area(c) {
+                children.push(c);
+                coverage += inside;
+                smallest = smallest.min(inside);
+            }
+        }
+        let n = children.len();
+        if n < 2
+            || (n == 2 && smallest < 0.15 * size)
+            || coverage < size * if n == 2 { 0.9 } else { 0.8 }
+        {
+            continue;
+        }
+        removed[i] = children.iter().enumerate().all(|(k, a)| {
+            children[..k].iter().all(|c| {
+                (a[0] - c[2]).max(c[0] - a[2]) >= 0.01 * (p[2] - p[0])
+                    || (a[1] - c[3]).max(c[1] - a[3]) >= 0.01 * (p[3] - p[1])
+            })
+        });
+    }
+    removed
+}
+
+#[test]
+fn composite_table_requires_real_gap() {
+    let t = json!({"original_label":"table"});
+    for (edge, expected) in [(48., true), (50., false), (35., false)] {
+        assert_eq!(
+            composite_tables(
+                &[&t, &t, &t],
+                &[
+                    [0., 0., 100., 100.],
+                    [0., 0., edge, 100.],
+                    [100. - edge, 0., 100., 100.]
+                ]
+            ),
+            vec![expected, false, false]
+        );
+    }
+}
+
 fn has_separate_display_formula(
     (a, a_box): (&Value, [f64; 4]),
     (b, b_box): (&Value, [f64; 4]),
@@ -382,7 +448,7 @@ pub fn filter(request: &Value) -> Result<Value, Error> {
         boxes.push(rect(d)?);
         dets.push(d);
     }
-    let mut dropped = vec![false; dets.len()];
+    let mut dropped = composite_tables(&dets, &boxes);
     let mut separate_display = vec![false; dets.len()];
     let mut geometry = None;
     for i in 0..dets.len() {

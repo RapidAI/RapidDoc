@@ -298,6 +298,7 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../build/migration/native-table-block-commit.json");
         let f: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let f = crate::current_python::current("native-table-block-commit", f);
         for c in f["cases"].as_array().unwrap() {
             assert_eq!(
                 materialize(&c["request"]).unwrap_or_else(|e| panic!("{}: {e}", c["label"])),

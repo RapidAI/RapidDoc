@@ -3,8 +3,10 @@ import json
 from dataclasses import asdict
 from common import ROOT,digest,write_json
 from export_native_inline_clusters import clean
-def main():
+def main(replay_dir=None):
     target=ROOT/'build/migration/native-host-tables.json'
+    if replay_dir is not None:
+        target = replay_dir / target.name
     if target.exists():raise FileExistsError(target)
     from loguru import logger
     logger.remove()

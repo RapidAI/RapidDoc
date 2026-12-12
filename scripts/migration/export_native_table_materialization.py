@@ -3,8 +3,10 @@ import copy,json
 from dataclasses import asdict
 from common import ROOT,digest,write_json
 
-def main():
+def main(replay_dir=None):
     target=ROOT/'build/migration/native-table-materialization.json'
+    if replay_dir is not None:
+        target = replay_dir / target.name
     if target.exists():raise FileExistsError(target)
     from rapid_doc._vendor.docvortex_core.analyzers.native.pdf._table_recovery.contracts import NativeTableInput,NativeTableRule,NativeTableRectangle,NativeTableResult,NativeTableText,NativeTableGlyph,NativeTableCell
     from rapid_doc._vendor.docvortex_core.analyzers.native.pdf.table_text_styles import render_native_table_html_with_scripts as render

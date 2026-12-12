@@ -177,6 +177,11 @@ pub fn duration(days: f64, milliseconds: bool) -> Option<String> {
 
 /// openpyxl's prefix-matching ISO reader, including Excel's ISO duration cells.
 pub fn iso(s: &str) -> Option<String> {
+    iso_value(s, false).map(|(text, _)| text)
+}
+
+/// Charts consume ISO text. Worksheet cells apply their style to the Excel serial.
+pub(crate) fn iso_value(s: &str, date1904: bool) -> Option<(String, f64)> {
     static RE: OnceLock<regex::Regex> = OnceLock::new();
     let re = RE.get_or_init(|| {
         regex::Regex::new(
@@ -217,7 +222,23 @@ pub fn iso(s: &str) -> Option<String> {
         } else {
             None
         };
-        return match (date, t) {
+        let mut days = 0;
+        if let Some(d) = date {
+            let epoch = if date1904 {
+                NaiveDate::from_ymd_opt(1904, 1, 1)?
+            } else {
+                NaiveDate::from_ymd_opt(1899, 12, 30)?
+            };
+            days = (d - epoch).num_days();
+            // Excel reserves serial 60 for the fictitious 1900-02-29.
+            if !date1904 && (1..=60).contains(&days) {
+                days -= 1;
+            }
+        }
+        let seconds = t.map_or(0., |t| {
+            f64::from(t.num_seconds_from_midnight()) + f64::from(t.nanosecond()) / 1e9
+        });
+        let text = match (date, t) {
             (Some(d), Some(t)) => Some(format!(
                 "{d} {}",
                 time(t.hour(), t.minute(), t.second(), t.nanosecond() / 1000)
@@ -230,7 +251,8 @@ pub fn iso(s: &str) -> Option<String> {
                 t.nanosecond() / 1000,
             )),
             _ => None,
-        };
+        }?;
+        return Some((text, days as f64 + seconds / 86400.));
     }
     static DUR: OnceLock<regex::Regex> = OnceLock::new();
     let re = DUR.get_or_init(|| {
@@ -244,5 +266,6 @@ pub fn iso(s: &str) -> Option<String> {
         c.get(i)
             .map_or(Some(0.), |v| v.as_str().parse::<f64>().ok())
     };
-    duration((n(1)? * 3600. + n(2)? * 60. + n(3)?) / 86400., false)
+    let serial = (n(1)? * 3600. + n(2)? * 60. + n(3)?) / 86400.;
+    Some((duration(serial, false)?, serial))
 }

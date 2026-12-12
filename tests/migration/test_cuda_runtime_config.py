@@ -51,6 +51,9 @@ class CudaConfig(unittest.TestCase):
 
     def test_reference_crop_profile_does_not_import_opencv(self):
         r=runtime_module()
+        with patch.dict(sys.modules, {"cv2": Mock(__version__="4.11.0")}):
+            self.assertEqual(r.reference_crop_sampling(), "opencv411")
+        r.reference_crop_sampling.cache_clear()
         with patch.dict(sys.modules),patch.object(r.importlib.metadata,'version',return_value='4.13.0'):
             sys.modules.pop('cv2',None);self.assertEqual(r.reference_crop_sampling(),'opencv4');self.assertNotIn('cv2',sys.modules)
         r.reference_crop_sampling.cache_clear()

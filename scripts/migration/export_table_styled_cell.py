@@ -4,8 +4,10 @@ from dataclasses import asdict
 from common import ROOT,digest,write_json
 from export_pdf_character_primitives import encode
 
-def main():
+def main(replay_dir=None):
     target=ROOT/'build/migration/table-styled-cell.json'
+    if replay_dir is not None:
+        target = replay_dir / target.name
     if target.exists():raise FileExistsError(target)
     from rapid_doc._vendor.docvortex_core.analyzers.native.pdf.table_text_styles import _render_styled_cell
     from rapid_doc._vendor.docvortex_core.analyzers.native.pdf._table_recovery.contracts import NativeTableCell,NativeTableGlyph
@@ -15,6 +17,22 @@ def main():
         request=dict(cell=asdict(cell),glyphs=[asdict(g)for g in glyphs],median_height=height,roles=roles,chars_by_source=chars,tight_bboxes=tight,origins=origins,preserve_font_styles=preserve,possible_space_indices=None if possible is None else sorted(possible))
         expected=_render_styled_cell(cell,glyphs,height,roles,chars_by_source=chars,tight_bboxes=tight,origins=origins,preserve_font_styles=preserve,_possible_space_indices=possible)
         cases.append(dict(label=label,request=encode(request),expected=expected))
+    if replay_dir is not None:
+        original = json.loads((ROOT / "build/migration" / target.name).read_bytes())
+        def indexed(mapping):
+            return {int(k): v for k, v in mapping.items()}
+        for case in original["cases"]:
+            q = case["request"]
+            possible = q["possible_space_indices"]
+            case["expected"] = _render_styled_cell(
+                NativeTableCell(**q["cell"]), [NativeTableGlyph(**g) for g in q["glyphs"]],
+                q["median_height"], indexed(q["roles"]),
+                chars_by_source=indexed(q["chars_by_source"]), tight_bboxes=indexed(q["tight_bboxes"]),
+                origins=indexed(q["origins"]), preserve_font_styles=q["preserve_font_styles"],
+                _possible_space_indices=None if possible is None else set(possible),
+            )
+        write_json(target, original)
+        return
     f=json.loads((ROOT/'build/migration/native-table-engine.json').read_text(encoding='utf-8'))
     for n,c in enumerate(f['cases']):
         if n%11 or not c['expected']['result']:continue

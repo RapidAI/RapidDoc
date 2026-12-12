@@ -58,6 +58,7 @@ impl Visual {
 }
 #[derive(Default)]
 pub struct Resources {
+    pub(super) fonts: Vec<super::fonts::Font>,
     cache: BTreeMap<u32, Option<Visual>>,
     identities: BTreeMap<u32, ImageKey>,
     payload_cache: BTreeMap<ImageKey, Option<Visual>>,

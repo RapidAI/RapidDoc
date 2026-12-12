@@ -2,6 +2,7 @@ from loguru import logger
 from PIL import Image
 from pypdfium2 import PdfBitmap, PdfPage
 
+from .native_lifecycle import _owned_image
 from .pdfium import pdfium_guard
 
 DEFAULT_PDF_IMAGE_DPI = 200
@@ -90,7 +91,7 @@ def page_to_image(
         bitmap: PdfBitmap | None = None
         try:
             bitmap, scale = _render_page_bitmap(page, dpi, max_width_or_height)
-            image = bitmap.to_pil().copy()
+            image = _owned_image(bitmap)
         finally:
             if bitmap is not None:
                 try:

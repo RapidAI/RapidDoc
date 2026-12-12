@@ -1,5 +1,7 @@
 # Copyright (c) Opendatalab. All rights reserved.
 import os
+import ctypes
+import math
 import atexit
 import threading
 import uuid
@@ -20,7 +22,7 @@ from rapid_doc.utils.hash_utils import str_sha256
 from rapid_doc.utils.pdf_page_id import get_end_page_id
 from rapid_doc.utils import PyPDFium2Parser
 from rapid_doc.utils.boxbase import calculate_iou
-from rapid_doc.utils.pdfium_guard import close_pdfium_child
+from rapid_doc.utils.pdfium_guard import close_pdfium_child, pdfium_guard
 
 from concurrent.futures import ProcessPoolExecutor, TimeoutError as FuturesTimeoutError
 from concurrent.futures.process import BrokenProcessPool
@@ -90,6 +92,73 @@ def shutdown_pdf_render_executor(wait=True):
 
 atexit.register(shutdown_pdf_render_executor)
 
+def _content_dpi(page, base, candidate):
+    """Inspect scan resolution without decoding pixels. Caller holds the PDFium lock."""
+    from rapid_doc._vendor.docvortex_core.document.pdf.native_coordinates import (
+        _get_raw_object_matrix, _multiply_pdf_matrices,
+    )
+
+    stack = [(page.raw, 0, (1, 0, 0, 1, 0, 0))]
+    remaining, paths, source = 256, 0, 0.0
+    while stack:
+        container, depth, parent = stack.pop()
+        count = (pdfium_c.FPDFFormObj_CountObjects if depth else pdfium_c.FPDFPage_CountObjects)(container)
+        if depth > 15 or not 0 <= count <= remaining:
+            return base
+        remaining -= count
+        get_object = pdfium_c.FPDFFormObj_GetObject if depth else pdfium_c.FPDFPage_GetObject
+        for index in range(count):
+            obj = get_object(container, index)
+            if not obj:
+                return base
+            kind = pdfium_c.FPDFPageObj_GetType(obj)
+            if kind == pdfium_c.FPDF_PAGEOBJ_TEXT:
+                if pdfium_c.FPDFTextObj_GetTextRenderMode(obj) != pdfium_c.FPDF_TEXTRENDERMODE_INVISIBLE:
+                    return candidate
+            elif kind == pdfium_c.FPDF_PAGEOBJ_PATH:
+                fill, stroke = ctypes.c_int(), ctypes.c_int()
+                if not pdfium_c.FPDFPath_GetDrawMode(obj, ctypes.byref(fill), ctypes.byref(stroke)):
+                    return base
+                if fill.value or stroke.value:
+                    paths += 1
+                    if paths > 1 or pdfium_c.FPDFPath_CountSegments(obj) > 5:
+                        return candidate
+            elif kind in (pdfium_c.FPDF_PAGEOBJ_FORM, pdfium_c.FPDF_PAGEOBJ_IMAGE):
+                local = _get_raw_object_matrix(obj)
+                if local is None:
+                    return base
+                matrix = _multiply_pdf_matrices(local, parent)
+                if kind == pdfium_c.FPDF_PAGEOBJ_FORM:
+                    stack.append((obj, depth + 1, matrix))
+                    continue
+                w, h = ctypes.c_uint(), ctypes.c_uint()
+                if not pdfium_c.FPDFImageObj_GetImagePixelSize(obj, ctypes.byref(w), ctypes.byref(h)):
+                    return base
+                x, y = math.hypot(*matrix[:2]), math.hypot(*matrix[2:4])
+                if not w.value or not h.value or not all(math.isfinite(v) and v > 1e-6 for v in (x, y)):
+                    return base
+                source = max(source, w.value * 72 / x, h.value * 72 / y)
+            else:
+                return base
+    return candidate if paths and not source else min(candidate, max(base, source))
+
+
+def _model_render_dpi(page, dpi):
+    """Fit small pages to A4 within the available scan resolution."""
+    if os.getenv("RAPIDDOC_PDF_AUTO_UPSCALE", "").strip().lower() not in {"1", "true", "yes", "on"}:
+        return dpi
+    if not 0 < dpi < 320:
+        return dpi
+    with pdfium_guard():
+        short, long = sorted(page.get_size())
+        if short <= 0:
+            return dpi
+        ratio = min(595.276 / short, 841.890 / long)
+        if ratio <= 1.01:
+            return dpi
+        return _content_dpi(page, dpi, min(320, dpi * ratio))
+
+
 def pdf_page_to_image(page: pdfium.PdfPage, dpi=200, image_type=ImageType.PIL) -> dict:
     """Convert pdfium.PdfDocument to image, Then convert the image to base64.
 
@@ -101,7 +170,7 @@ def pdf_page_to_image(page: pdfium.PdfPage, dpi=200, image_type=ImageType.PIL) -
     Returns:
         dict:  {'img_base64': str, 'img_pil': pil_img, 'scale': float }
     """
-    pil_img, scale = page_to_image(page, dpi=dpi)
+    pil_img, scale = page_to_image(page, dpi=_model_render_dpi(page, dpi))
     image_dict = {
         "scale": scale,
     }

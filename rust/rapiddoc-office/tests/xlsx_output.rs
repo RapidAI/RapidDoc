@@ -1,3 +1,5 @@
+#[path = "../../test_support/current_python.rs"]
+mod current_python;
 use rapiddoc_office::{document_output as output, spreadsheet, xlsx};
 use serde_json::Value;
 use std::io::Read;
@@ -35,6 +37,7 @@ fn original_xlsx_complete_middle_assets_and_exports() {
             )),
         ),
     ];
+    let reference = current_python::current("xlsx_output", reference);
     for c in reference["cases"].as_array().unwrap() {
         let fixture = &sources
             .iter()

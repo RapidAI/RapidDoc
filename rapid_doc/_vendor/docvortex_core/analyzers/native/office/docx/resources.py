@@ -12,6 +12,7 @@ from ..equation.ooxml import is_mathtype_equation_prog_id
 from ..equation.omml import oMath2Latex
 from .....schema import BlockType
 
+from .run_text import _decode_docx_sym
 from .context import _DocxConstants
 
 
@@ -182,6 +183,9 @@ class _DocxResources:
             # 外层段落会单独遍历文本框内容，避免在此重复提取公式和文字。
             return []
 
+        if tag in {f"{{{word_namespace}}}del", f"{{{word_namespace}}}moveFrom"}:
+            return []
+
         if tag_name == "oMath" and "officeDocument/2006/math" in tag:
             try:
                 latex = str(oMath2Latex(element)).strip()
@@ -205,6 +209,9 @@ class _DocxResources:
             latex = self._decode_docx_image_equation(element, part)
             return [("image_mtef", latex)] if latex else []
 
+        if tag == f"{{{word_namespace}}}sym":
+            symbol = _decode_docx_sym(element)
+            return [("text", symbol)] if symbol else []
         if tag_name == "t" and "officeDocument/2006/math" not in tag:
             return [("text", element.text)] if isinstance(element.text, str) else []
         if tag in {f"{{{word_namespace}}}tab", f"{{{word_namespace}}}ptab"}:

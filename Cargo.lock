@@ -2683,6 +2683,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "ttf-parser",
  "turbojpeg",
  "unicode-normalization",
 ]

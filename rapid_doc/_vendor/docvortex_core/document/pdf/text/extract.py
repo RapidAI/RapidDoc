@@ -14,6 +14,13 @@ import pypdfium2.raw as raw
 from ._contracts import Bbox, Char
 from .font_weight import FontWeights
 from ...._compute_backend import get_native
+from ....foundation._symbol_fonts import decode_canonical_symbol_pua, is_canonical_symbol_font
+
+
+def _display_character(code: int, font: dict) -> str:
+    if 0xF020 <= code <= 0xF0FF:
+        code = decode_canonical_symbol_pua(font.get("name") or "", code) or code
+    return chr(code) if not 0xD800 <= code <= 0xDFFF else "\ufffd"
 
 
 def transform_point(
@@ -156,7 +163,7 @@ def get_chars(
     ):
         result = _get_chars_native(textpage, page_bbox, page_rotation, include_geometry, visibility_by_object)
         if result is not None:
-            return _recover_null_chars(result, unicode_fallback)
+            return _recover_unicode(result, unicode_fallback)
     result = _get_chars_python(
         textpage,
         page_bbox,
@@ -164,21 +171,37 @@ def get_chars(
         include_geometry=include_geometry,
         visibility_by_object=visibility_by_object,
     )
-    return _recover_null_chars(result, unicode_fallback)
+    return _recover_unicode(result, unicode_fallback)
 
 
-def _recover_null_chars(chars, resolver):
-    indices = [char["char_idx"] for char in chars if char["raw_code"] == 0]
-    if resolver is not None and indices:
+def _recover_unicode(chars, resolver):
+    if resolver is None:
+        return chars
+    indices = []
+    canonical = {}
+    for char in chars:
+        code = char["raw_code"]
+        if char.get("is_generated") or (code > 255 and not 0xF020 <= code <= 0xF0FF):
+            continue
+        font = char["font"]
+        name = font.get("name") or ""
+        if name not in canonical:
+            canonical[name] = is_canonical_symbol_font(name)
+        if code == 0 or canonical[name] or (code <= 255 and (font.get("flags") or 0) & 4):
+            # An explicit encoding or conflicting cmap can veto a direct PUA decode.
+            char["char"] = chr(code)
+            indices.append(char["char_idx"])
+    if indices:
         replacements = resolver(indices)
+        requested = set(indices)
         if not isinstance(replacements, dict) or any(
-            type(index) is not int or index not in indices or type(code) is not int
+            type(index) is not int or index not in requested or type(code) is not int
             or not 0 < code <= 0x10ffff or 0xd800 <= code <= 0xdfff
             for index, code in replacements.items()
         ):
-            raise ValueError("Unicode fallback must only replace requested NUL indices with valid scalars")
+            raise ValueError("Unicode fallback must only replace requested indices with valid scalars")
         for char in chars:
-            if char["raw_code"] == 0 and char["char_idx"] in replacements:
+            if char["char_idx"] in replacements:
                 char["char"] = chr(replacements[char["char_idx"]])
     return chars
 
@@ -242,7 +265,7 @@ def _get_chars_native(textpage, page_bbox, page_rotation, include_geometry, visi
                 continue
         char = {
             "bbox": Bbox(layout),
-            "char": chr(code) if not 0xD800 <= code <= 0xDFFF else "\ufffd",
+            "char": _display_character(code, font),
             "rotation": rotation,
             "font": font,
             "char_idx": index,
@@ -353,7 +376,7 @@ def _get_chars_python(
             font = fonts[key] = {"name": name, "flags": flags, "size": size, "weight": weight}
         char: Char = {
             "bbox": box,
-            "char": chr(code) if not 0xD800 <= code <= 0xDFFF else "\ufffd",
+            "char": _display_character(code, font),
             "rotation": rotation,
             "font": font,
             "char_idx": index,

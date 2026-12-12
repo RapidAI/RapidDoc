@@ -5,11 +5,16 @@ from io import BytesIO
 from common import ROOT,write_json,digest
 from export_native_late_image_text import project
 from export_native_inline_clusters import clean
-def main():
+def main(replay_dir=None):
     target=ROOT/'build/migration/native-pdf-document.json';folder=ROOT/'build/migration/native-pdf-document';folder.mkdir(parents=True,exist_ok=True)
+    if replay_dir is not None:
+        target = replay_dir / target.name
     if target.exists():raise FileExistsError(target)
     from loguru import logger
     logger.remove()
+    if replay_dir is not None:
+        original = json.loads((ROOT / "build/migration" / target.name).read_bytes())
+        return analyze_files([ROOT / c["pdf"] for c in original["cases"]], target)
     from reportlab.pdfgen.canvas import Canvas
     from PIL import Image
     from pypdf import PdfReader,PdfWriter
@@ -45,6 +50,10 @@ def main():
     if raster.exists():raise FileExistsError(raster)
     raster.write_bytes(stream.getvalue())
     pdfs=[ROOT/'build/migration/native-reference-runtime.pdf',ROOT/'build/migration/form-runtime.pdf',path,raster]
+    analyze_files(pdfs, target)
+
+
+def analyze_files(pdfs, target):
     from rapid_doc._vendor.docvortex_core.document.pdf import PDFDocument
     from rapid_doc._vendor.docvortex_core.analyzers.native.pdf.pipeline import _collect_document_sources,_analyze_native_document
     cases=[]

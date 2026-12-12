@@ -4,9 +4,11 @@ from dataclasses import asdict
 from common import ROOT,digest,write_json
 from export_native_inline_clusters import clean
 
-def main():
+def main(replay_dir=None):
     cache_only='--cache-only'in sys.argv
     target=ROOT/('build/migration/native-table-block-commit-cache.json'if cache_only else'build/migration/native-table-block-commit.json')
+    if replay_dir is not None:
+        target = replay_dir / target.name
     if target.exists():raise FileExistsError(target)
     from rapid_doc._vendor.docvortex_core.analyzers.native.pdf.models import _LineItem,_PageSource,_AxisLine,_TableCandidate,_TableAnnotation,PDFPathInfo
     from rapid_doc._vendor.docvortex_core.analyzers.native.pdf import table_materialization as old
@@ -55,6 +57,12 @@ def main():
         events['annotation_rollback']=bool(events.get('provisional_annotations')and not tables and not annotations)
         cases.append(dict(label=label,request=clean(q),expected=clean(dict(table_blocks=tables,annotation_blocks=annotations,claimed_line_indices=sorted(claimed),lines=lines,candidates=[asdict(c)for c in cs])),events=events))
         return len(cases)-1
+    if replay_dir is not None:
+        original = json.loads((ROOT / "build/migration" / target.name).read_bytes())
+        for case in original["cases"]:
+            add(case["label"], case["request"])
+        write_json(target, dict(cases=cases))
+        return
     def wrap(q):
         r=copy.deepcopy(q);r.pop('failed_annotations',None);r['candidates']=[r.pop('candidate')];return r
     a=json.loads((ROOT/'build/migration/native-table-annotations.json').read_text(encoding='utf-8'))

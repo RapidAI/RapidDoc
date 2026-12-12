@@ -521,6 +521,22 @@ fn process_mask_output<T: MaskElement>(
 mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
+
+    #[test]
+    fn rotated_layout_vertex_matches_each_opencv_profile() {
+        use crate::crop::{with_sampling, Sampling};
+        let points = [[40., 40.], [80., 643.], [643., 723.], [763., 120.]];
+        // First vertex after minAreaRect, boxPoints and top-left ordering.
+        for (sampling, expected) in [
+            (Sampling::OpenCv411, [40., 40.000003814697266]),
+            (Sampling::OpenCv4, [39.99993896484375, 40.00006103515625]),
+            (Sampling::OpenCv5, [39.99999237060547, 40.000030517578125]),
+        ] {
+            let got = with_sampling(sampling, || quad(&points).unwrap());
+            assert_eq!(got[0], expected, "{sampling:?}");
+        }
+    }
+
     #[test]
     fn binary_uint8_masks_preserve_int32_polygons() {
         let labels = vec!["text".to_owned()];
@@ -567,6 +583,27 @@ mod tests {
             &std::fs::read(root.join("build/migration/layout-polygons.json")).unwrap(),
         )
         .unwrap();
+        check_polygon_fixture(&root, &fixture);
+        for version in ["cv413", "cv5"] {
+            let extra = root.join(format!("build/migration/layout-polygons-{version}.json"));
+            if extra.exists() {
+                let bytes = std::fs::read(extra).unwrap();
+                check_polygon_fixture(&root, &serde_json::from_slice(&bytes).unwrap());
+            }
+        }
+    }
+
+    fn check_polygon_fixture(root: &Path, fixture: &Value) {
+        let sampling = match fixture["opencv"].as_str().unwrap_or("5.0") {
+            v if v.starts_with("4.11.") => crate::crop::Sampling::OpenCv411,
+            v if v.starts_with("4.") => crate::crop::Sampling::OpenCv4,
+            v if v.starts_with("5.") => crate::crop::Sampling::OpenCv5,
+            version => panic!("unsupported OpenCV fixture version {version}"),
+        };
+        crate::crop::with_sampling(sampling, || check_polygon_outputs(root, fixture));
+    }
+
+    fn check_polygon_outputs(root: &Path, fixture: &Value) {
         let labels = fixture["labels"]
             .as_array()
             .unwrap()

@@ -40,6 +40,8 @@ pub(super) fn run_text(run: Node<'_, '_>) -> String {
     for node in run.children().filter(|n| n.is_element()) {
         if is_word(node, "t") {
             output.push_str(&text(node));
+        } else if is_word(node, "sym") {
+            output.push_str(&super::tables::run_symbol(node));
         } else if is_word(node, "tab") || is_word(node, "ptab") {
             output.push('\t');
         } else if is_word(node, "cr")
@@ -432,4 +434,16 @@ pub(super) fn instructions(paragraph: Node<'_, '_>) -> Vec<String> {
         }
     }
     output
+}
+
+#[test]
+fn ordered_word_symbols() {
+    let doc = roxmltree::Document::parse(
+        r#"<w:r xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:t>A</w:t><w:sym w:font="Symbol" w:char="F061"/><w:t>B</w:t>
+        <w:sym w:font="OpenSymbol" w:char="F061"/><w:sym w:font="MT Extra" w:char="68"/>
+        <w:sym w:font="Wingdings 2" w:char="f052"/></w:r>"#,
+    )
+    .unwrap();
+    assert_eq!(run_text(doc.root_element()), "AαBℏ☑");
 }

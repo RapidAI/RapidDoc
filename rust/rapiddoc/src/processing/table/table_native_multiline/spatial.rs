@@ -92,6 +92,25 @@ fn integer(v: &Value) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_code_projection_preserves_indentation_and_blank_rows() {
+        let lines = ["if x:", "    foo()", "    bar()", "", "done()"];
+        let mut glyphs = Vec::new();
+        for (y, line) in lines.iter().enumerate() {
+            for (x, c) in line.chars().enumerate().filter(|(_, c)| *c != ' ') {
+                glyphs.push(serde_json::json!({
+                    "char": c, "char_idx": y * 20 + x,
+                    "bbox": [10 + x * 6, y * 12, 16 + x * 6, y * 12 + 10]
+                }));
+            }
+        }
+        let chars = glyphs.iter().collect::<Vec<_>>();
+        let bbox = serde_json::json!([0, 0, 120, 70]);
+        let text = project_options(&chars, &bbox, 0, false, true, &mut Work(0)).unwrap();
+        assert_eq!(text, lines.join("\n"));
+    }
+
     fn fixture() -> Value {
         serde_json::from_slice(
             &std::fs::read(

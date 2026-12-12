@@ -14,7 +14,7 @@ from .native_contracts import (
     PDFPageImage,
     PDFPageTextGeometry,
 )
-from .native_lifecycle import _try_close
+from .native_lifecycle import _owned_image, _try_close
 from .native_objects import _text_object_visibility
 from .text._contracts import Char
 from .text.dedup import deduplicate_chars
@@ -120,7 +120,7 @@ def _page_to_image(page: pdfium.PdfPage, scale: float, max_edge: int) -> PDFPage
     try:
         bitmap = page.render(scale=scale)  # type: ignore
         bitmap = cast(pdfium.PdfBitmap, bitmap)
-        pil_image = bitmap.to_pil()
+        pil_image = _owned_image(bitmap)
     finally:
         _try_close(bitmap)
 

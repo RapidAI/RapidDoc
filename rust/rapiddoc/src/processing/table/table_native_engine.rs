@@ -644,6 +644,27 @@ pub fn inspect(v: &Value) -> Result<Value, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn current_python_table_spacing() {
+        use crate::processing::{table_block, table_text_styles};
+
+        // Current Python HTML for four synthetic inputs from the 0cef040 corpus.
+        // Keep the historical expectations separate for migration audits.
+        let cases: Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/native-table-spacing.json"
+        )))
+        .unwrap();
+        let engine = recover(&cases["engine"]["request"]).unwrap();
+        assert_eq!(engine["html"], cases["engine"]["html"]);
+        let cell = table_text_styles::render_cell(&cases["cell"]["request"]).unwrap();
+        assert_eq!(cell, cases["cell"]["html"]);
+        let html = table_text_styles::materialization::render(&cases["render"]["request"]).unwrap();
+        assert_eq!(html, cases["render"]["html"]);
+        let block = table_block::commit::materialize(&cases["block"]["request"]).unwrap();
+        assert_eq!(block["table_blocks"][0]["content"], cases["block"]["html"]);
+    }
     #[test]
     fn engine_diagnostic_replay_cannot_reset_shared_work_budget() {
         let mut lines = Vec::new();
@@ -735,6 +756,7 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
+        let f = crate::current_python::current("native-table-engine", f);
         for (i, c) in f["cases"].as_array().unwrap().iter().enumerate() {
             let e = evaluate(&c["request"]["table_input"], &mut Work(0))
                 .unwrap_or_else(|e| panic!("eval {i}: {e:?}"));

@@ -150,7 +150,26 @@ fn content(
             text = text.replace(a, b);
         }
     }
-    span["content"] = json!(text.trim_matches(python_space));
+    if !words && span["original_label"] == "algorithm" {
+        // PDFium may retain just one leading space before indented code.
+        let text = text.trim_end_matches(python_space);
+        let count = text.len() - text.trim_start_matches(' ').len();
+        let mut extra = 0;
+        if count > 0 && count < chars.len() && chars[0]["char"] == " " && width > 0. {
+            let first = bb(&chars[0]["bbox"]);
+            let ink = bb(&chars[count]["bbox"]);
+            let steps = (ink[0] - first[0]) / width;
+            if (first[1] - ink[1]).abs() <= width / 2.
+                && steps > count as f64 && steps <= 64.
+                && (steps - steps.round()).abs() <= 0.15
+            {
+                extra = steps.round() as usize - count;
+            }
+        }
+        span["content"] = json!(" ".repeat(extra) + text);
+    } else {
+        span["content"] = json!(text.trim_matches(python_space));
+    }
     Ok(())
 }
 
@@ -341,22 +360,36 @@ where
     for i in selected {
         content(&mut spans[i], &assigned[i], work, &mode)?;
         let s = &mut spans[i];
-        if s["content"].as_str().unwrap().chars().count() as f64 * num(&s["height"])
-            < num(&s["width"]) * 0.5
+        let repair = !mode.boxed_chars
+            && !mode.word_boxes
+            && s["content"] != ""
+            && assigned[i].iter().any(|c| {
+                c["unicode_map_error"] == true
+                    && c["char"]
+                        .as_str()
+                        .is_some_and(|text| !text.trim().is_empty())
+            });
+        if repair
+            || s["content"].as_str().unwrap().chars().count() as f64 * num(&s["height"])
+                < num(&s["width"]) * 0.5
         {
-            need.push(i);
+            need.push((i, repair));
         }
         let s = s.as_object_mut().unwrap();
         s.remove("height");
         s.remove("width");
         s.remove("chars");
     }
-    for i in need {
+    for (i, repair) in need {
         if let Some(id) = crop(&spans[i]["bbox"])? {
-            spans[i]["content"] = json!("");
-            spans[i]["score"] = json!(1.);
+            if repair {
+                spans[i]["_repair_native"] = json!(true);
+            } else {
+                spans[i]["content"] = json!("");
+                spans[i]["score"] = json!(1.);
+            }
             spans[i]["np_img"] = json!(id);
-        } else {
+        } else if !repair {
             removed[i] = true;
         }
     }
@@ -412,6 +445,41 @@ pub(super) fn contrast(rgb: &[u8]) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    #[test]
+    fn native_algorithm_indent_requires_leading_space() {
+        let chars = [
+            json!({"char":" ", "char_idx":0, "bbox":[10,0,16,10]}),
+            json!({"char":"x", "char_idx":1, "bbox":[34,0,40,10]}),
+        ];
+        for (label, expected) in [("algorithm", "    x"), ("text", "x")] {
+            let mut span = json!({"original_label":label});
+            content(&mut span, &chars, &mut Work(0), &FillMode::default()).unwrap();
+            assert_eq!(span["content"], expected);
+        }
+    }
+
+    #[test]
+    fn sparse_unicode_repair_keeps_native_text_until_recognition() {
+        let page = json!({"blocks":[{"lines":[{"rotation":0,"bbox":[0,0,20,10],"spans":[
+            {"text":"AB","chars":[{"char":"A","char_idx":0,"bbox":[0,0,10,10]},
+            {"char":"B","char_idx":1,"bbox":[10,0,20,10],"unicode_map_error":true}]}]}]}]});
+        for crop in [None, Some("retry".to_string())] {
+            let mut spans = vec![json!({"type":"text","bbox":[0,0,20,10],"content":"","score":1})];
+            fill(
+                &page,
+                &mut spans,
+                &[json!([0, 0, 20, 10, null, null, null, "text"])],
+                &[],
+                &mut Work(0),
+                |_| Ok(crop.clone()),
+            )
+            .unwrap();
+            assert_eq!(spans[0]["content"], "AB");
+            assert_eq!(spans[0]["np_img"], json!(crop));
+        }
+    }
+
     #[test]
     fn old_opencv_numpy_contrast_rounding_matches() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

@@ -2,8 +2,10 @@
 import copy,json,random
 from dataclasses import asdict
 from common import ROOT,digest,write_json
-def main():
+def main(replay_dir=None):
     path=ROOT/'build/migration/native-table-engine.json'
+    if replay_dir is not None:
+        path = replay_dir / path.name
     if path.exists():raise FileExistsError(path)
     from rapid_doc._vendor.docvortex_core.analyzers.native.pdf._table_recovery import engine as old
     from rapid_doc._vendor.docvortex_core.analyzers.native.pdf._table_recovery.contracts import NativeTableInput,NativeTableRule,NativeTableRectangle
@@ -14,6 +16,12 @@ def main():
         ti=NativeTableInput(tuple(v['table_bbox']),tuple(v['page_size']),v['angle'],tuple(v['chars']),tuple(NativeTableRule(**(r|dict(bbox=tuple(r['bbox']))))for r in v['drawing_lines']),tuple(NativeTableRectangle(**(r|dict(bbox=tuple(r['bbox']))))for r in v['rectangles']))
         evaluation=old._evaluate_native_pdf_table(ti);result=old.recover_native_pdf_table(ti);diagnostics=old.diagnose_native_pdf_table(ti)
         cases.append(dict(label=label,request=dict(table_input=copy.deepcopy(v)),expected=dict(evaluation=asdict(evaluation),result=None if result is None else asdict(result),diagnostics=diagnostics)))
+    if replay_dir is not None:
+        original = json.loads((ROOT / "build/migration" / path.name).read_bytes())
+        for case in original["cases"]:
+            add(case["request"]["table_input"], case["label"])
+        write_json(path, dict(cases=cases))
+        return
     def raw(r):
         v=copy.deepcopy(r['table_input'])
         if not v.get('chars'):

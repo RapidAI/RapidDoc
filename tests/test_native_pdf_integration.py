@@ -185,3 +185,30 @@ def test_rule_plus_s_preserves_table_and_adds_seal(monkeypatch):
         {"_docvortex_layout": analyze_docvortex_layout(table_pdf())[0]},
     ])
     assert {item["original_label"] for item in results[0]} == {"table", "seal"}
+
+
+def test_native_code_projection_preserves_indentation_and_blank_rows():
+    from rapid_doc._vendor.docvortex_core.analyzers.native.pdf.spatial_text import project_pdf_spatial_text
+
+    lines = ["if x:", "    foo()", "    bar()", "", "done()"]
+    chars = [
+        {"char": c, "char_idx": y * 20 + x, "bbox": [10 + x*6, y*12, 16 + x*6, y*12 + 10]}
+        for y, line in enumerate(lines) for x, c in enumerate(line) if c != " "
+    ]
+    assert project_pdf_spatial_text(chars, [0, 0, 120, 70], preserve_blank_rows=True) == "\n".join(lines)
+
+
+def test_optional_native_coverage_requires_pp_improvement(monkeypatch):
+    monkeypatch.setattr("rapid_doc.model.layout.rapid_layout.get_device", lambda: "cpu")
+    config = {"model_type": "pp_doclayoutv2", "docvortex_mode": "rule"}
+    images = [np.zeros((100, 200, 3), dtype=np.uint8)]
+    page = {"_docvortex_layout": [{"type": "text", "bbox": [0, 0, 0.5, 1], "content": "A" * 50}],
+            "size": (100, 50), "chars": [{"char": "A", "bbox": [i, 5, i+1, 10]} for i in range(100)]}
+    baseline = RapidLayoutModel(config).batch_predict(images, 1, [page])
+    model = RapidLayoutModel(dict(config, docvortex_min_text_coverage=0.9))
+    model._fallback_model = Mock()
+    better = [dict(baseline[0][0], poly=[0, 0, 200, 0, 200, 100, 0, 100])]
+    model._fallback_model.batch_predict.side_effect = [[[]], [better * 20], [better]]
+    assert model.batch_predict(images, 1, [page]) == baseline
+    assert model.batch_predict(images, 1, [page]) == baseline
+    assert model.batch_predict(images, 1, [page]) == [better]

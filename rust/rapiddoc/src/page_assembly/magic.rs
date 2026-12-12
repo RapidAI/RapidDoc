@@ -160,6 +160,38 @@ fn normalize(input: &[Value], scale: f64, work: &mut Work) -> Result<Vec<Value>,
         }
     }
     remove_marked(&mut data, &marked);
+    // PP uses the same title label for images and tables.
+    let media: Vec<_> = data
+        .iter()
+        .filter(|d| matches!(cat(d), 3 | 5))
+        .map(|d| json!({"category_id":cat(d), "bbox":d["bbox"]}))
+        .collect();
+    for d in data.iter_mut().filter(|d| cat(d) == 1) {
+        let note = match d["original_label"].as_str() {
+            Some("figure_title") => false,
+            Some("vision_footnote") => true,
+            _ => continue,
+        };
+        work.charge(media.len())?;
+        if let Some(i) = column_owner(&media, &d["bbox"]) {
+            let body = &media[i];
+            if !note {
+                d["category_id"] = json!(cat(body) + 1);
+            } else if bb(&d["bbox"])[1] >= bb(&body["bbox"])[3] {
+                d["category_id"] = json!(if cat(body) == 3 { 101 } else { 7 });
+            }
+        }
+    }
+    // Keep orphan annotations in the text stream instead of losing their OCR.
+    for d in &mut data {
+        if match cat(d) {
+            4 | 101 => figures.is_empty(),
+            6 | 7 => tables.is_empty(),
+            _ => false,
+        } {
+            d["category_id"] = json!(1);
+        }
+    }
     Ok(data)
 }
 fn reduce(mut values: Vec<Value>, work: &mut Work) -> Result<Vec<Value>, Error> {
@@ -180,6 +212,27 @@ fn reduce(mut values: Vec<Value>, work: &mut Work) -> Result<Vec<Value>, Error> 
     });
     Ok(values)
 }
+fn column_owner(subjects: &[Value], bbox: &Value) -> Option<usize> {
+    let [x0, y0, x1, y1] = bb(bbox);
+    if x1 <= x0 || y1 <= y0 || x1 - x0 < y1 - y0 {
+        return None;
+    }
+    let mut owner = None;
+    for (i, subject) in subjects.iter().enumerate() {
+        let [left, top, right, bottom] = bb(&subject["bbox"]);
+        let gap = (y0 - bottom).max(top - y1);
+        let overlap = x1.min(right) - x0.max(left);
+        if gap > 3. * (y1 - y0) || overlap <= 0. {
+            continue;
+        }
+        if gap < 0. || overlap < 0.8 * (x1 - x0) || owner.is_some() {
+            return None;
+        }
+        owner = Some(i);
+    }
+    owner
+}
+
 fn pair(
     mut subjects: Vec<Value>,
     mut objects: Vec<Value>,
@@ -189,6 +242,11 @@ fn pair(
     subjects.sort_by(|a, b| key(a).partial_cmp(&key(b)).unwrap());
     objects.sort_by(|a, b| key(a).partial_cmp(&key(b)).unwrap());
     let n = subjects.len();
+    work.charge(n * objects.len())?;
+    let owners: Vec<_> = objects
+        .iter()
+        .map(|o| column_owner(&subjects, &o["bbox"]))
+        .collect();
     let mut seen = vec![false; n + objects.len()];
     let mut seen_sub = vec![false; n];
     let mut result: Vec<(usize, Value, Vec<Value>)> = Vec::new();
@@ -237,7 +295,7 @@ fn pair(
             .iter()
             .map(|s| distance(&s["bbox"], &objects[obj]["bbox"]))
             .fold(f64::INFINITY, f64::min);
-        if pair_distance >= 3. * nearest {
+        if owners[obj].is_some_and(|owner| owner != sub) || pair_distance >= 3. * nearest {
             seen[sub] = true;
             continue;
         }
@@ -255,6 +313,9 @@ fn pair(
         let mut nearest_sub = None;
         for (k, s) in subjects.iter().enumerate() {
             work.charge(1)?;
+            if owners[i].is_some_and(|owner| owner != k) {
+                continue;
+            }
             let d = distance(&objects[i]["bbox"], &s["bbox"]);
             if d < nearest {
                 nearest = d;
@@ -447,4 +508,86 @@ pub(super) fn extract(
         }
     }
     Ok((categories, spans))
+}
+
+#[cfg(test)]
+mod annotation_ownership {
+    use super::*;
+
+    fn det(kind: i64, [x, y, r, b]: [i64; 4], order: usize) -> Value {
+        json!({"category_id":kind, "poly":[x,y,r,y,r,b,x,b], "score":1,
+               "original_order":order,"text":"Source: 2026"})
+    }
+
+    #[test]
+    fn image_note_keeps_role_and_group() {
+        let dets = [
+            det(3, [10, 20, 110, 90], 1),
+            det(4, [10, 5, 110, 15], 0),
+            det(7, [10, 95, 110, 105], 2),
+            det(15, [12, 96, 85, 104], 2),
+        ];
+        let page = super::super::assemble(&json!({
+            "page_width":200, "page_height":200, "page_index":0, "scale":1,
+            "formula_enabled":true, "model":{"layout_dets":dets}
+        }))
+        .unwrap();
+        let children = page["preproc_blocks"][0]["blocks"].as_array().unwrap();
+        let note = children
+            .iter()
+            .find(|b| b["type"] == "image_footnote")
+            .unwrap();
+        assert_eq!(note["lines"][0]["spans"][0]["content"], "Source: 2026");
+    }
+
+    #[test]
+    fn orphan_annotations_become_text() {
+        let dets: Vec<_> = [4, 6, 7, 101]
+            .into_iter()
+            .enumerate()
+            .map(|(i, k)| det(k, [10, i as i64 * 20, 110, i as i64 * 20 + 10], i))
+            .collect();
+        let data = normalize(&dets, 1., &mut Work(0)).unwrap();
+        assert_eq!(data.iter().filter(|v| cat(v) == 1).count(), 4);
+    }
+
+    #[test]
+    fn pp_media_labels_require_aligned_body() {
+        for kind in [3, 5] {
+            let mut inputs = vec![
+                det(kind, [160, 970, 778, 1307], 0),
+                det(1, [153, 864, 389, 897], 1),
+                det(1, [162, 1320, 430, 1350], 2),
+                det(1, [800, 865, 990, 895], 3),
+            ];
+            inputs[1]["original_label"] = json!("figure_title");
+            inputs[2]["original_label"] = json!("vision_footnote");
+            inputs[3]["original_label"] = json!("figure_title");
+            let data = normalize(&inputs, 1., &mut Work(0)).unwrap();
+            assert_eq!(cat(&data[1]), kind + 1);
+            assert_eq!(cat(&data[2]), if kind == 3 { 101 } else { 7 });
+            assert_eq!(cat(&data[3]), 1);
+        }
+    }
+
+    #[test]
+    fn ambiguous_or_vertical_caption_keeps_distance_matching() {
+        let bodies = [
+            json!({"bbox":[0,0,100,90]}),
+            json!({"bbox":[0,120,100,210]}),
+        ];
+        assert_eq!(column_owner(&bodies, &json!([0, 98, 100, 112])), None);
+        assert_eq!(column_owner(&bodies, &json!([0, 92, 5, 103])), None);
+    }
+
+    #[test]
+    fn caption_prefers_its_column() {
+        let bodies = vec![
+            json!({"bbox":[0,0,100,140]}),
+            json!({"bbox":[104,0,204,90]}),
+        ];
+        let caps = vec![json!({"bbox":[104,100,204,112]})];
+        let groups = pair(bodies, caps, &mut Work(0)).unwrap();
+        assert_eq!(groups.iter().find(|g| !g.2.is_empty()).unwrap().0, 1);
+    }
 }

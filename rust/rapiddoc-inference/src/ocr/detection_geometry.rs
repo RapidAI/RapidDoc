@@ -26,10 +26,10 @@ pub(crate) fn rectangle_angle(points: &[Point<i32>]) -> Option<([[f64; 2]; 4], f
         hull.rotate_left(start);
     }
     let p: Vec<[f32; 2]> = hull.iter().map(|p| [p.x as f32, p.y as f32]).collect();
-    calipers(p)
+    calipers(p, false)
 }
 
-fn calipers(p: Vec<[f32; 2]>) -> Option<([[f64; 2]; 4], f64, f32)> {
+fn calipers(p: Vec<[f32; 2]>, layout: bool) -> Option<([[f64; 2]; 4], f64, f32)> {
     let n = p.len();
     let mut v = Vec::with_capacity(n);
     let mut inv = Vec::with_capacity(n);
@@ -101,13 +101,20 @@ fn calipers(p: Vec<[f32; 2]>) -> Option<([[f64; 2]; 4], f64, f32)> {
     let cy = corner[1] + (u[1] + v[1]) * 0.5;
     let mut width = ((v[0] as f64).powi(2) + (v[1] as f64).powi(2)).sqrt() as f32;
     let mut height = ((u[0] as f64).powi(2) + (u[1] as f64).powi(2)).sqrt() as f32;
-    let angle = if u[0] == 0. && u[1] > 0. {
+    // OpenCV 4.11 minAreaRect uses the first edge for width and rounds the
+    // angle to float before converting to degrees. Keep OCR's angle contract.
+    let legacy_layout = layout && matches!(crate::crop::sampling(), crate::crop::Sampling::OpenCv411);
+    let angle = if legacy_layout {
+        std::mem::swap(&mut width, &mut height);
+        (u[1] as f64).atan2(u[0] as f64) as f32 as f64
+    } else if u[0] == 0. && u[1] > 0. {
         std::mem::swap(&mut width, &mut height);
         -std::f64::consts::FRAC_PI_2
     } else {
         -(u[0] as f64).atan2(u[1] as f64)
     };
-    let degrees = (angle * 180. / std::f64::consts::PI) as f32;
+    let numerator = if legacy_layout { (angle as f32 * 180.) as f64 } else { angle * 180. };
+    let degrees = (numerator / std::f64::consts::PI) as f32;
     let angle = degrees as f64 * std::f64::consts::PI / 180.;
     let a = angle.sin() as f32 * 0.5;
     let b = angle.cos() as f32 * 0.5;
@@ -118,7 +125,7 @@ fn calipers(p: Vec<[f32; 2]>) -> Option<([[f64; 2]; 4], f64, f32)> {
     // Re-evaluating center +/- terms is algebraically equivalent but can shift
     // a rounded FP32 vertex across an integer boundary before Pyclipper casts.
     let mut rect = match crate::crop::sampling() {
-        crate::crop::Sampling::OpenCv4 => [
+        crate::crop::Sampling::OpenCv411 | crate::crop::Sampling::OpenCv4 => [
             first[0],
             first[1],
             [2. * cx - first[0][0], 2. * cy - first[0][1]],
@@ -194,5 +201,5 @@ pub(crate) fn rectangle_float(points: &[[f64; 2]]) -> Option<[[f64; 2]; 4]> {
     if (0..n - 1).all(|i| (indices[(start + i) % n] < indices[(start + i + 1) % n]) == ascending) {
         hull.rotate_left(start)
     }
-    calipers(hull).map(|(quad, _, _)| quad)
+    calipers(hull, true).map(|(quad, _, _)| quad)
 }

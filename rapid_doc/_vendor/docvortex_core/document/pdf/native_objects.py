@@ -13,6 +13,7 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
 from ...schema import BBox
+from .native_lifecycle import _close_foreign_bitmap
 from .native_contracts import (
     DRAWING_FORM_MAX_DEPTH,
     DRAWING_LINE_AXIS_ABSOLUTE_TOLERANCE,
@@ -1176,7 +1177,7 @@ def _native_image_blank_top_bbox(raw_obj, page, matrix, image_bbox, page_bbox, p
         return None
     finally:
         if bitmap is not None:
-            bitmap.close()
+            _close_foreign_bitmap(bitmap)
 
 
 def _is_smooth_page_background(raw_obj: Any, page: pdfium.PdfPage, image_bbox: BBox, page_bbox: BBox) -> bool:
@@ -1203,7 +1204,7 @@ def _is_smooth_page_background(raw_obj: Any, page: pdfium.PdfPage, image_bbox: B
         return False
     finally:
         if bitmap is not None:
-            bitmap.close()
+            _close_foreign_bitmap(bitmap)
 
 
 def _smooth_image_background_pixels(original):
@@ -1278,7 +1279,7 @@ def _shared_image_visual_evidence(raw_obj, page, matrix, image_bbox, page_bbox, 
         return None
     finally:
         if bitmap is not None:
-            bitmap.close()
+            _close_foreign_bitmap(bitmap)
 
 
 def _extract_page_form_bboxes(

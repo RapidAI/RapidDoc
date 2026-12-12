@@ -9,6 +9,7 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
+mod coverage;
 mod export;
 mod native_formula_number;
 mod ocr;
@@ -79,6 +80,7 @@ pub struct Request {
     pub threshold: f32,
     pub docvortex_mode: String,
     pub docvortex_layout_diagnostics: bool,
+    pub docvortex_min_text_coverage: f64,
     pub native_only: bool,
     pub lang: Option<String>,
     pub use_det_mode: String,
@@ -128,6 +130,7 @@ impl Default for Request {
             threshold: 0.3,
             docvortex_mode: "off".into(),
             docvortex_layout_diagnostics: false,
+            docvortex_min_text_coverage: 0.,
             native_only: false,
             lang: Some("ch".into()),
             use_det_mode: "auto".into(),
@@ -408,6 +411,7 @@ impl Engine {
             || !(1. ..=600.).contains(&r.dpi)
             || !matches!(r.docvortex_mode.as_str(), "off" | "rule")
             || r.native_only && r.docvortex_mode == "off"
+            || !(0. ..=1.).contains(&r.docvortex_min_text_coverage)
             || !r.threshold.is_finite()
             || !(0. ..=1.).contains(&r.threshold)
             || ![
@@ -1344,6 +1348,16 @@ impl Engine {
                 model_layout(self, false)?,
                 Some(json!({"method":"model","reason":reason})),
             ));
+        }
+        if !r.native_only && native_text && r.docvortex_min_text_coverage > 0. {
+            if let Some(probe) = coverage::Probe::new(
+                facts, &layout, image.width as f64, image.height as f64, r.docvortex_min_text_coverage,
+            ) {
+                let candidate = model_layout(self, false)?;
+                if probe.improves(&candidate["layout_dets"]) {
+                    return Ok((candidate, Some(json!({"method":"model","reason":"improved text coverage"}))));
+                }
+            }
         }
         if !r.formula_enabled {
             layout

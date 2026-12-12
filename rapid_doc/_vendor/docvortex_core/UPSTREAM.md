@@ -118,3 +118,37 @@ out-of-range PDFium font weights before layout heuristics.
 - `c5aa46c` supplies the bounded vector content-stream splitter and character-coordinate verification. RapidDoc exposes it as an opt-in Python preprocessor with native-geometry cut planning and external URI remapping.
 - The same revision supplies PDFium stripe cropping. RapidDoc scans for cut positions and encodes each slice in separate passes, keeping working bitmaps at stripe size.
 - RapidDoc also supports lossless slices for long images and extracts compatible full-page RGB or grayscale images directly from PDFs. Cuts require a near-white band across the image width.
+
+## Selective Python updates through v0.8.7 (2026-12-12)
+
+- `fcc348a` and `bc71181`: constrain pypdf below 7.3 and preserve the original
+  when strict header or page-tree reads fail but PDFium can open every page.
+  The splitter still enforces its existing limits.
+- `8f8ce5d`: keep rendered PIL images independent of the closed PDFium
+  bitmap and explicitly close foreign bitmap wrappers.
+- `fbc7461`: normalize malformed drawing, chart and style attributes before
+  retrying XLSX loading. Regression cases are in `tests/native_office/test_xlsx_package_normalizer.py`.
+- `67d5fee` (partial): bound XLSX chart selections to one million cells per
+  conversion before expanding axes. Avoid populating empty worksheet cells
+  during table projection. Sparse region discovery and merge trimming remain local.
+
+The Python pipeline uses PDFium's per-character mapping signal to retry affected
+horizontal text spans. This is independent of the DocVortex snapshot protocol.
+The vendored core remains a selective integration, not a complete 0.8.7 distribution.
+
+## Follow-up parity and compatibility work
+
+- DocVortex 0.8.7 (`02a8403`, `98c3086`) provided the Word font records,
+  run ordering and shared symbol mappings. RapidDoc preserves the local DOC
+  comment and textbox readers. Both PDF implementations decode known
+  Symbol private-use slots, leaving explicit Unicode and unknown fonts alone.
+  Embedded TrueType Symbol recovery uses the post 2.0 resolver from
+  DocVortex 0.8.7 (`02a8403`) with local cache and pdftext integration.
+  Rust checks glyph names using ttf-parser. See `tests/fixtures/symbol-post2.pdf`.
+- Rust follows the same DOC/DOCX symbol and XLSX chart-axis policies. DOCX
+  table signature matching continues to use the Mammoth mapping.
+- The local PNG pagination path uses Pillow band decoding and an RGB
+  temporary file. It does not depend on DocVortex's native streaming backend.
+- Sparse Unicode retries now use the same confidence floor in both engines.
+  The optional prose coverage comparison uses sampled native character
+  centers and is independent of the upstream layout assessment API.

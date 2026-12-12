@@ -137,6 +137,38 @@ def _text_row_includes_formula(formula, row):
     )
 
 
+def _composite_tables(boxes):
+    """Discard a wrapper only when separate child tables account for its area."""
+    tables = []
+    for i, box in enumerate(boxes):
+        if box["original_label"] != "table":
+            continue
+        x, y, r, b = (box["poly"][k] for k in (0, 1, 4, 5))
+        if r - x >= 6 and b - y >= 6:
+            tables.append(((r - x) * (b - y), i, (x, y, r, b)))
+    removed = set()
+    for area, i, (x, y, r, b) in sorted(tables):
+        children = []
+        coverage = []
+        for size, j, child in tables:
+            if j in removed or size >= area:
+                continue
+            l, t, u, v = child
+            inside = max(0, min(r, u) - max(x, l)) * max(0, min(b, v) - max(y, t))
+            if inside >= 0.9 * size:
+                children.append(child)
+                coverage.append(inside)
+        if len(children) < 2 or (len(children) == 2 and min(coverage) < 0.15 * area):
+            continue
+        if sum(coverage) < (0.9 if len(children) == 2 else 0.8) * area:
+            continue
+        if all(max(a[0]-c[2], c[0]-a[2]) >= 0.01 * (r-x)
+               or max(a[1]-c[3], c[1]-a[3]) >= 0.01 * (b-y)
+               for k, a in enumerate(children) for c in children[:k]):
+            removed.add(i)
+    return removed
+
+
 def filter_overlap_boxes(layout_det_res, use_custom_ocr, *, preserve_edge_display_formula=False):
     """
     Remove overlapping boxes from layout detection results based on a given overlap ratio.
@@ -151,7 +183,7 @@ def filter_overlap_boxes(layout_det_res, use_custom_ocr, *, preserve_edge_displa
     boxes = [
         box for box in layout_det_res_filtered if box["original_label"] != "reference"
     ]
-    dropped_indexes = set()
+    dropped_indexes = _composite_tables(boxes)
 
     for i in range(len(boxes)):
         coordinate_i = [boxes[i]["poly"][0], boxes[i]["poly"][1], boxes[i]["poly"][4], boxes[i]["poly"][5]]

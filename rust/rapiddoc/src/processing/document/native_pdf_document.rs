@@ -477,6 +477,7 @@ mod tests {
             &std::fs::read(root.join("build/migration/native-pdf-acceptance.json")).unwrap(),
         )
         .unwrap();
+        let f = crate::current_python::current("native-pdf-acceptance", f);
         let uri = regex::Regex::new(r"data:image/png;base64,([A-Za-z0-9+/=]+)").unwrap();
         for (i, c) in f["cases"].as_array().unwrap().iter().enumerate() {
             if let Ok(label) = std::env::var("RAPIDDOC_PDF_ACCEPTANCE_CASE") {
@@ -527,6 +528,7 @@ mod tests {
             &std::fs::read(root.join("build/migration/native-pdf-document.json")).unwrap(),
         )
         .unwrap();
+        let f = crate::current_python::current("native-pdf-document", f);
         for c in f["cases"].as_array().unwrap() {
             let bytes = std::fs::read(root.join(c["pdf"].as_str().unwrap())).unwrap();
             let got = collect(&library, &bytes, None, 16_000_000)

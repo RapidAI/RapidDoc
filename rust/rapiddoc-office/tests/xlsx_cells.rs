@@ -1,3 +1,5 @@
+#[path = "../../test_support/current_python.rs"]
+mod current_python;
 use rapiddoc_office::{spreadsheet, xlsx};
 use serde_json::{json, Value};
 use std::io::Read;
@@ -10,6 +12,7 @@ fn original_xlsx_package_cells_styles_and_table_projection() {
     .read_to_end(&mut raw)
     .unwrap();
     let f: Value = serde_json::from_slice(&raw).unwrap();
+    let f = current_python::current("xlsx_cells", f);
     for c in f["cases"].as_array().unwrap() {
         let bytes = c["package_hex"]
             .as_str()

@@ -20,12 +20,18 @@ _LOCK = threading.RLock()
 _CUDA_RUNTIME_READY = False
 
 
+def _sampling_profile(version):
+    if version.startswith("4.11."):
+        return "opencv411"
+    return "opencv4" if version.startswith("4.") else "opencv5"
+
+
 @lru_cache(maxsize=1)
 def reference_crop_sampling():
     """Match the environment's Python reference without loading OpenCV itself."""
     loaded = sys.modules.get("cv2")
     if loaded is not None:
-        return "opencv4" if str(loaded.__version__).split(".")[0] == "4" else "opencv5"
+        return _sampling_profile(str(loaded.__version__))
     for name in (
         "opencv-python",
         "opencv-python-headless",
@@ -36,7 +42,7 @@ def reference_crop_sampling():
             version = importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
             continue
-        return "opencv4" if version.split(".")[0] == "4" else "opencv5"
+        return _sampling_profile(version)
     return "opencv5"
 
 

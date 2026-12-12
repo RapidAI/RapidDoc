@@ -40,6 +40,19 @@ from .ooxml_ole import (
 from .....schema import BlockType
 
 
+_MAX_CHART_SLOTS = 1_000_000
+
+
+def _merge_chart_ranges(intervals):
+    merged = []
+    for start, end in sorted(intervals):
+        if merged and start <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    return merged
+
+
 class XlsxConverter(SpreadsheetProjector):
     def __init__(
         self,
@@ -52,6 +65,7 @@ class XlsxConverter(SpreadsheetProjector):
             gap_tolerance=gap_tolerance,
             include_hidden_sheets=include_hidden_sheets,
         )
+        self._chart_slots = 0
         self.zf = None
         self.image_map = {}
         self.cell_image_map = {}
@@ -91,6 +105,7 @@ class XlsxConverter(SpreadsheetProjector):
         """重置解析状态，确保失败重试时不会残留上一次半解析结果。"""
         if self.zf:
             self.zf.close()
+        self._chart_slots = 0
         self._reset_projection_state()
         self.zf = None
         self.image_map = {}
@@ -597,7 +612,7 @@ class XlsxConverter(SpreadsheetProjector):
             if tx_formula:
                 yield tx_formula
 
-    def _parse_chart_reference_formula(self, formula: str, sheet_title: str) -> tuple[list[int], list[int]] | None:
+    def _parse_chart_reference_formula(self, formula: str, sheet_title: str) -> tuple[int, int, int, int] | None:
         try:
             (
                 formula_sheet_name,
@@ -627,29 +642,27 @@ class XlsxConverter(SpreadsheetProjector):
             )
             return None
 
-        rows = list(range(min_row - 1, max_row))
-        cols = list(range(min_col - 1, max_col))
-        return rows, cols
+        if not (1 <= min_row <= max_row <= 1_048_576 and 1 <= min_col <= max_col <= 16_384):
+            return None
+        return min_row - 1, max_row - 1, min_col - 1, max_col - 1
 
     def _collect_chart_source_axes(self, sheet: Worksheet, chart) -> tuple[list[int], list[int]] | None:
-        referenced_rows = set()
-        referenced_cols = set()
-        formulas_found = False
-
+        rows, cols = [], []
         for formula in self._iter_chart_reference_formulas(chart):
-            formulas_found = True
-            parsed_axes = self._parse_chart_reference_formula(formula, sheet.title)
-            if parsed_axes is None:
+            bounds = self._parse_chart_reference_formula(formula, sheet.title)
+            if bounds is None:
                 return None
-
-            rows, cols = parsed_axes
-            referenced_rows.update(rows)
-            referenced_cols.update(cols)
-
-        if not formulas_found or not referenced_rows or not referenced_cols:
+            top, bottom, left, right = bounds
+            rows.append((top, bottom))
+            cols.append((left, right))
+        if not rows:
             return None
-
-        return sorted(referenced_rows), sorted(referenced_cols)
+        rows, cols = _merge_chart_ranges(rows), _merge_chart_ranges(cols)
+        slots = sum(b-a+1 for a, b in rows) * sum(b-a+1 for a, b in cols)
+        if self._chart_slots + slots > _MAX_CHART_SLOTS:
+            raise LegacyOfficeResourceLimitError(f"XLSX chart selections exceed {_MAX_CHART_SLOTS} cells")
+        return ([i for a, b in rows for i in range(a, b+1)],
+                [i for a, b in cols for i in range(a, b+1)])
 
     def _find_charts_in_sheet(self, sheet: Worksheet) -> list[AnchoredBlock]:
         chart_artifacts = []
@@ -663,6 +676,7 @@ class XlsxConverter(SpreadsheetProjector):
                 continue
 
             rows, cols = axes
+            self._chart_slots += len(rows) * len(cols)
             chart_table = self._build_synthetic_table_from_sheet_selection(
                 sheet,
                 rows,

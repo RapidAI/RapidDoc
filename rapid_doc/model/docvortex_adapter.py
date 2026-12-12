@@ -219,6 +219,30 @@ def _block_text(content) -> str:
     return ""
 
 
+def sampled_text_centers(page, width, height):
+    """Bound the cost of a second layout decision on dense text pages."""
+    chars = page.get("chars") or ()
+    w, h = page.get("size") or (0, 0)
+    if len(chars) < 80 or w <= 0 or h <= 0 or page.get("rotation"):
+        return []
+    points = []
+    for char in chars[::math.ceil(len(chars) / 1024)]:
+        if not char.get("char", "").strip():
+            continue
+        box = char.get("bbox")
+        if box is None:
+            continue
+        x, y, r, b = getattr(box, "bbox", box)
+        points.append(((x + r) * width / (2 * w), (y + b) * height / (2 * h)))
+    return points if len(points) >= 64 else []
+
+
+def text_coverage(layout, centers):
+    boxes = [_bbox(item) for item in layout if item["category_id"] in (CategoryId.Text, CategoryId.Title)]
+    return sum(any(l <= x <= r and t <= y <= b for l, t, r, b in boxes)
+               for x, y in centers) / len(centers) if centers else 0.0
+
+
 def docvortex_layout_fallback_reason(blocks: list[dict], layout: list[dict],
                                      width: int, height: int,
                                      native_char_count: int = 0) -> str | None:

@@ -4,7 +4,7 @@ from pathlib import Path
 from io import BytesIO
 from datetime import datetime,date,time,timedelta
 ROOT=Path(__file__).resolve().parents[2];sys.path.insert(0,str(ROOT))
-def main():
+def main(replay_dir=None):
     from openpyxl import Workbook,load_workbook
     from openpyxl.cell.cell import Cell
     from openpyxl.styles import Font,PatternFill,Alignment,GradientFill
@@ -14,12 +14,17 @@ def main():
     from rapid_doc._vendor.docvortex_core.analyzers.native.office.spreadsheet.html import render_spreadsheet_table
     from loguru import logger
     logger.remove();cases=[]
+    projector_type = SpreadsheetProjector
+    if replay_dir is not None:
+        from rapid_doc._vendor.docvortex_core.analyzers.native.office.xlsx.xlsx_converter import XlsxConverter
+        projector_type = XlsxConverter
     def capture(name,data):
         c=dict(name=name,package_hex=data.hex())
         try:
             book=load_workbook(BytesIO(data),data_only=True,rich_text=True);sheets=[]
             for sheet in book.worksheets:
-                projector=SpreadsheetProjector();projector.workbook=book;semantic,span=projector._sheet_semantic_predicates(sheet)
+                projector = projector_type()
+                projector.workbook=book;semantic,span=projector._sheet_semantic_predicates(sheet)
                 default_cell=dict(row=0,col=0,text='',row_span=0,col_span=0,styles=projector._extract_cell_style(Cell(sheet)),media=[],equations=[],text_is_html=False,source_row=None,source_col=None)
                 cells=[]
                 for(r,col),cell in sorted(list(sheet._cells.items())):cells.append(dict(row=r-1,col=col-1,has_value=cell.value is not None,semantic=semantic(r-1,col-1),cell=projector._build_excel_cell(sheet,0,0,r-1,col-1).model_dump()))
@@ -38,6 +43,12 @@ def main():
                 c['full_cells_queries']=full
         except Exception as e:c['error']=type(e).__name__
         cases.append(c)
+    if replay_dir is not None:
+        original = ROOT / "tests/fixtures/office_rust_reference_068/xlsx_cells.json.gz"
+        for case in json.loads(gzip.decompress(original.read_bytes()))["cases"]:
+            capture(case["name"], bytes.fromhex(case["package_hex"]))
+        (replay_dir / "xlsx_cells.json").write_text(json.dumps(dict(cases=cases)), encoding="utf8")
+        return
     def data(book):out=BytesIO();book.save(out);return out.getvalue()
     def mutate(raw,path,replace):
         out=BytesIO()

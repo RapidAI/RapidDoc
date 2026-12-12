@@ -423,6 +423,35 @@ impl MergeBudget {
     }
 }
 
+// Match openpyxl's date conversion before applying the worksheet display format.
+// Elapsed hours are durations and have no calendar limit or leap-day correction.
+fn worksheet_date(value: f64, epoch: bool, elapsed: bool) -> Option<f64> {
+    let mut day = value.floor();
+    let millis = ((value - day) * 86400. * 1000.).round_ties_even();
+    if elapsed {
+        let duration = day + millis / 86_400_000.;
+        return ((-999_999_999.0..1_000_000_000.0).contains(&duration)).then_some(duration);
+    }
+    if !epoch && value > 0. && value < 60. {
+        day += 1.;
+    }
+    day += (millis / 86_400_000.).floor();
+    let base = if epoch {
+        chrono::NaiveDate::from_ymd_opt(1904, 1, 1)?
+    } else {
+        chrono::NaiveDate::from_ymd_opt(1899, 12, 30)?
+    };
+    let first = chrono::NaiveDate::from_ymd_opt(1, 1, 1)?;
+    let last = chrono::NaiveDate::from_ymd_opt(9999, 12, 31)?;
+    if day < (first - base).num_days() as f64 || day > (last - base).num_days() as f64 {
+        return None;
+    }
+    if !epoch && (1.0..=60.0).contains(&day) {
+        day -= 1.;
+    }
+    Some(day + millis % 86_400_000. / 86_400_000.)
+}
+
 fn read_sheet(
     text: &str,
     rels: &[Relationship],
@@ -438,6 +467,7 @@ fn read_sheet(
     }
     normalize::validate_filter(root)?;
     let mut cells = BTreeMap::<(u32, u32), RawCell>::new();
+    let mut date_kinds = BTreeMap::new();
     let mut prev_row = 0;
     for row in child(root, "sheetData")
         .into_iter()
@@ -489,36 +519,45 @@ fn read_sheet(
                     .transpose()?,
                 "d" => raw
                     .map(|s| {
-                        value::iso(s)
-                            .map(|s| Text {
-                                plain: s,
-                                rich_html: None,
-                            })
-                            .ok_or_else(|| Error::malformed("invalid ISO worksheet date"))
+                        let (_, serial) = value::iso_value(s, epoch)
+                            .ok_or_else(|| Error::malformed("invalid ISO worksheet date"))?;
+                        let format = styles.number_formats.get(style).and_then(Option::as_deref);
+                        Ok::<_, Error>(Text {
+                            plain: crate::xls::number_format::number(serial, format, epoch)?,
+                            rich_html: None,
+                        })
                     })
                     .transpose()?,
                 "n" => raw
                     .map(|s| {
                         let number = workbook::number(s)?;
                         let format = styles.number_formats.get(style).and_then(Option::as_deref);
-                        let plain = if let Some(format) =
+                        let numeric = s.parse::<f64>().unwrap_or(f64::INFINITY);
+                        let plain = if !numeric.is_finite() {
+                            value_text(number)
+                        } else if let Some(format) =
                             format.filter(|s| !s.eq_ignore_ascii_case("general"))
                         {
-                            let numeric = s.parse::<f64>().unwrap_or(f64::INFINITY);
-                            if numeric.is_finite() {
-                                crate::xls::number_format::number(numeric, Some(format), epoch)
-                                    .unwrap_or_else(|_| value_text(number))
+                            let (is_date, elapsed) = *date_kinds
+                                .entry(style)
+                                .or_insert_with(|| workbook::date_kind(format));
+                            let value = if is_date {
+                                worksheet_date(numeric, epoch, elapsed)
                             } else {
-                                value_text(number)
-                            }
-                        } else if let value::Value::Float(n) = number {
-                            if (1e-10..1e-4).contains(&n.abs()) {
-                                n.to_string()
-                            } else {
-                                value_text(number)
+                                Some(numeric)
+                            };
+                            match value {
+                                Some(v) => crate::xls::number_format::number(v, Some(format), epoch)
+                                    .unwrap_or_else(|_| value_text(number)),
+                                None => "#VALUE!".into(),
                             }
                         } else {
-                            value_text(number)
+                            let display = crate::xls::number_format::general(numeric);
+                            if (1e-10..1e-4).contains(&numeric.abs()) {
+                                display.parse::<f64>().unwrap_or(numeric).to_string()
+                            } else {
+                                display
+                            }
                         };
                         Ok(Text {
                             plain,
@@ -702,4 +741,25 @@ fn read_sheet(
     let mut result = Sheet::new(source, merges)?;
     result.default_cell = default_cell;
     Ok((result, cell_images))
+}
+
+#[cfg(test)]
+mod date_tests {
+    use super::*;
+
+    #[test]
+    fn worksheet_calendar_and_duration_boundaries() {
+        assert_eq!(worksheet_date(60.25, false, false), Some(59.25));
+        assert_eq!(worksheet_date(60.25, true, false), Some(60.25));
+        assert_eq!(worksheet_date(3_000_000., false, false), None);
+        assert_eq!(worksheet_date(3_000_000., false, true), Some(3_000_000.));
+        assert_eq!(value::iso_value("1900-03-01", false).unwrap().1, 61.);
+        assert_eq!(value::iso_value("1904-01-01", true).unwrap().1, 0.);
+        let (text, serial) = value::iso_value("12:34:56.789", false).unwrap();
+        assert_eq!(text, "12:34:56.789000");
+        assert_eq!(
+            crate::xls::number_format::number(serial, Some("hh:mm:ss"), false).unwrap(),
+            "12:34:57"
+        );
+    }
 }

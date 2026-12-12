@@ -134,6 +134,14 @@ impl<E: Embedded> Tokens<E> {
                 return Ok(vec![Token::Formula(kind, value)]);
             }
         }
+        if is_word(node, "sym") {
+            let symbol = super::tables::run_symbol(node);
+            return Ok(if symbol.is_empty() {
+                vec![]
+            } else {
+                vec![Token::Text(symbol)]
+            });
+        }
         if tag == "t" && !omml::math_namespace(node.tag_name().namespace()) {
             return Ok(node
                 .text()

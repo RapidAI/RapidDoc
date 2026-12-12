@@ -44,7 +44,7 @@ fn error(code: ErrorCode, message: &str) -> Error {
 fn limited() -> Error {
     error(ErrorCode::ResourceLimit, "Form结构超过资源预算")
 }
-fn multiply(a: M, b: M) -> M {
+pub(crate) fn multiply(a: M, b: M) -> M {
     [
         a[0] * b[0] + a[1] * b[2],
         a[0] * b[1] + a[1] * b[3],

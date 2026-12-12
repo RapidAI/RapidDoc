@@ -473,14 +473,14 @@ fn read_mode(
                     c.text_is_visible = Some(visible);
                 }
             }
-            if chars.iter().any(|c| c.raw_code == 0) {
-                let replacements =
-                    crate::unicode_fallback::recover(api, owner.text, bytes, page_index);
+            let replacements = crate::unicode_fallback::recover(
+                api, owner.text, bytes, page_index,
+                chars.iter().map(|c| (c.char_idx, c.raw_code, c.font.name.as_str())),
+            );
+            if !replacements.is_empty() {
                 for c in &mut chars {
-                    if c.raw_code == 0 {
-                        if let Some(code) = replacements.get(&c.char_idx) {
-                            c.char = char::from_u32(*code).unwrap().to_string();
-                        }
+                    if let Some(code) = replacements.get(&c.char_idx) {
+                        c.char = char::from_u32(*code).unwrap().to_string();
                     }
                 }
             }

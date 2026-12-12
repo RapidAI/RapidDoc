@@ -1,5 +1,6 @@
 from contextlib import closing
 from io import BytesIO
+from pathlib import Path
 
 import pypdfium2
 import pytest
@@ -64,6 +65,21 @@ def test_preserves_text_vector_content_and_external_link_in_mixed_pdf():
     _, bottom = result.page_mappings[index].source_y_range_pt
     assert annotation["/A"]["/URI"] == "https://example.org/section"
     assert list(annotation["/Rect"]) == pytest.approx([19, bottom - 405, 130, bottom - 382])
+
+
+def test_vector_slices_keep_each_table_panel_and_all_rows():
+    data = (Path(__file__).parent / "fixtures" / "long-table-panels.pdf").read_bytes()
+    result = prepare_long_page_pdf(data)
+    assert result.prepared
+    rows = []
+    for mapping, page in zip(result.page_mappings, PdfReader(BytesIO(result.pdf_bytes)).pages, strict=True):
+        assert mapping.strategy == "vector_split"
+        top, bottom = mapping.source_y_range_pt
+        assert all(min(y % 240, 240 - y % 240) < 18 for y in (top, bottom))
+        lines = page.extract_text().splitlines()
+        assert lines and len(lines) % 8 == 0
+        rows.extend(lines)
+    assert rows == [f"Row {i:02d}" for i in range(48)]
 
 
 def test_normal_pdf_is_returned_byte_for_byte():
@@ -330,3 +346,59 @@ def test_image_output_preserves_rgb_icc_profile():
         for page in reader.pages:
             color = page["/Resources"]["/XObject"]["/image"]["/ColorSpace"]
             assert color[0] == "/ICCBased" and color[1].get_object().get_data() == profile
+
+
+def test_broken_xref_preserves_pdfium_readable_source():
+    import re
+
+    data = re.sub(rb"startxref\s+(\d+)", lambda m: b"startxref\n" + str(int(m[1]) + 1).encode(), _pdf())
+    result = prepare_long_page_pdf(data)
+    assert result.pdf_bytes == data
+    assert result.reason == "unreadable_pdf_structure"
+
+
+def test_unreadable_pdf_is_not_silently_accepted():
+    from pypdf.errors import PdfReadError
+
+    with pytest.raises(PdfReadError):
+        prepare_long_page_pdf(b"%PDF-1.4\ntruncated")
+
+
+@pytest.mark.parametrize("mode", ["RGB", "RGBA", "L"])
+def test_banded_png_matches_pillow_pixels_and_cuts(monkeypatch, mode):
+    from rapid_doc import _pagination_png as png
+    from rapid_doc._pagination_image import normalized_image
+
+    stream = BytesIO()
+    with Image.new(mode, (123, 2700), "white") as source:
+        draw = ImageDraw.Draw(source)
+        for y in range(10, 2690, 37):
+            draw.rectangle((0, y, 110, y+22), fill=(40, 5, 70, 123) if mode == "RGBA" else "black")
+        source.save(stream, "PNG")
+    data = stream.getvalue()
+    reference = prepare_image_pdf(data)
+    monkeypatch.setattr(png, "_MIN_PIXELS", 1)
+    monkeypatch.setattr(png, "_BAND_BYTES", 8192)
+    monkeypatch.setattr("rapid_doc.pdf_pagination.normalized_image", lambda _: pytest.fail("full decode"))
+    result = prepare_image_pdf(data)
+    assert result.source_y_ranges_px == reference.source_y_ranges_px
+    image, _ = normalized_image(data)
+    with image:
+        assert _stitch_images(result.pdf_bytes) == image.tobytes()
+    with pytest.raises(ValueError, match="checksum"):
+        prepare_image_pdf(data[:-1] + bytes([data[-1] ^ 1]))
+
+
+def test_large_multichunk_png_streams_across_idat_and_band_edges(monkeypatch):
+    import numpy as np
+
+    pixels = np.random.default_rng(204).integers(0, 256, (4096, 1024, 3), dtype=np.uint8)
+    pixels[1400:1410] = 255
+    pixels[2800:2810] = 255
+    stream = BytesIO()
+    with Image.fromarray(pixels) as image:
+        image.save(stream, "PNG", compress_level=1)
+    monkeypatch.setattr("rapid_doc.pdf_pagination.normalized_image", lambda _: pytest.fail("full decode"))
+    result = prepare_image_pdf(stream.getvalue())
+    assert len(result.source_y_ranges_px) == 3
+    assert _stitch_images(result.pdf_bytes) == pixels.tobytes()

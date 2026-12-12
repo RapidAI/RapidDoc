@@ -115,6 +115,7 @@ pub fn convert(ole: &mut OleReader) -> Result<Body> {
     );
     note_refs.extend(comment_refs);
     let empty_refs = std::collections::BTreeMap::new();
+    resources.fonts = super::fonts::parse(&table, f.pair(15));
     let reader = super::story::Reader {
         text: &text,
         pieces: &parsed,

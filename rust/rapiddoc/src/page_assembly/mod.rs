@@ -223,7 +223,7 @@ fn add_boxes(values: &[Value], kind: &str, result: &mut Vec<Value>) {
             b["score"],
             if matches!(
                 kind,
-                "image_body" | "image_caption" | "table_body" | "table_caption" | "table_footnote"
+                "image_body" | "image_caption" | "image_footnote" | "table_body" | "table_caption" | "table_footnote"
             ) {
                 b["group_id"].clone()
             } else {
@@ -247,8 +247,7 @@ fn prepare(
     for (key, kind) in [
         ("img_body_blocks", "image_body"),
         ("img_caption_blocks", "image_caption"),
-        // 旧代码确实把 image_footnote 当作 image_caption；迁移不自行修正。
-        ("img_footnote_blocks", "image_caption"),
+        ("img_footnote_blocks", "image_footnote"),
         ("table_body_blocks", "table_body"),
         ("table_caption_blocks", "table_caption"),
         ("table_footnote_blocks", "table_footnote"),
@@ -968,7 +967,7 @@ fn assemble_validated(
     let fixed = fill(&blocks, &mut spans, 0.5, work)?
         .into_iter()
         .filter_map(|b| match b["type"].as_str().unwrap() {
-            "text" | "title" | "image_caption" | "table_caption" | "table_footnote"
+            "text" | "title" | "image_caption" | "image_footnote" | "table_caption" | "table_footnote"
             | "formula_number" => Some(fix(b, true)),
             "image_body" | "table_body" | "interline_equation" => Some(fix(b, false)),
             _ => None,

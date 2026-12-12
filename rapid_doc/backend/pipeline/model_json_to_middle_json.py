@@ -5,6 +5,7 @@
 import os
 import re
 from contextlib import nullcontext
+from loguru import logger
 from tqdm import tqdm
 from rapid_doc.backend.utils.html_image_utils import replace_inline_base64_img_src
 
@@ -540,19 +541,28 @@ def _post_process_ocr(middle_json, lang, ocr_config):
                     span.pop('np_img')
     
     if img_crop_list:
-        atom_model_manager = AtomModelSingleton()
-        ocr_model = atom_model_manager.get_atom_model(
-            atom_model_name='ocr',
-            lang=lang,
-            ocr_config=ocr_config,
-        )
-        
-        ocr_res_list = ocr_model.ocr(img_crop_list, det=False, tqdm_enable=True)[0]
+        try:
+            ocr_model = AtomModelSingleton().get_atom_model(
+                atom_model_name='ocr',
+                lang=lang,
+                ocr_config=ocr_config,
+            )
+            ocr_res_list = ocr_model.ocr(img_crop_list, det=False, tqdm_enable=True)[0]
+        except (FileNotFoundError, ImportError, RuntimeError) as exc:
+            if not all(s.get("_repair_native") and s.get("content", "").strip() for s in need_ocr_list):
+                raise
+            logger.warning("Local OCR unavailable, keeping native PDF text: {}", exc)
+            for span in need_ocr_list:
+                span.pop("_repair_native")
+            return
         
         assert len(ocr_res_list) == len(need_ocr_list), \
             f'ocr_res_list: {len(ocr_res_list)}, need_ocr_list: {len(need_ocr_list)}'
         
         for span, (ocr_text, ocr_score) in zip(need_ocr_list, ocr_res_list):
+            # A local repair carries its native text until OCR gives a usable replacement.
+            if span.pop("_repair_native", False) and not (ocr_score >= 0.8 and ocr_text and ocr_text.strip()):
+                continue
             if ocr_score > OcrConfidence.min_confidence:
                 span['content'] = ocr_text
                 span['score'] = float(f"{ocr_score:.3f}")

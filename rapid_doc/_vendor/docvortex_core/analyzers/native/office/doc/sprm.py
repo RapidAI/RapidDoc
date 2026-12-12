@@ -73,6 +73,28 @@ def chpx_style_id(grpprl: bytes) -> int | None:
     return result
 
 
+def chpx_symbol(grpprl: bytes, prm: bytes = b"", *, budget: DocBudget | None = None) -> tuple[int, int] | None:
+    """按 CHPX、piece Prm 顺序解析符号字体、字符槽位和最终 fSpec。"""
+    symbol = None
+    f_spec = False
+
+    def consume(opcode: int, operand: bytes) -> None:
+        """sprmCSymbol 自身启用 fSpec，后续 sprmCFSpec 可显式覆盖。"""
+        nonlocal symbol, f_spec
+        if opcode == 0x6A09:
+            font, code = get_u16(operand, 0), get_u16(operand, 2)
+            if font is not None and code is not None:
+                symbol = (font, code)
+                f_spec = True
+        elif opcode == 0x0855 and operand and operand[0] in (0, 1):
+            f_spec = bool(operand[0])
+
+    walk_sprms(grpprl, consume, budget=budget)
+    if prm:
+        walk_sprms(prm, consume, budget=budget)
+    return symbol if f_spec else None
+
+
 def chpx_picture_location(grpprl: bytes) -> int | None:
     """读取 CHPX 中的 sprmCPicLocation。"""
 

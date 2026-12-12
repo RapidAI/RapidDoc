@@ -434,19 +434,25 @@ def txt_spans_extract(pdf_page_or_dict, spans, input_img, scale, all_bboxes, all
     if len(need_ocr_spans) > 0:
 
         for span in need_ocr_spans:
+            repair = span.pop("_repair_native", False)
             # 对span的bbox截图再ocr
             span_pil_img = get_crop_np_img(span['bbox'], input_img, scale)
             if span_pil_img is None or span_pil_img.size == 0:
-                spans.remove(span)
+                if not repair:
+                    spans.remove(span)
                 continue
             span_img = cv2.cvtColor(span_pil_img, cv2.COLOR_RGB2BGR)
             # 计算span的对比度，低于0.17的span不进行ocr，等于0.17的临界框保留给后置OCR。
             if calculate_contrast(span_img, img_mode='bgr') < 0.17:
-                spans.remove(span)
+                if not repair:
+                    spans.remove(span)
                 continue
 
-            span['content'] = ''
-            span['score'] = 1.0
+            if repair:
+                span['_repair_native'] = True
+            else:
+                span['content'] = ''
+                span['score'] = 1.0
             span['np_img'] = span_img
 
     return spans
@@ -478,9 +484,15 @@ def fill_char_in_spans(spans, all_chars, median_span_height, return_word_box=Fal
 
     need_ocr_spans = []
     for span in spans:
+        # The table path has a separate recognizer and passes crop coordinates.
+        repair = useful_list is None and not return_word_box and any(
+            c.get("unicode_map_error") and not c["char"].isspace() for c in span["chars"]
+        )
         chars_to_content(span, return_word_box, useful_list, scale)
+        if repair and span.get("content"):
+            span["_repair_native"] = True
         # 有的span中虽然没有字但有一两个空的占位符，用宽高和content长度过滤
-        if len(span['content']) * span['height'] < span['width'] * 0.5:
+        if repair or len(span['content']) * span['height'] < span['width'] * 0.5:
             # logger.info(f"maybe empty span: {len(span['content'])}, {span['height']}, {span['width']}")
             need_ocr_spans.append(span)
         del span['height'], span['width']
@@ -571,10 +583,10 @@ def chars_to_content(span, return_word_box=False, useful_list=None, scale=None):
 
         content = ''
         word_result = []
-        for char in span['chars']:
+        for index, char in enumerate(span['chars']):
             # 如果下一个char的x0和上一个char的x1距离超过0.25个字符宽度，则需要在中间插入一个空格
             char1 = char
-            char2 = span['chars'][span['chars'].index(char) + 1] if span['chars'].index(char) + 1 < len(span['chars']) else None
+            char2 = span['chars'][index + 1] if index + 1 < len(span['chars']) else None
             if not return_word_box and not has_explicit_whitespace and char2 and char2['bbox'][0] - char1['bbox'][2] > median_width * 0.25 and char['char'] != ' ' and char2['char'] != ' ':
                 new_char = f"{char['char']} "
             else:
@@ -586,7 +598,21 @@ def chars_to_content(span, return_word_box=False, useful_list=None, scale=None):
         content = __replace_unicode(content)
         content = __replace_ligatures(content)
         content = __replace_ligatures(content)
-        span['content'] = content.strip()
+        if span.get("original_label") == "algorithm" and not return_word_box:
+            # PDFium may expose only the first blank of a monospace indent.
+            chars = span["chars"]
+            content = content.rstrip()
+            if content.startswith(" ") and chars[0]["char"] == " " and median_width > 0:
+                count = len(content) - len(content.lstrip(" "))
+                if count < len(chars):
+                    first, ink = chars[0]["bbox"], chars[count]["bbox"]
+                    steps = (ink[0] - first[0]) / median_width
+                    if (abs(first[1] - ink[1]) <= median_width / 2 and count < steps <= 64
+                            and abs(steps - round(steps)) <= 0.15):
+                        content = " " * (round(steps) - count) + content
+            span["content"] = content
+        else:
+            span['content'] = content.strip()
         if return_word_box:
             span['word_result'] = word_result
     del span['chars']

@@ -1012,6 +1012,35 @@ mod tests {
     }
 
     #[test]
+    fn vector_slices_keep_each_table_panel_and_all_rows() {
+        let result = prepare_vector_long_page_pdf(
+            &library(),
+            include_bytes!("../../../tests/fixtures/long-table-panels.pdf"),
+            &RasterPaginationOptions::default(),
+            &Limits::default(),
+        ).unwrap();
+        assert!(result.prepared(), "{:?}", result.reason);
+        let output = Document::load_mem(&result.pdf_bytes).unwrap();
+        let mut rows = 0;
+        for (i, id) in output.page_iter().enumerate() {
+            let mapping = &result.page_mappings[i];
+            assert_eq!(mapping.strategy, PaginationStrategy::VectorSplit);
+            for y in mapping.source_y_range_pt {
+                assert!((y % 240.).min(240. - y % 240.) < 18.);
+            }
+            let before = rows;
+            for op in output.get_and_decode_page_content(id).unwrap().operations {
+                if op.operator == "Tj" {
+                    assert_eq!(op.operands[0].as_str().unwrap(), format!("Row {rows:02}").as_bytes());
+                    rows += 1;
+                }
+            }
+            assert!(rows > before && rows % 8 == 0);
+        }
+        assert_eq!(rows, 48);
+    }
+
+    #[test]
     fn vector_pagination_keeps_text_and_balances_nested_marks() {
         let original = marked_vector_source("/P << /MCID 7 /Lang (en-US) >> BDC");
         let result = prepare_vector_long_page_pdf(

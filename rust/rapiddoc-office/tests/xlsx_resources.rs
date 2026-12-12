@@ -1,3 +1,5 @@
+#[path = "../../test_support/current_python.rs"]
+mod current_python;
 use rapiddoc_office::xlsx;
 use serde_json::{json, Value};
 use std::io::Read;
@@ -14,6 +16,7 @@ fn original_xlsx_full_resources_and_order() {
     .read_to_end(&mut raw)
     .unwrap();
     let fixture: Value = serde_json::from_slice(&raw).unwrap();
+    let fixture = current_python::current("xlsx_resources", fixture);
     for c in fixture["cases"].as_array().unwrap() {
         let bytes: std::sync::Arc<[u8]> = c["package_hex"]
             .as_str()

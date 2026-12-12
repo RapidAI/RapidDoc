@@ -1,10 +1,11 @@
 # Copyright (c) Opendatalab. All rights reserved.
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from bs4 import BeautifulSoup, NavigableString, Tag
 
+from rapid_doc.utils.cell_boundary import continues_cell
 from rapid_doc.utils.char_utils import full_to_half
 from rapid_doc.utils.enum_class import BlockType, SplitFlag
 from rapid_doc._vendor.docvortex_core.foundation._text import is_hyphen_at_line_end, resolve_text_line_boundary
@@ -17,6 +18,7 @@ CONTINUATION_END_MARKERS = [
     "(continued)",
     "(cont.)",
     "(cont’d)",
+    "(cont’d.)",
     "(…continued)",
     "续表",
 ]
@@ -199,6 +201,7 @@ def _is_continuation_caption(caption_block) -> bool:
     from rapid_doc.backend.pipeline.pipeline_middle_json_mkcontent import merge_para_with_text
 
     caption_text = full_to_half(merge_para_with_text(caption_block).strip()).lower()
+    caption_text = caption_text.replace("cont'd", "cont’d")
     for marker in ("续表", "续上表", "continued", "cont.", "cont’d"):
         if caption_text.startswith(marker):
             suffix = caption_text[len(marker):]
@@ -791,23 +794,26 @@ _CELL_TEXT_INLINE_TAGS = frozenset({
 })
 
 
-def _cell_boundary_text(cell, *, from_end: bool) -> tuple[str, NavigableString | None]:
-    """读取单元格接缝处连续行内文字，保留结构节点边界。"""
+def _collect_cell_edge(cell, from_end, parts):
+    """只在整段可穿过时返回 True，嵌套对象也会截断外层遍历。"""
     if cell is None or cell.get("data-block-type") in {"equation", "code", "code_body", "algorithm", "algorithm_body"}:
-        return "", None
-    parts = []
+        return False
     children = reversed(cell.contents) if from_end else iter(cell.contents)
     for child in children:
         if type(child) is NavigableString:
             if child:
                 parts.append((str(child), child))
         elif isinstance(child, Tag) and child.name in _CELL_TEXT_INLINE_TAGS:
-            text, node = _cell_boundary_text(child, from_end=from_end)
-            if node is None:
-                break
-            parts.append((text, node))
+            if not _collect_cell_edge(child, from_end, parts):
+                return False
         else:
-            break
+            return False
+    return True
+
+
+def _cell_boundary_text(cell, *, from_end: bool) -> tuple[str, NavigableString | None]:
+    parts = []
+    _collect_cell_edge(cell, from_end, parts)
     edge = parts[0][1] if parts else None
     if from_end:
         parts.reverse()
@@ -818,8 +824,11 @@ def _append_merged_cell_content(target, source) -> None:
     previous, last_node = _cell_boundary_text(target, from_end=True)
     current, _ = _cell_boundary_text(source, from_end=False)
     if previous and current and not previous[-1].isspace() and not current[0].isspace():
-        processed, separator = resolve_text_line_boundary(previous, next_content=current)
-        if last_node is not None and processed == previous[:-1] and is_hyphen_at_line_end(previous):
+        if continues_cell(previous, current):
+            processed, separator = previous.removesuffix("\u00ad"), ""
+        else:
+            processed, separator = resolve_text_line_boundary(previous, next_content=current)
+        if last_node is not None and processed == previous[:-1] and (previous.endswith("\u00ad") or is_hyphen_at_line_end(previous)):
             last_node.replace_with(NavigableString(str(last_node)[:-1]))
         if separator:
             target.append(NavigableString(separator))
@@ -968,6 +977,7 @@ def perform_table_merge(
     rows1 = previous_state.rows
     rows2 = current_state.rows
 
+    same_grid = previous_state.total_cols == current_state.total_cols
     previous_adjusted = False
 
     if rows1 and rows2 and header_count < len(rows2):
@@ -1032,7 +1042,20 @@ def perform_table_merge(
 
     previous_state.rows.extend(merged_rows)
 
-    if merged_rows:
+    # Header expansion removes all spans originating in repeated headers.
+    # Reuse unchanged row metrics only when no cells cross the join.
+    if (
+        merged_rows and same_grid and not previous_state.tail_occupied
+        and not current_state.owner_block.get("cell_merge")
+    ):
+        previous_state.row_effective_cols.extend(current_state.row_effective_cols[header_count:])
+        last = current_state.last_data_row_metrics
+        if last is not None and last.row_idx >= header_count:
+            previous_state.last_data_row_metrics = replace(
+                last, row_idx=append_start_idx + last.row_idx - header_count
+            )
+        previous_state.tail_occupied = deepcopy(current_state.tail_occupied)
+    elif merged_rows:
         appended_scan = _scan_rows(
             merged_rows,
             initial_occupied=previous_state.tail_occupied,
@@ -1058,7 +1081,6 @@ def perform_table_merge(
 def merge_table(page_info_list):
     """合并跨页表格."""
     state_cache: dict[int, TableMergeState] = {}
-    merged_away_blocks: set[int] = set()
 
     for page_idx in range(len(page_info_list) - 1, -1, -1):
         if page_idx == 0:
@@ -1104,11 +1126,13 @@ def merge_table(page_info_list):
             post_table_caption_blocks,
         )
 
-        merged_away_blocks.add(id(current_table_block))
+        # Reverse traversal never revisits this page. Its rows now belong to
+        # previous_state, so retaining all suffixes would cost quadratic space.
+        state_cache.pop(id(current_table_block))
         for block in current_table_block["blocks"]:
             block["lines"] = []
             block[SplitFlag.LINES_DELETED] = True
 
     for state in state_cache.values():
-        if state.dirty and id(state.owner_block) not in merged_away_blocks:
+        if state.dirty:
             _serialize_table_state_html(state)

@@ -287,7 +287,7 @@ def fix_block_spans(block_with_spans):
         block_type = block['type']
 
         if block_type in [BlockType.TEXT, BlockType.TITLE,
-                          BlockType.IMAGE_CAPTION, BlockType.IMAGE_CAPTION,
+                          BlockType.IMAGE_CAPTION, BlockType.IMAGE_FOOTNOTE,
                           BlockType.TABLE_CAPTION, BlockType.TABLE_FOOTNOTE,
                           BlockType.FORMULA_NUMBER
                           ]:

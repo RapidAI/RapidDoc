@@ -113,7 +113,7 @@ impl ModelPlan {
             &c.table_config,
         );
         let allowed=[
-            "model_type model_dir_or_path docvortex_mode docvortex_layout_diagnostics layout_shape_mode conf_thresh markdown_ignore_labels engine_type engine_cfg iou_thresh",
+            "model_type model_dir_or_path docvortex_mode docvortex_layout_diagnostics docvortex_min_text_coverage layout_shape_mode conf_thresh markdown_ignore_labels engine_type engine_cfg iou_thresh",
             "engine_type engine_cfg Det.engine_type Rec.engine_type Det.model_path Rec.model_path use_det_mode seal_enable onnx_ops custom_model crop_sampling EngineConfig.onnxruntime.intra_op_num_threads EngineConfig.onnxruntime.inter_op_num_threads EngineConfig.onnxruntime.use_cuda EngineConfig.onnxruntime.cuda_ep_cfg.device_id EngineConfig.onnxruntime.gpu_id Det.limit_side_len Det.limit_type Det.thresh Det.box_thresh Det.unclip_ratio Det.use_dilation Det.mean Det.std",
             "model_type model_dir_or_path engine_type engine_cfg batch_num",
             "model_type model_dir_or_path engine_type engine_cfg unet.model_dir_or_path slanet_plus.model_dir_or_path table_transformer.model_dir_or_path cls.model_dir_or_path cls.model_type use_compare_table cls_conf_threshold enable_blank_cell_rec force_ocr lynxtsr_ocr_refine use_rule_table rule_table_engine rule_table_score_threshold fallback_model_type fallback_model_dir_or_path fallback_text_loss_threshold fallback_to_text use_word_box",
@@ -129,6 +129,11 @@ impl ModelPlan {
             }
         }
         bool_option(l, "docvortex_layout_diagnostics", Some(false))?;
+        if let Some(v) = l.get("docvortex_min_text_coverage") {
+            if !v.as_f64().is_some_and(|x| (0. ..=1.).contains(&x)) {
+                return Err(invalid("docvortex_min_text_coverage must be in [0, 1]"));
+            }
+        }
         // The production table route currently uses line boxes. Explicitly
         // selecting Python's false default must be equivalent to omitting it.
         // Do not silently pretend that character-level OCR boxes are enabled.

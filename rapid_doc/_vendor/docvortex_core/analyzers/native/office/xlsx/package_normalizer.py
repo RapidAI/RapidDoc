@@ -1,12 +1,40 @@
+# Adapted from DocVortex fbc7461 (MIT).
 from io import BytesIO
-from .....foundation.ooxml_zip import OoxmlZipFile
+import math
 import re
-from zipfile import BadZipFile, ZipFile, ZipInfo
 import xml.etree.ElementTree as ET
+from zipfile import BadZipFile, ZipInfo
 
+from .....foundation.ooxml_zip import OoxmlZipFile
 from ..opc import write_zip_package
 
 SPREADSHEETML_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+DRAWINGML_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+CHARTML_NS = "http://schemas.openxmlformats.org/drawingml/2006/chart"
+_S = f"{{{SPREADSHEETML_NS}}}"
+_A = f"{{{DRAWINGML_NS}}}"
+_C = f"{{{CHARTML_NS}}}"
+_STYLE_COLOR_TAGS = {_S + tag for tag in ("color", "fgColor", "bgColor")}
+_PERCENT_ATTRS = {_A + "hslClr": ("sat", "lum"), _A + "scrgbClr": ("r", "g", "b")}
+_OPTIONAL_DRAWING_ATTRS = {
+    **dict.fromkeys((_A + tag for tag in ("latin", "ea", "cs", "sym")), ("pitchFamily", 0, 52)),
+    **dict.fromkeys((_A + tag for tag in ("rPr", "defRPr", "endParaRPr")), ("sz", 100, 400000)),
+    _A + "ln": ("w", 0, 20116800),
+    _A + "gs": ("pos", 0, 100000),
+}
+_CHART_CHILD_BOUNDS = {
+    _C + "chartSpace": {_C + "style": (1, 48)},
+    _C + "manualLayout": {_C + "x": (-1, 1), _C + "y": (-1, 1), _C + "w": (0, 1), _C + "h": (0, 1)},
+    _C + "view3D": {_C + "rotX": (-90, 90), _C + "hPercent": (5, 500)},
+    _C + "catAx": {_C + "lblOffset": (0, 1000)},
+    _C + "bubbleChart": {_C + "bubbleScale": (0, 300)},
+    _C + "marker": {_C + "size": (2, 72)},
+    _C + "pieChart": {_C + "firstSliceAng": (0, 360)},
+    _C + "doughnutChart": {_C + "firstSliceAng": (0, 360), _C + "holeSize": (1, 90)},
+    _C + "ofPieChart": {_C + "secondPieSize": (5, 200), _C + "gapWidth": (0, 500)},
+    _C + "barChart": {_C + "gapWidth": (0, 500), _C + "overlap": (-100, 100)},
+    _C + "bar3DChart": {_C + "gapWidth": (0, 500)},
+}
 SHARED_STRINGS_PATH = "xl/sharedStrings.xml"
 STYLES_PATH = "xl/styles.xml"
 WORKSHEET_PREFIX = "xl/worksheets/"
@@ -76,12 +104,19 @@ def strip_xlsx_ole_objects_for_openpyxl(file_bytes: bytes) -> bytes:
     return write_zip_package(rewritten_members) if changed else file_bytes
 
 
+def _parse_xml_root(xml_bytes: bytes) -> ET.Element | None:
+    """解析 XML 字节，遇到格式错误或 ElementTree 不支持的编码时跳过该部件。"""
+    try:
+        return ET.fromstring(xml_bytes)
+    except (ET.ParseError, ValueError, LookupError):
+        return None
+
+
 def _remove_worksheet_ole_objects(xml_bytes: bytes) -> bytes:
     """删除 worksheet 的 oleObjects 容器，原始 ZIP 仍由公式解析器持有。"""
 
-    try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError:
+    root = _parse_xml_root(xml_bytes)
+    if root is None:
         return xml_bytes
     changed = False
     for child in list(root):
@@ -102,14 +137,116 @@ def _normalize_xlsx_member(member_name: str, member_data: bytes) -> bytes:
         return _normalize_styles_xml(member_data)
     if _is_worksheet_xml(member_name):
         return _normalize_worksheet_xml(member_data)
+    if _is_drawing_xml(member_name):
+        return _normalize_drawing_xml(member_data)
+    if _is_chart_xml(member_name):
+        return _normalize_chart_xml(member_data)
     return member_data
+
+
+def _is_drawing_xml(member_name: str) -> bool:
+    """仅选择绘图 XML，跳过关系文件。"""
+    return member_name.startswith("xl/drawings/") and member_name.endswith(".xml") and "/_rels/" not in member_name
+
+
+def _is_chart_xml(member_name: str) -> bool:
+    """仅选择图表 XML，跳过关系文件。"""
+    return member_name.startswith("xl/charts/") and member_name.endswith(".xml") and "/_rels/" not in member_name
+
+
+def _parse_finite_float(raw: str | None) -> float | None:
+    """解析有限浮点数，带百分号或无法转换的值交由调用方处理。"""
+    if raw is None or not (text := raw.strip()):
+        return None
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _format_decimal(value: float) -> str:
+    """以普通十进制写回修复值，去掉多余的小数位和负零。"""
+    text = f"{value:.6f}".rstrip("0").rstrip(".")
+    return "0" if text == "-0" else text
+
+
+def _in_bounds(value: float | None, low: float, high: float) -> bool:
+    """判断解析值是否在闭区间内。"""
+    return value is not None and low <= value <= high
+
+
+def _normalize_drawing_percentage(elem: ET.Element, attr: str) -> bool:
+    """保留合法百分数，换算百分号或千分之一百分比写法。"""
+    raw = elem.get(attr, "").strip()
+    value = _parse_finite_float(raw)
+    if _in_bounds(value, 0, 100):
+        return False
+    if raw.endswith("%"):
+        value = _parse_finite_float(raw[:-1])
+    elif value is not None and value > 100:
+        value /= 1000
+    elem.set(attr, _format_decimal(max(0, min(value or 0, 100))))
+    return True
+
+
+def _normalize_drawing_elements(root: ET.Element) -> bool:
+    """修复形状的必填数值，只移除超出 openpyxl 范围的可选属性。"""
+    changed = False
+    for elem in root.iter():
+        if elem.tag == _A + "cxn":
+            if not _in_bounds(_parse_finite_float(elem.get("ang")), 0, 360):
+                elem.set("ang", "0")
+                changed = True
+        elif elem.tag in _PERCENT_ATTRS:
+            for attr in _PERCENT_ATTRS[elem.tag]:
+                changed |= _normalize_drawing_percentage(elem, attr)
+        elif elem.tag in _OPTIONAL_DRAWING_ATTRS:
+            attr, low, high = _OPTIONAL_DRAWING_ATTRS[elem.tag]
+            if attr in elem.attrib and not _in_bounds(_parse_finite_float(elem.get(attr)), low, high):
+                del elem.attrib[attr]
+                changed = True
+    return changed
+
+
+def _normalize_drawing_xml(xml_bytes: bytes) -> bytes:
+    """规范化绘图部件；无改动时保留原始字节。"""
+    root = _parse_xml_root(xml_bytes)
+    if root is None:
+        return xml_bytes
+    if not _normalize_drawing_elements(root):
+        return xml_bytes
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+
+
+def _drop_invalid_children(parent: ET.Element, bounds: dict[str, tuple[int, int]]) -> bool:
+    """仅移除当前父节点下 val 缺失或越界的指定子节点。"""
+    changed = False
+    for child in list(parent):
+        if child.tag in bounds and not _in_bounds(_parse_finite_float(child.get("val")), *bounds[child.tag]):
+            parent.remove(child)
+            changed = True
+    return changed
+
+
+def _normalize_chart_xml(xml_bytes: bytes) -> bytes:
+    """在同一 XML 树上修复图表的内嵌形状和可选布局参数。"""
+    root = _parse_xml_root(xml_bytes)
+    if root is None:
+        return xml_bytes
+    changed = _normalize_drawing_elements(root)
+    for parent in root.iter():
+        if parent.tag in _CHART_CHILD_BOUNDS:
+            changed |= _drop_invalid_children(parent, _CHART_CHILD_BOUNDS[parent.tag])
+    if not changed:
+        return xml_bytes
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
 def _normalize_shared_strings_xml(xml_bytes: bytes) -> bytes:
     """规范化共享字符串 XML 中 openpyxl 无法接受的富文本属性。"""
-    try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError:
+    root = _parse_xml_root(xml_bytes)
+    if root is None:
         return xml_bytes
 
     changed = False
@@ -123,11 +260,42 @@ def _normalize_shared_strings_xml(xml_bytes: bytes) -> bytes:
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
+def _clamp_style_attr(elem: ET.Element, attr: str, low: int, high: int, *, required: bool = False) -> bool:
+    """越界值钳制到端点，无效值按属性是否必填补零或删除。"""
+    raw = elem.get(attr)
+    value = _parse_finite_float(raw)
+    if _in_bounds(value, low, high) or (raw is None and not required):
+        return False
+    if value is None and not required:
+        del elem.attrib[attr]
+    else:
+        elem.set(attr, _format_decimal(max(low, min(value or 0, high))))
+    return True
+
+
+def _normalize_gradient_stops(gradient: ET.Element) -> bool:
+    """钳制渐变位置，优先保留已占用端点的合法色标，避免修复产生重复位置。"""
+    stop_tag = _S + "stop"
+    occupied = {_parse_finite_float(stop.get("position")) for stop in gradient.iterfind(stop_tag)}
+    kept = []
+    changed = False
+    for child in gradient:
+        if child.tag == stop_tag and _clamp_style_attr(child, "position", 0, 1, required=True):
+            changed = True
+            position = float(child.attrib["position"])
+            if position in occupied:
+                continue
+            occupied.add(position)
+        kept.append(child)
+    if changed:
+        gradient[:] = kept
+    return changed
+
+
 def _normalize_styles_xml(xml_bytes: bytes) -> bytes:
-    """规范化 styles.xml 中 openpyxl 无法接受的空 fill 节点。"""
-    try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError:
+    """规范化样式表中的字体、填充、颜色和对齐属性。"""
+    root = _parse_xml_root(xml_bytes)
+    if root is None:
         return xml_bytes
 
     changed = False
@@ -137,6 +305,19 @@ def _normalize_styles_xml(xml_bytes: bytes) -> bytes:
             if _ensure_fill_has_pattern(fill):
                 changed = True
 
+    for font in (*root.findall(f"{_S}fonts/{_S}font"), *root.findall(f"{_S}dxfs/{_S}dxf/{_S}font")):
+        changed |= _drop_invalid_children(font, {_S + "family": (0, 14)})
+        for underline in font.iter(UNDERLINE_TAG):
+            changed |= _drop_blank_underline_value(underline)
+    for elem in root.iter():
+        if elem.tag in _STYLE_COLOR_TAGS:
+            changed |= _clamp_style_attr(elem, "tint", -1, 1)
+        elif elem.tag == _S + "alignment":
+            changed |= _clamp_style_attr(elem, "indent", 0, 255)
+            changed |= _clamp_style_attr(elem, "relativeIndent", -255, 255)
+        elif elem.tag == _S + "gradientFill":
+            changed |= _normalize_gradient_stops(elem)
+
     if not changed:
         return xml_bytes
 
@@ -145,9 +326,8 @@ def _normalize_styles_xml(xml_bytes: bytes) -> bytes:
 
 def _normalize_worksheet_xml(xml_bytes: bytes) -> bytes:
     """规范化 worksheet XML 中会阻断 openpyxl 加载的行范围筛选器。"""
-    try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError:
+    root = _parse_xml_root(xml_bytes)
+    if root is None:
         return xml_bytes
 
     changed = False

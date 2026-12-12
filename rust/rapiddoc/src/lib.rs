@@ -14,6 +14,9 @@ macro_rules! cached_regex {
     }};
 }
 pub(crate) use cached_regex;
+#[cfg(test)]
+#[path = "../../test_support/current_python.rs"]
+mod current_python;
 pub mod legacy_block_sort;
 pub mod processing;
 /// Compatibility path for the original migration API.

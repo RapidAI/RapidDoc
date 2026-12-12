@@ -12,7 +12,7 @@ from rapid_doc.utils.boxbase import (
     calculate_overlap_area_in_bbox1_area_ratio,
 )
 from rapid_doc.utils.enum_class import CategoryId, ContentType
-from rapid_doc.utils.magic_model_utils import tie_up_category_by_distance_v3, reduct_overlap
+from rapid_doc.utils.magic_model_utils import _column_owner, tie_up_category_by_distance_v3, reduct_overlap
 
 
 class MagicModel:
@@ -39,6 +39,33 @@ class MagicModel:
         self.__fix_by_remove_high_iou_and_low_confidence()
         self.__fix_footnote()
         self.__fix_by_remove_overlap_image_table_body()
+        # Without a matching body the grouping stage would drop the annotation.
+        dets = self.__page_model_info['layout_dets']
+        media = [d for d in dets if d['category_id'] in (CategoryId.ImageBody, CategoryId.TableBody)]
+        for det in dets:
+            label = det.get('original_label')
+            if det['category_id'] != CategoryId.Text or label not in ('figure_title', 'vision_footnote'):
+                continue
+            owner = _column_owner(media, det['bbox'])
+            if owner is None:
+                continue
+            body = media[owner]
+            image = body['category_id'] == CategoryId.ImageBody
+            if label == 'figure_title':
+                det['category_id'] = CategoryId.ImageCaption if image else CategoryId.TableCaption
+            elif det['bbox'][1] >= body['bbox'][3]:
+                det['category_id'] = CategoryId.ImageFootnote if image else CategoryId.TableFootnote
+        kinds = {d['category_id'] for d in dets}
+        parents = {
+            CategoryId.ImageCaption: CategoryId.ImageBody,
+            CategoryId.ImageFootnote: CategoryId.ImageBody,
+            CategoryId.TableCaption: CategoryId.TableBody,
+            CategoryId.TableFootnote: CategoryId.TableBody,
+        }
+        for det in dets:
+            parent = parents.get(det['category_id'])
+            if parent is not None and parent not in kinds:
+                det['category_id'] = CategoryId.Text
     
     def __fix_axis(self):
         """转换坐标系统：poly/polygon_points 从图像像素 → 页面坐标（与 bbox 一致）"""

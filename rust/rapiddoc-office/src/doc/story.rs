@@ -204,6 +204,11 @@ impl Reader<'_> {
                                 content: match c {
                                     '\u{b}' => "\n".into(),
                                     '\u{1e}' => "-".into(),
+                                    '(' if !fields.in_instruction() && !resources.fonts.is_empty() => {
+                                        let piece = &self.pieces[self.text.piece_indexes[i] as usize];
+                                        super::fonts::symbol(&resources.fonts, chpx, &piece.prm)
+                                            .unwrap_or_else(|| c.to_string())
+                                    }
                                     _ => c.to_string(),
                                 },
                                 styles: style.names(),

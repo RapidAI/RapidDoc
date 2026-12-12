@@ -19,6 +19,12 @@ def doc_analyze(
 ```
 在mineru参数基础上新增了layout_config、ocr_config、formula_config、table_config、checkbox_config参数
 
+### 小页面 PDF 放大
+
+RapidDoc 的 Python 和 Rust 默认保持原渲染比例。设置环境变量 `RAPIDDOC_PDF_AUTO_UPSCALE=1` 开启，设为 `0` 关闭。MinerU 4.4.4 的共享 PDF 渲染入口默认继承 DocVortex 设置，两者未配置时开启。RapidDoc 保留原默认值以便对照评测，不读取 MinerU 的环境变量。
+
+开启后，小页面按长短边等比放大至 A4 范围内，增幅不超过 1% 时跳过。自动放大上限为 320 DPI，仍受原有像素边长限制。显式指定更高 DPI 时不会因自动上限而降采样。扫描页根据图像像素数和实际放置尺寸限制放大，忽略不可见文字和单个简单边框。检查最多 256 个对象和 15 层 Form。空页或超出检查预算时沿用基础 DPI。放大可能增加耗时和内存占用。
+
 ### 长页 PDF 预处理
 
 ```python
@@ -46,6 +52,8 @@ from rapid_doc import RapidDoc
 
 parsed = RapidDoc()(result, parse_method="auto")
 ```
+
+在 Python 和 Rust 的电子 PDF 文本提取路径中，若 PDFium 明确标记了非空白字符的 Unicode 映射错误，程序会把受影响的普通横向文字框送入后置 OCR。裁图不可用、对比度不足、识别内容为空或置信度低于 0.8 时保留原文。此规则不覆盖独立的表格识别、竖排文字或直接采用 DocVortex 原生文本的块。
 
 传入 PDF 字节仍使用原有的文档级判断。显式指定 `txt` 或 `ocr` 时使用指定模式。
 
@@ -79,6 +87,8 @@ from rapid_doc import prepare_image_pdf
 result = prepare_image_pdf(Path("screenshot.png").read_bytes(), dpi=200)
 pdf_bytes = result.pdf_bytes
 ```
+
+Python 的 `prepare_image_pdf` 对至少 400 万像素、满足长图比例的常规 8 位非交错 RGB、RGBA 和灰度 PNG 自动分带解码。透明部分按白底合成。解码过程中会临时写入每像素 3 字节的 RGB 数据，返回前关闭临时文件。带 ICC、EXIF、调色板或特殊附加块的输入沿用整图解码。两条路径都受原有 6400 万像素上限约束。
 
 长图仅在贯穿全宽的近白色空带切分。`source_y_ranges_px` 记录转正后图片的像素行区间，切片保留归一化后的 RGB 像素。找不到安全切点时保留整图为一页，`reason` 为 `no_safe_cut`。
 
@@ -120,6 +130,7 @@ os.environ['PADDLEOCRVL_VL_VL_REC_SERVER_URL'] = "http://localhost:8118/v1"
 | :-------: |:-------:|:-------------------:|:--:|
 | model_type |   模型    | PP_DOCLAYOUTv3 |  |
 | docvortex_mode | 内置 PDF 规则解析 | off | rule：原生优先，失败回退 model_type；rule_plus_s：额外补公式/印章；无需安装外部 DocVortex |
+| docvortex_min_text_coverage | Python / Rust 原生纯文字页覆盖率下限 | 0 | 默认关闭。可试用 0.9。仅在配置 PP 回退时生效，按字符中心采样，PP 需至少多覆盖 5 个百分点且无明显碎片化才替换原生结果。含表格、图片或公式的原生版面不参与。 |
 | docvortex_layout_diagnostics | 记录原生版面的公式裁片冲突 | False | `rule` 模式可开启。Python 的 `rule_plus_s` 也支持。诊断仅用于日志和 Rust 的布局路由元数据 |
 | layout_shape_mode |  版面框形状  | PP_DOCLAYOUTv3 | "rect" / "auto" |
 | conf_thresh  |   阈值    |     0.5（_S为0.2）     |  |

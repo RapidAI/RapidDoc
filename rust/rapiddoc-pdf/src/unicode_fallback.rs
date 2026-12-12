@@ -1,4 +1,6 @@
-//! DocVortex 0.6.11: explicit NUL CMap recovery from the font's own glyph names.
+//! Verify NUL and Symbol replacements against a temporary PDFium text view.
+mod symbol;
+use symbol::Probe;
 use lopdf::{Dictionary, Document, Object, Stream};
 use pdfium_render::prelude::*;
 use std::{
@@ -225,19 +227,49 @@ fn allowed_scalar(code: u32) -> bool {
 fn resolved<'a>(d: &'a Document, o: &'a Object) -> Option<&'a Object> {
     Some(d.dereference(o).ok()?.1)
 }
-fn repair_font(d: &Document, font: &Dictionary) -> Option<(Vec<u8>, BTreeSet<u32>)> {
+fn repair_font(
+    d: &Document,
+    font: &Dictionary,
+    probe: &mut Probe,
+) -> Option<(Vec<u8>, BTreeSet<u32>)> {
     if ![b"Type1".as_slice(), b"TrueType"].contains(&font.get(b"Subtype").ok()?.as_name().ok()?) {
         return None;
     }
-    let encoding = resolved(d, font.get(b"Encoding").ok()?)?.as_dict().ok()?;
-    let differences = encoding.get(b"Differences").ok()?.as_array().ok()?;
+    let canonical = font
+        .get(b"BaseFont")
+        .ok()
+        .and_then(|o| o.as_name().ok())
+        .and_then(|n| std::str::from_utf8(n).ok())
+        .is_some_and(rapiddoc_core::symbol::is_canonical);
+    probe.blocked |= canonical && font.has(b"Encoding");
+    let verify = canonical
+        && !font.has(b"Encoding")
+        && font.get(b"Subtype").ok()?.as_name().ok()? == b"TrueType";
+    let differences = if verify {
+        &[][..]
+    } else {
+        let encoding = resolved(d, font.get(b"Encoding").ok()?)?.as_dict().ok()?;
+        encoding
+            .get(b"Differences")
+            .ok()?
+            .as_array()
+            .ok()?
+            .as_slice()
+    };
     let stream = resolved(d, font.get(b"ToUnicode").ok()?)?
         .as_stream()
         .ok()?;
     let data = stream
         .decompressed_content()
         .unwrap_or_else(|_| stream.content.clone());
-    let (mut map, spaces) = cmap(&data)?;
+    let Some((mut map, spaces)) = cmap(&data) else {
+        probe.blocked |= verify;
+        return None;
+    };
+    let previous_slots = probe.slots.len();
+    if verify {
+        symbol::annotate(d, font, &mut map, probe)?;
+    }
     let mut codes = BTreeSet::new();
     let mut seen = BTreeSet::new();
     let mut code = -1i64;
@@ -265,7 +297,7 @@ fn repair_font(d: &Document, font: &Dictionary) -> Option<(Vec<u8>, BTreeSet<u32
         }
         code += 1;
     }
-    if codes.is_empty() {
+    if codes.is_empty() && probe.slots.len() == previous_slots {
         return None;
     }
     let mut out=format!("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /DocVortexGlyphFallback def\n/CMapType 2 def\n{} begincodespacerange\n",spaces.len());
@@ -293,6 +325,7 @@ fn visit(
     seen: &mut BTreeSet<lopdf::ObjectId>,
     depth: usize,
     recovered: &mut BTreeSet<u32>,
+    probe: &mut Probe,
 ) -> Option<()> {
     if depth >= 32 {
         return Some(());
@@ -311,7 +344,7 @@ fn visit(
                 else {
                     continue;
                 };
-                if let Some((data, codes)) = repair_font(d, &font) {
+                if let Some((data, codes)) = repair_font(d, &font, probe) {
                     let id = d.add_object(Stream::new(Dictionary::new(), data));
                     font.set("ToUnicode", Object::Reference(id));
                     let id = d.add_object(font);
@@ -336,7 +369,7 @@ fn visit(
                 }
                 if let Ok(child) = form.dict.get(b"Resources") {
                     let id = d.add_object(child.clone());
-                    visit(d, Object::Reference(id), seen, depth + 1, recovered);
+                    visit(d, Object::Reference(id), seen, depth + 1, recovered, probe);
                     form.dict.set("Resources", Object::Reference(id));
                 }
                 if let Object::Reference(id) = value {
@@ -350,19 +383,59 @@ fn visit(
     }
     Some(())
 }
-pub(crate) fn recover(
+pub(crate) fn recover<'a>(
     api: &dyn PdfiumLibraryBindings,
     text: FPDF_TEXTPAGE,
     bytes: &[u8],
     page_index: usize,
+    chars: impl Iterator<Item = (usize, u32, &'a str)>,
 ) -> BTreeMap<usize, u32> {
-    attempt(api, text, bytes, page_index).unwrap_or_default()
+    let mut direct = BTreeMap::new();
+    let mut inspect = false;
+    let mut fonts = std::collections::HashMap::new();
+    for (index, code, name) in chars {
+        if code == 0 {
+            inspect = true;
+            continue;
+        }
+        if code > 255 && !(0xf020..=0xf0ff).contains(&code) {
+            continue;
+        }
+        if !*fonts
+            .entry(name)
+            .or_insert_with(|| rapiddoc_core::symbol::is_canonical(name))
+        {
+            continue;
+        }
+        inspect = true;
+        if let Some(c) = rapiddoc_core::symbol::decode(name, code) {
+            if unsafe { api.FPDFText_IsGenerated(text, index as i32) } == 0 {
+                direct.insert(index, c as u32);
+            }
+        }
+    }
+    if !inspect {
+        return direct;
+    }
+    let mut probe = Probe {
+        next: 0xe000,
+        ..Default::default()
+    };
+    let verified = attempt(api, text, bytes, page_index, &mut probe);
+    if probe.blocked {
+        direct.clear();
+    }
+    if let Some(map) = verified {
+        direct.extend(map);
+    }
+    direct
 }
 fn attempt(
     api: &dyn PdfiumLibraryBindings,
     text: FPDF_TEXTPAGE,
     bytes: &[u8],
     page_index: usize,
+    probe: &mut Probe,
 ) -> Option<BTreeMap<usize, u32>> {
     // SAFETY: caller owns the textpage and holds this PDFium library global lock.
     unsafe {
@@ -373,9 +446,12 @@ fn attempt(
         let original: Vec<_> = (0..count)
             .map(|i| api.FPDFText_GetUnicode(text, i))
             .collect();
-        if !original.contains(&0) {
-            return None;
-        }
+        probe.occupied.extend(
+            original
+                .iter()
+                .copied()
+                .filter(|c| (0xe000..0xf900).contains(c)),
+        );
         let mut d = (*crate::parsed_document::load(bytes).ok()?).clone();
         let pages = d.get_pages();
         let page = *pages.get(&(page_index as u32 + 1))?;
@@ -394,8 +470,9 @@ fn attempt(
             &mut BTreeSet::new(),
             0,
             &mut codes,
+            probe,
         )?;
-        if codes.is_empty() {
+        if codes.is_empty() && probe.slots.is_empty() {
             return None;
         }
         {
@@ -456,7 +533,7 @@ fn attempt(
         if original
             .iter()
             .zip(&candidate)
-            .any(|(a, b)| a != b && (*a != 0 || !codes.contains(b)))
+            .any(|(a, b)| a != b && (*a != 0 || !codes.contains(b)) && !probe.slots.contains_key(b))
         {
             return None;
         }
@@ -488,14 +565,17 @@ fn attempt(
                 .zip(&candidate)
                 .enumerate()
                 .filter(|(i, (a, b))| {
-                    **a == 0
-                        && codes.contains(b)
+                    ((**a == 0 && codes.contains(b))
+                        || probe
+                            .slots
+                            .get(b)
+                            .is_some_and(|(expected, _)| **a == *expected))
                         && api.FPDFText_IsGenerated(text, *i as i32) == 0
                         && api.FPDFText_IsGenerated(owner.text, *i as i32) == 0
                         && bbox(text, *i as i32).is_some()
                         && bbox(text, *i as i32) == bbox(owner.text, *i as i32)
                 })
-                .map(|(i, (_, b))| (i, *b))
+                .map(|(i, (_, b))| (i, probe.slots.get(b).map_or(*b, |(_, target)| *target)))
                 .collect(),
         )
     }

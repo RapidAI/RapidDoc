@@ -9,6 +9,7 @@ from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 from loguru import logger
 from .....schema import BlockType
+from .run_text import _extract_run_text
 from .formatting_types import Formatting
 
 from .context import _DocxConstants, _DocxComplexFieldFrame, _ParagraphElement, _ParagraphHyperlink
@@ -189,7 +190,7 @@ class _DocxFields:
                 for hyperlink_run in content.runs:
                     if self._is_hidden_run(hyperlink_run):
                         continue
-                    text = hyperlink_run.text or ""
+                    text = _extract_run_text(hyperlink_run)
                     format_obj = self._normalize_format_for_text(
                         self._get_format_from_run(hyperlink_run),
                         text,
@@ -231,7 +232,7 @@ class _DocxFields:
                     field_stack[-1].instruction_parts.append(instruction.text)
                 continue
 
-            text = content.text or ""
+            text = _extract_run_text(content)
             raw_format = self._get_format_from_run(content)
             preserve_blank_non_visible_style = self._should_preserve_blank_non_visible_style(
                 inner_contents,
@@ -284,7 +285,8 @@ class _DocxFields:
             # 有可见样式的空白文本（如带下划线的空格）在视觉上是可见的，应予保留，
             # 因此跳过提前返回，交由后续完整 run 处理流程处理。
             has_visible_style_run = any(
-                isinstance(c, Run) and c.text and self._has_visible_style(self._get_format_from_run(c)) for c in inner_contents
+                isinstance(c, Run) and _extract_run_text(c) and self._has_visible_style(self._get_format_from_run(c))
+                for c in inner_contents
             )
             if not has_visible_style_run:
                 return [("", None, None)]
@@ -708,7 +710,7 @@ class _DocxFields:
                 paragraph_elements = self._get_paragraph_elements(p_obj)
                 text, equations = self._handle_equations_in_text(
                     element=p,
-                    text=p_obj.text,
+                    text=self._get_paragraph_text(p_obj),
                     part=p_obj.part,
                 )
                 target_anchor = self._extract_toc_target_anchor(p)

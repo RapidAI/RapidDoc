@@ -4,7 +4,7 @@ from loguru import logger
 from rapid_doc.model.layout.rapid_layout_self import ModelType, RapidLayout, RapidLayoutInput
 from rapid_doc.model.docvortex_adapter import (
     convert_docvortex_layout, docvortex_embedded_formula_diagnostics, docvortex_layout_fallback_reason,
-    get_docvortex_mode, merge_docvortex_supplements,
+    get_docvortex_mode, merge_docvortex_supplements, sampled_text_centers, text_coverage,
 )
 from rapid_doc.utils.config_reader import get_device
 from rapid_doc.utils.enum_class import CategoryId
@@ -17,6 +17,9 @@ class RapidLayoutModel(object):
         layout_config = layout_config or {}
         self.docvortex_mode = get_docvortex_mode(layout_config)
         self.docvortex_layout_diagnostics = layout_config.get("docvortex_layout_diagnostics", False)
+        self.min_text_coverage = float(layout_config.get("docvortex_min_text_coverage", 0))
+        if not 0 <= self.min_text_coverage <= 1:
+            raise ValueError("docvortex_min_text_coverage must be in [0, 1]")
         self.docvortex_native_only = layout_config.get("model_type") in {
             ModelType.DOCVORTEX_RULE, "docvortex_rule",
         }
@@ -80,6 +83,7 @@ class RapidLayoutModel(object):
             if page_dicts is None or len(page_dicts) != len(images):
                 raise ValueError("docvortex_rule requires one PDF page dictionary per image")
             results = [None] * len(images)
+            candidates = {}
             fallback_indices = []
             fallback_reasons = []
             native_unavailable_indices = []
@@ -119,6 +123,15 @@ class RapidLayoutModel(object):
                             page_index + 1, finding["formula_count"], finding["line_count"], finding["bbox"],
                         )
                 results[index] = layout
+                # Only compare prose pages. Never replace native table HTML or visual assets.
+                if (self.min_text_coverage and not self.docvortex_native_only
+                        and not page_dict.get("_docvortex_ocr")
+                        and all(item["category_id"] in (CategoryId.Text, CategoryId.Title) for item in layout)):
+                    centers = sampled_text_centers(page_dict, image.shape[1], image.shape[0])
+                    if centers and (coverage := text_coverage(layout, centers)) < self.min_text_coverage:
+                        candidates[index] = (centers, coverage)
+                        fallback_indices.append(index)
+                        fallback_reasons.append(f"page {index + 1}: native text coverage {coverage:.1%}")
             if native_unavailable_indices:
                 logger.warning(
                     f"DocVortex native layout unavailable on pages {native_unavailable_indices}; "
@@ -152,6 +165,14 @@ class RapidLayoutModel(object):
                     [images[index] for index in fallback_indices], batch_size
                 )
                 for index, page_result in zip(fallback_indices, fallback):
+                    if index in candidates:
+                        centers, native = candidates[index]
+                        previous = results[index]
+                        if (len(page_result) > max(12, 3 * len(previous))
+                                or text_coverage(page_result, centers) < native + 0.05
+                                or any(item["category_id"] not in (CategoryId.Text, CategoryId.Title)
+                                       for item in previous)):
+                            continue
                     results[index] = page_result
             return results
         images_layout_res = []

@@ -12,7 +12,7 @@ from ...utils.hash_utils import make_hashable
 from ...utils.pdf_classify import classify
 from ...utils.pdf_image_tools import load_images_from_pdf, get_ori_image
 from ...utils.model_utils import get_vram, clean_memory
-from ...utils.pdf_text_tool import get_page
+from ...utils.pdf_text_tool import PdfGlyphResolver, get_page
 from ...model.docvortex_adapter import analyze_docvortex_layout, get_docvortex_mode, use_docvortex_table_rules
 from ...utils import PyPDFium2Parser
 from ...utils.pdfium_guard import close_pdfium_child, close_pdfium_document
@@ -189,6 +189,7 @@ def doc_analyze(
                 # Resize原图以匹配PDF转图片的尺寸
                 images_list[0]['img_pil'] = original_image_list[pdf_idx].resize((pdf_img_width, pdf_img_height), Image.Resampling.LANCZOS)
         all_pdf_dict = []
+        glyph_resolver = PdfGlyphResolver(pdf_bytes)
         try:
             with PyPDFium2Parser.lock:
                 pdf_page_count = len(pdf_doc_list)
@@ -201,7 +202,7 @@ def doc_analyze(
                     with PyPDFium2Parser.lock:
                         pdf_page = pdf_doc_list[page_index]
                     # 获取pdf的文字和图片的字典对象
-                    page_dict = get_page(pdf_page)
+                    page_dict = get_page(pdf_page, glyph_resolver=glyph_resolver, page_index=page_index)
                     if native_layout_pages is not None and page_index < len(native_layout_pages):
                         native_blocks = native_layout_pages[page_index]
                         if use_ocr and not page_dict['blocks']:

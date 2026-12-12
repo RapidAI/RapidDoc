@@ -244,8 +244,8 @@ impl Sheet {
                     c,
                     r - region.row_start,
                     c - region.col_start,
-                    rs,
-                    cs,
+                    rs.min(region.row_end - r + 1),
+                    cs.min(region.col_end - c + 1),
                 ));
             }
         }
@@ -348,4 +348,24 @@ impl Sheet {
             .collect();
         (gap, penalty, tables)
     }
+}
+
+#[test]
+fn merged_cell_is_clipped_to_selected_region() {
+    let merge = Merge {
+        min_row: 1,
+        max_row: 5,
+        min_col: 1,
+        max_col: 5,
+    };
+    let sheet = Sheet::new(vec![], vec![merge]).unwrap();
+    let table = sheet.materialize(&regions::Region {
+        cells: [(1, 1)].into(),
+        row_start: 1,
+        row_end: 2,
+        col_start: 1,
+        col_end: 3,
+    });
+    assert_eq!(table.data.len(), 1);
+    assert_eq!((table.data[0].row_span, table.data[0].col_span), (2, 3));
 }

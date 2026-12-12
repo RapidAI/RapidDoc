@@ -80,7 +80,8 @@ fn escaped(s: &str) -> String {
         .replace('>', "&gt;")
 }
 impl Dom {
-    fn cell_boundary(&self, id: usize, from_end: bool) -> (String, Option<usize>) {
+    // A nested object stops traversal in all enclosing inline elements.
+    fn collect_cell_edge(&self, id: usize, from_end: bool, parts: &mut Vec<usize>) -> bool {
         let node = &self.nodes[id];
         if node.attrs.get("data-block-type").is_some_and(|value| {
             matches!(
@@ -88,9 +89,8 @@ impl Dom {
                 "equation" | "code" | "code_body" | "algorithm" | "algorithm_body"
             )
         }) {
-            return (String::new(), None);
+            return false;
         }
-        let mut parts = Vec::new();
         for i in 0..node.children.len() {
             let child = node.children[if from_end {
                 node.children.len() - i - 1
@@ -98,24 +98,33 @@ impl Dom {
                 i
             }];
             let n = &self.nodes[child];
-            let part = match n.tag.as_str() {
+            match n.tag.as_str() {
                 "" if n.text.is_empty() => continue,
-                "" => (n.text.clone(), Some(child)),
+                "" => parts.push(child),
                 "a" | "abbr" | "b" | "bdi" | "bdo" | "big" | "cite" | "del" | "em" | "font"
                 | "i" | "ins" | "mark" | "s" | "small" | "span" | "strike" | "strong" | "sub"
-                | "sup" | "u" => self.cell_boundary(child, from_end),
-                _ => break,
-            };
-            if part.1.is_none() {
-                break;
+                | "sup" | "u" => {
+                    if !self.collect_cell_edge(child, from_end, parts) {
+                        return false;
+                    }
+                }
+                _ => return false,
             }
-            parts.push(part);
         }
-        let edge = parts.first().and_then(|part| part.1);
+        true
+    }
+    fn cell_boundary(&self, id: usize, from_end: bool) -> (String, Option<usize>) {
+        let mut parts = Vec::new();
+        self.collect_cell_edge(id, from_end, &mut parts);
+        let edge = parts.first().copied();
         if from_end {
             parts.reverse();
         }
-        (parts.into_iter().map(|part| part.0).collect(), edge)
+        let text = parts
+            .into_iter()
+            .map(|i| self.nodes[i].text.as_str())
+            .collect();
+        (text, edge)
     }
     pub(super) fn append_merged_cell(
         &mut self,
@@ -129,7 +138,11 @@ impl Dom {
         if left.chars().next_back().is_some_and(|c| !python_space(c))
             && right.chars().next().is_some_and(|c| !python_space(c))
         {
-            let (processed, separator) = rapiddoc_native::text_boundary::resolve(&left, &right);
+            let (processed, separator) = if rapiddoc_core::cell_boundary::continues(&left, &right) {
+                (left.strip_suffix('\u{ad}').unwrap_or(&left).to_owned(), "")
+            } else {
+                rapiddoc_native::text_boundary::resolve(&left, &right)
+            };
             if let Some(edge) = edge.filter(|_| processed.len() < left.len()) {
                 self.nodes[edge].text.pop();
             }
@@ -586,5 +599,39 @@ impl Dom {
             self.copy_from(other, c, new);
         }
         new
+    }
+}
+
+#[test]
+fn cross_page_cell_preserves_inline_markup() {
+    let mut work = Work(0);
+    let mut a = Dom::parse(
+        "<table><tr><td><b>金额12.5</b></td></tr></table>",
+        &mut work,
+    )
+    .unwrap();
+    let b = Dom::parse("<table><tr><td><i>00</i></td></tr></table>", &mut work).unwrap();
+    let target = a.find(0, &["td"])[0];
+    let source = b.find(0, &["td"])[0];
+    a.append_merged_cell(target, &b, source, &mut work).unwrap();
+    assert_eq!(a.serialize(target), "<td><b>金额12.5</b><i>00</i></td>");
+}
+
+#[test]
+fn nested_objects_isolate_cross_page_numbers() {
+    for barrier in [
+        "<eq>x</eq>",
+        "<img/>",
+        "<br/>",
+        r#"<span data-block-type="code">x</span>"#,
+    ] {
+        let mut work = Work(0);
+        let html = format!(
+            "<table><tr><td>12.<b>{barrier}17</b></td><td><i>34{barrier}</i>5</td></tr></table>"
+        );
+        let dom = Dom::parse(&html, &mut work).unwrap();
+        let cells = dom.find(0, &["td"]);
+        assert_eq!(dom.cell_boundary(cells[0], true).0, "17");
+        assert_eq!(dom.cell_boundary(cells[1], false).0, "34");
     }
 }

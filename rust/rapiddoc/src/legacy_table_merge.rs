@@ -158,7 +158,9 @@ fn caption(block: &Value) -> Result<String, Error> {
     crate::legacy_page::merge_table_caption(block)
 }
 fn continuation(block: &Value) -> Result<bool, Error> {
-    let text = full_half(caption(block)?.trim_matches(python_space)).to_lowercase();
+    let text = full_half(caption(block)?.trim_matches(python_space))
+        .to_lowercase()
+        .replace("cont'd", "cont’d");
     if ["续表", "续上表", "continued", "cont.", "cont’d"]
         .iter()
         .any(|marker| {
@@ -180,6 +182,7 @@ fn continuation(block: &Value) -> Result<bool, Error> {
         "(continued)",
         "(cont.)",
         "(cont’d)",
+        "(cont’d.)",
         "(…continued)",
         "续表",
     ]

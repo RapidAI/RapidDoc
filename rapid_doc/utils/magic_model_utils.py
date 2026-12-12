@@ -27,6 +27,26 @@ def reduct_overlap(bboxes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [bboxes[i] for i in range(N) if keep[i]]
 
 
+def _column_owner(subjects, bbox):
+    """Prefer a single nearby, vertically aligned body over a narrow column gutter."""
+    x0, y0, x1, y1 = bbox
+    if x1 <= x0 or y1 <= y0 or x1 - x0 < y1 - y0:
+        return None
+    owner = None
+    for i, subject in enumerate(subjects):
+        left, top, right, bottom = subject["bbox"]
+        gap = max(y0 - bottom, top - y1)
+        if gap > 3 * (y1 - y0):
+            continue
+        overlap = min(x1, right) - max(x0, left)
+        if overlap <= 0:
+            continue
+        if gap < 0 or overlap < 0.8 * (x1 - x0) or owner is not None:
+            return None
+        owner = i
+    return owner
+
+
 def tie_up_category_by_distance_v3(
         get_subjects_func: Callable,
         get_objects_func: Callable,
@@ -58,6 +78,7 @@ def tie_up_category_by_distance_v3(
     N, M = len(subjects), len(objects)
     subjects.sort(key=lambda x: x["bbox"][0] ** 2 + x["bbox"][1] ** 2)
     objects.sort(key=lambda x: x["bbox"][0] ** 2 + x["bbox"][1] ** 2)
+    owners = [_column_owner(subjects, obj["bbox"]) for obj in objects]
 
     OBJ_IDX_OFFSET = 10000
     SUB_BIT_KIND, OBJ_BIT_KIND = 0, 1
@@ -108,7 +129,7 @@ def tie_up_category_by_distance_v3(
             # if i in seen_idx or i == sub_idx:continue
             nearest_dis = min(nearest_dis, bbox_distance(subjects[i]["bbox"], objects[obj_idx]["bbox"]))
 
-        if pair_dis >= 3 * nearest_dis:
+        if (owners[obj_idx] is not None and owners[obj_idx] != sub_idx) or pair_dis >= 3 * nearest_dis:
             seen_idx.add(sub_idx)
             continue
 
@@ -131,6 +152,8 @@ def tie_up_category_by_distance_v3(
         seen_idx.add(j)
         nearest_dis, nearest_sub_idx = float("inf"), -1
         for k in range(len(subjects)):
+            if owners[i] is not None and owners[i] != k:
+                continue
             dis = bbox_distance(objects[i]["bbox"], subjects[k]["bbox"])
             if dis < nearest_dis:
                 nearest_dis = dis

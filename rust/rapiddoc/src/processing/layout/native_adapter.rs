@@ -678,6 +678,7 @@ mod tests {
             &std::fs::read(root.join("build/migration/native-host-tables.json")).unwrap(),
         )
         .unwrap();
+        let f = crate::current_python::current("native-host-tables", f);
         for c in f["pages"].as_array().unwrap() {
             let bytes = std::fs::read(root.join(c["pdf"].as_str().unwrap())).unwrap();
             let got = prepare_table_page(
@@ -718,6 +719,7 @@ mod tests {
             &std::fs::read(root.join("build/migration/native-host-adapter.json")).unwrap(),
         )
         .unwrap();
+        let f = crate::current_python::current("native-host-adapter", f);
         for c in f["cases"].as_array().unwrap() {
             let result = match c["operation"].as_str().unwrap() {
                 "convert" => convert(&c["request"]),

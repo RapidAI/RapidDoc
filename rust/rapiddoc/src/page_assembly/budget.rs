@@ -299,10 +299,29 @@ mod host_tests {
     #[test]
     fn actual_dense_host_page_and_restore() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let q: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(root.join("build/dense-native-ocr-failure.json")).unwrap(),
-        )
-        .unwrap();
+        let snapshot = root.join("build/dense-native-ocr-failure.json");
+        let q: serde_json::Value = if snapshot.exists() {
+            serde_json::from_slice(&std::fs::read(snapshot).unwrap()).unwrap()
+        } else {
+            // Reproduce the node-budget boundary from the original dense PDF.
+            let page = rapiddoc_pdf::legacy_chars::read_page(
+                &root.join(".venv/Lib/site-packages/pypdfium2_raw/pdfium.dll"),
+                &std::fs::read(root.join("demo/pdfs/49－长表格-密集型.pdf")).unwrap(),
+                0, None, true, &rapiddoc_core::Limits::pdf_host(),
+            ).unwrap();
+            let page = serde_json::to_value(page).unwrap();
+            let (w, h) = (&page["width"], &page["height"]);
+            serde_json::json!({
+                "native_page": page,
+                "plan": {
+                    "model": {"layout_dets": [{
+                        "category_id": 1, "original_label": "text", "original_order": 0,
+                        "poly": [0, 0, w, 0, w, h, 0, h], "bbox": [0, 0, w, h]
+                    }]},
+                    "ocr": [{"layout_index": 0, "useful_list": [0, 0, 0, 0, w, h, w, h]}]
+                }
+            })
+        };
         assert_eq!(q["native_page"]["chars"].as_array().unwrap().len(), 20198);
         assert!(crate::legacy_model::native_ocr::plan(&q).is_err());
         {

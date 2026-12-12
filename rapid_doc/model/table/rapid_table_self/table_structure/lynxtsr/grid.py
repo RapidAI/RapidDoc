@@ -1,6 +1,8 @@
 """LynxTSR cell geometry and text ordering, adapted from upstream table.py."""
 import numpy as np
 
+from rapid_doc.utils.cell_boundary import continues_cell
+
 from . import glue
 
 
@@ -46,6 +48,42 @@ def build_cells(grid, row_edges, column_edges, tokens):
     return cells
 
 
+def _cjk(c):
+    return ("\u3040" <= c <= "\u30ff" or "\u3400" <= c <= "\u9fff"
+            or "\uac00" <= c <= "\ud7a3" or "\U00020000" <= c <= "\U000323af")
+
+
+def _join_parts(parts, *, across_rows=False):
+    # Keep distinct numbers and Latin words separate, including across physical rows.
+    result = []
+    previous = ""
+    url_path = False
+    for part in parts:
+        if not part:
+            continue
+        starts_url = across_rows and part.startswith(("https://", "http://"))
+        extends_url = url_path and not starts_url and not part[0].isspace()
+        if previous:
+            left, right = previous[-1], part[0]
+            compact = (
+                left.isspace() or right.isspace() or (_cjk(left) and _cjk(right))
+                or (len(previous) >= 2 and previous[-2].isascii() and right.isascii()
+                    and right.isdigit() and (
+                        (left == "." and previous[-2].isdigit())
+                        or (left == "-" and previous[-2].isalnum())
+                    ))
+            )
+            if extends_url or (across_rows and continues_cell(previous, part)):
+                if left == "\u00ad":
+                    result[-1] = previous[:-1]
+            elif not compact:
+                result.append(" ")
+        result.append(part)
+        url_path = (starts_url or extends_url) and part.endswith("/") and not any(map(str.isspace, part))
+        previous = part
+    return "".join(result)
+
+
 def order_text(spans):
     words = []
     for span in spans:
@@ -63,4 +101,5 @@ def order_text(spans):
         current.append((x0, text))
     if current:
         lines.append(current)
-    return " ".join(" ".join(text for _, text in sorted(line)) for line in lines)
+    ordered = (_join_parts(text for _, text in sorted(line)) for line in lines)
+    return _join_parts(ordered, across_rows=True)

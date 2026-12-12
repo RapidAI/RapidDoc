@@ -51,7 +51,7 @@ def prepare_block_bboxes(
 
     add_bboxes(img_body_blocks, BlockType.IMAGE_BODY, all_bboxes)
     add_bboxes(img_caption_blocks, BlockType.IMAGE_CAPTION, all_bboxes)
-    add_bboxes(img_footnote_blocks, BlockType.IMAGE_CAPTION, all_bboxes)
+    add_bboxes(img_footnote_blocks, BlockType.IMAGE_FOOTNOTE, all_bboxes)
     add_bboxes(table_body_blocks, BlockType.TABLE_BODY, all_bboxes)
     add_bboxes(table_caption_blocks, BlockType.TABLE_CAPTION, all_bboxes)
     add_bboxes(table_footnote_blocks, BlockType.TABLE_FOOTNOTE, all_bboxes)

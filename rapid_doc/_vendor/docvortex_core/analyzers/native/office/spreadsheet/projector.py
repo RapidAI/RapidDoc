@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 from loguru import logger
+from openpyxl.cell.cell import Cell
 from openpyxl.cell.rich_text import CellRichText
 from openpyxl.workbook.workbook import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
@@ -248,7 +249,11 @@ class SpreadsheetProjector:
         col_span: int = 1,
     ) -> ExcelCell:
         """把源工作表单元格完整物化为中立 ExcelCell。"""
-        cell = sheet.cell(row=source_row + 1, column=source_col + 1)
+        # Worksheet.cell inserts missing cells into the workbook. A transient
+        # cell preserves formatting defaults without growing a sparse worksheet.
+        cell = sheet._cells.get((source_row + 1, source_col + 1))
+        if cell is None:
+            cell = Cell(sheet, row=source_row + 1, column=source_col + 1)
         raw_cell_text = str(cell.value) if cell.value is not None else ""
         cell_text = ""
         text_is_html = False
@@ -521,8 +526,8 @@ class SpreadsheetProjector:
                         source_col - region.col_start,
                         source_row,
                         source_col,
-                        row_span=row_span,
-                        col_span=col_span,
+                        row_span=min(row_span, region.row_end - source_row + 1),
+                        col_span=min(col_span, region.col_end - source_col + 1),
                     )
                 )
 

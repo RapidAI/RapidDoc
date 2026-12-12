@@ -3,7 +3,7 @@ import gzip,hashlib,json,sys
 from io import BytesIO
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2];sys.path[:0]=[str(ROOT),str(ROOT/'scripts/migration')]
-def main():
+def main(replay_dir=None):
     from rapid_doc._vendor.docvortex_core.analyzers.native.office.xlsx.xlsx_converter import XlsxConverter
     from rapid_doc.backend.office.model_output_to_middle_json import result_to_middle_json
     from rapid_doc.backend.office.office_middle_json_mkcontent import union_make
@@ -33,6 +33,9 @@ def main():
                 case['error']=type(e).__name__
                 if 'native_recovery_pages'in source:case['native_recovery']=True
             cases.append(case)
+    if replay_dir is not None:
+        (replay_dir / "xlsx_output.json").write_text(json.dumps(dict(version=__version__, cases=cases)), encoding="utf8")
+        return
     (base/'xlsx_output.json.gz').write_bytes(gzip.compress(json.dumps(dict(version=__version__,cases=cases),ensure_ascii=True).encode(),mtime=0))
     print('XLSX complete output:',len(cases),'cases;',sum('error'in c for c in cases),'original errors')
 if __name__=='__main__':main()

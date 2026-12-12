@@ -434,6 +434,7 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../build/migration/table-styled-cell.json");
         let f: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let f = crate::current_python::current("table-styled-cell", f);
         for c in f["cases"].as_array().unwrap() {
             assert_eq!(
                 render_cell(&c["request"]).unwrap(),

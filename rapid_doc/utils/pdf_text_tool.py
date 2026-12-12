@@ -9,6 +9,7 @@ from ctypes import c_float, c_int
 from pdftext.pdf.chars import deduplicate_chars, get_chars
 from pdftext.pdf.pages import assign_scripts, get_blocks, get_lines, get_spans
 
+from rapid_doc._vendor.docvortex_core.foundation._symbol_fonts import decode_canonical_symbol_pua, is_canonical_symbol_font
 from rapid_doc.utils.pdf_classify import _get_pdfium_page_object_bounds
 
 try:
@@ -224,19 +225,65 @@ def _legacy_chars_to_page_chars(chars):
     )
 
 
+class PdfGlyphResolver:
+    """Lazily share page resources and verified font mappings within one PDF."""
+
+    def __init__(self, data):
+        self._data = data
+        self._reader = None
+        self._fonts = {}
+
+    def recover(self, page_index, textpage, chars):
+        names = {}
+        indices = []
+        for char in chars:
+            text = char["char"]
+            if len(text) != 1 or (ord(text) > 255 and not 0xf020 <= ord(text) <= 0xf0ff):
+                continue
+            font = char.get("font") or {}
+            name = font.get("name") or ""
+            if name not in names:
+                names[name] = is_canonical_symbol_font(name)
+            if text == "\0" or names[name] or (ord(text) <= 255 and (font.get("flags") or 0) & 4):
+                indices.append(char["char_idx"])
+        if not indices:
+            return {}
+        from io import BytesIO
+        from pypdf import PdfReader
+        from rapid_doc._vendor.docvortex_core.document.pdf.unicode_fallback import recover_page_unicode
+
+        try:
+            if self._data is not None:
+                data, self._data = self._data, None
+                self._reader = PdfReader(BytesIO(data))
+            page = self._reader.pages[page_index] if self._reader is not None else None
+        except Exception:
+            page = None
+        return recover_page_unicode(textpage, indices, page, self._fonts)
+
+
 def get_page(
     page: pdfium.PdfPage,
     quote_loosebox: bool = True,
     superscript_height_threshold: float = 0.7,
     line_distance_threshold: float = 0.1,
+    *, glyph_resolver=None, page_index=0,
 ) -> dict:
-    page_chars = get_page_chars(page, quote_loosebox=quote_loosebox)
+    page_chars = get_page_chars(page, quote_loosebox=quote_loosebox, glyph_resolver=glyph_resolver, page_index=page_index)
     lines = get_lines_from_chars(
         page_chars["chars"],
         superscript_height_threshold=superscript_height_threshold,
         line_distance_threshold=line_distance_threshold,
     )
     blocks = get_blocks(lines)
+    error_indices = set(page_chars.get("unicode_map_errors", ()))
+    if error_indices:
+        for block in blocks:
+            for line in block["lines"]:
+                for span in line["spans"]:
+                    for char in span["chars"]:
+                        if char.get("char_idx") in error_indices:
+                            char["unicode_map_error"] = True
 
     return {
         "size": page_chars["size"],
@@ -343,6 +390,7 @@ def get_page_chars(
     textpage=None,
     quote_loosebox: bool = True,
     page_char_count: int | None = None,
+    *, glyph_resolver=None, page_index=0,
 ) -> dict:
     """轻量读取页面字符坐标，供只需要 char 级信息的路径复用。"""
     owns_textpage = textpage is None
@@ -372,6 +420,23 @@ def get_page_chars(
             page_size = page.get_size()
             width, height = page_size
             chars = _deduplicate_adjacent_offset_chars(list(_visible_chars(chars, width, height)))
+            # PDFium can report a wrong but printable Unicode value. Keep sparse
+            # source indices because pdftext rebuilds the character dictionaries.
+            errors = set()
+            replacements = glyph_resolver.recover(page_index, textpage, chars) if glyph_resolver else {}
+            for char in chars:
+                text = char["char"]
+                index = char.get("char_idx")
+                if index in replacements:
+                    char["char"] = chr(replacements[index])
+                    continue
+                if glyph_resolver is None and "\uf020" <= text <= "\uf0ff" and len(text) == 1:
+                    mapped = decode_canonical_symbol_pua((char.get("font") or {}).get("name") or "", ord(text))
+                    if mapped is not None:
+                        char["char"] = chr(mapped)
+                        continue
+                if index is not None and not text.isspace() and pdfium_c.FPDFText_HasUnicodeMapError(textpage, index) == 1:
+                    errors.add(index)
     finally:
         if owns_textpage:
             close_pdfium_child(textpage)
@@ -383,6 +448,7 @@ def get_page_chars(
         "height": page_height,
         "rotation": page_rotation,
         "char_count": page_char_count,
+        "unicode_map_errors": sorted(errors),
         "chars": chars,
     }
 

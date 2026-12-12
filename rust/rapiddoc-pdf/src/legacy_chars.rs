@@ -39,6 +39,8 @@ pub struct Char {
     rotation: f64,
     font: Font,
     char_idx: usize,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unicode_map_error: bool,
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct PageChars {
@@ -281,7 +283,21 @@ pub fn read(
                     rotation: angle,
                     font,
                     char_idx: i as usize,
+                    unicode_map_error: !c.is_whitespace()
+                        && api.FPDFText_HasUnicodeMapError(owner.text, i) == 1,
                 });
+            }
+            let replacements = crate::unicode_fallback::recover(
+                api, owner.text, bytes, page_index,
+                chars.iter().map(|c| (c.char_idx, c.char.chars().next().unwrap() as u32, c.font.name.as_str())),
+            );
+            if !replacements.is_empty() {
+                for c in &mut chars {
+                    if let Some(code) = replacements.get(&c.char_idx) {
+                        c.char = char::from_u32(*code).unwrap().to_string();
+                        c.unicode_map_error = false;
+                    }
+                }
             }
             let [visual_width, visual_height] = size;
             let chars = deduplicate(chars)
@@ -381,7 +397,12 @@ fn deduplicate(chars: Vec<Char>) -> Vec<Char> {
                     .chars()
                     .all(|c| c.is_whitespace() || matches!(c, '\u{1c}'..='\u{1f}'));
                 if whitespace || !out.last().is_some_and(|last| adjacent(last, c)) {
-                    out.push(c.clone());
+                    let mut kept = c.clone();
+                    // Python's legacy PageChars conversion uses rotation or 0.0.
+                    if kept.rotation == 0.0 {
+                        kept.rotation = 0.0;
+                    }
+                    out.push(kept);
                 }
             }
         }
