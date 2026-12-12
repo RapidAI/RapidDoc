@@ -232,13 +232,17 @@ class BatchAnalyze:
             include_formula=self.formula_enable, include_seal=self.seal_enable,
             **kwargs,
         )
-        preserve_display = (
-            self.formula_enable
-            and self.model.layout_model.model_type == ModelType.PP_DOCLAYOUTV4
-        )
+        is_v4 = self.model.layout_model.model_type == ModelType.PP_DOCLAYOUTV4
+        if is_v4:
+            # Keep V4's table and text regions on the path verified by the full evaluation.
+            for page_dict in pdf_dict_list:
+                if '_docvortex_layout' not in page_dict:
+                    page_dict["_layout_preserve_v4_regions"] = True
         images_layout_res = [
             item if '_docvortex_layout' in page_dict else filter_overlap_boxes(
-                item, self.use_custom_ocr, preserve_edge_display_formula=preserve_display
+                item, self.use_custom_ocr,
+                preserve_edge_display_formula=self.formula_enable and is_v4,
+                filter_composite_tables=not is_v4,
             )
             for item, page_dict in zip(images_layout_res, pdf_dict_list)
         ]

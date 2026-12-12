@@ -927,7 +927,9 @@ fn assemble_validated(
             return Err(unsupported("内联图片资产须先完成 writer 处理"));
         }
     }
-    let (categories, mut spans) = magic::extract(dets, scale, formula, work, writer)?;
+    let group_media_annotations = !request["preserve_v4_regions"].as_bool().unwrap_or(false);
+    let (categories, mut spans) =
+        magic::extract(dets, scale, formula, group_media_annotations, work, writer)?;
     let unassigned: Vec<_> = dets.iter().filter(|d| d["unassigned_text"] == true).map(|d| {
         let p = &d["poly"];
         let bbox = [0, 1, 4, 5].map(|i| (p[i].as_f64().unwrap() / scale * 100.).round() / 100.);

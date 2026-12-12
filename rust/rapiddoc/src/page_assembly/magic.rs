@@ -60,7 +60,12 @@ fn remove_marked(data: &mut Vec<Value>, marked: &[usize]) {
     let remove: Vec<_> = marked.iter().map(|&i| data[i].clone()).collect();
     remove_values(data, &remove);
 }
-fn normalize(input: &[Value], scale: f64, work: &mut Work) -> Result<Vec<Value>, Error> {
+fn normalize(
+    input: &[Value],
+    scale: f64,
+    group_media_annotations: bool,
+    work: &mut Work,
+) -> Result<Vec<Value>, Error> {
     let mut data = Vec::new();
     for source in input {
         let mut d = source.clone();
@@ -160,6 +165,9 @@ fn normalize(input: &[Value], scale: f64, work: &mut Work) -> Result<Vec<Value>,
         }
     }
     remove_marked(&mut data, &marked);
+    if !group_media_annotations {
+        return Ok(data);
+    }
     // PP uses the same title label for images and tables.
     let media: Vec<_> = data
         .iter()
@@ -236,17 +244,22 @@ fn column_owner(subjects: &[Value], bbox: &Value) -> Option<usize> {
 fn pair(
     mut subjects: Vec<Value>,
     mut objects: Vec<Value>,
+    prefer_same_column: bool,
     work: &mut Work,
 ) -> Result<Vec<(usize, Value, Vec<Value>)>, Error> {
     let key = |a: &Value| num(&a["bbox"][0]).powi(2) + num(&a["bbox"][1]).powi(2);
     subjects.sort_by(|a, b| key(a).partial_cmp(&key(b)).unwrap());
     objects.sort_by(|a, b| key(a).partial_cmp(&key(b)).unwrap());
     let n = subjects.len();
-    work.charge(n * objects.len())?;
-    let owners: Vec<_> = objects
-        .iter()
-        .map(|o| column_owner(&subjects, &o["bbox"]))
-        .collect();
+    let owners: Vec<_> = if prefer_same_column {
+        work.charge(n * objects.len())?;
+        objects
+            .iter()
+            .map(|o| column_owner(&subjects, &o["bbox"]))
+            .collect()
+    } else {
+        vec![None; objects.len()]
+    };
     let mut seen = vec![false; n + objects.len()];
     let mut seen_sub = vec![false; n];
     let mut result: Vec<(usize, Value, Vec<Value>)> = Vec::new();
@@ -345,10 +358,11 @@ pub(super) fn extract(
     input: &[Value],
     scale: f64,
     formula: bool,
+    group_media_annotations: bool,
     work: &mut Work,
     writer: &mut AssetWriter<'_>,
 ) -> Result<(Value, Vec<Value>), Error> {
-    let mut data = normalize(input, scale, work)?;
+    let mut data = normalize(input, scale, group_media_annotations, work)?;
     if let Some(writer) = writer.as_mut() {
         for det in &mut data {
             writer(det, AssetStage::TableFill)?;
@@ -365,11 +379,13 @@ pub(super) fn extract(
         let captions = pair(
             reduce(get(subject), work)?,
             reduce(get(caption), work)?,
+            group_media_annotations,
             work,
         )?;
         let footnotes = pair(
             reduce(get(subject), work)?,
             reduce(get(footnote), work)?,
+            group_media_annotations,
             work,
         )?;
         let mut bodies = Vec::new();
@@ -547,7 +563,7 @@ mod annotation_ownership {
             .enumerate()
             .map(|(i, k)| det(k, [10, i as i64 * 20, 110, i as i64 * 20 + 10], i))
             .collect();
-        let data = normalize(&dets, 1., &mut Work(0)).unwrap();
+        let data = normalize(&dets, 1., true, &mut Work(0)).unwrap();
         assert_eq!(data.iter().filter(|v| cat(v) == 1).count(), 4);
     }
 
@@ -563,10 +579,12 @@ mod annotation_ownership {
             inputs[1]["original_label"] = json!("figure_title");
             inputs[2]["original_label"] = json!("vision_footnote");
             inputs[3]["original_label"] = json!("figure_title");
-            let data = normalize(&inputs, 1., &mut Work(0)).unwrap();
+            let data = normalize(&inputs, 1., true, &mut Work(0)).unwrap();
             assert_eq!(cat(&data[1]), kind + 1);
             assert_eq!(cat(&data[2]), if kind == 3 { 101 } else { 7 });
             assert_eq!(cat(&data[3]), 1);
+            let v4_data = normalize(&inputs, 1., false, &mut Work(0)).unwrap();
+            assert!(v4_data[1..].iter().all(|item| cat(item) == 1));
         }
     }
 
@@ -587,7 +605,7 @@ mod annotation_ownership {
             json!({"bbox":[104,0,204,90]}),
         ];
         let caps = vec![json!({"bbox":[104,100,204,112]})];
-        let groups = pair(bodies, caps, &mut Work(0)).unwrap();
+        let groups = pair(bodies, caps, true, &mut Work(0)).unwrap();
         assert_eq!(groups.iter().find(|g| !g.2.is_empty()).unwrap().0, 1);
     }
 }

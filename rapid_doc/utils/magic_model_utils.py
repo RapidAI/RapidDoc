@@ -51,7 +51,9 @@ def tie_up_category_by_distance_v3(
         get_subjects_func: Callable,
         get_objects_func: Callable,
         extract_subject_func: Callable = None,
-        extract_object_func: Callable = None
+        extract_object_func: Callable = None,
+        *,
+        prefer_same_column: bool = True,
 ):
     """
     通用的类别关联方法，用于将主体对象与客体对象进行关联
@@ -78,7 +80,10 @@ def tie_up_category_by_distance_v3(
     N, M = len(subjects), len(objects)
     subjects.sort(key=lambda x: x["bbox"][0] ** 2 + x["bbox"][1] ** 2)
     objects.sort(key=lambda x: x["bbox"][0] ** 2 + x["bbox"][1] ** 2)
-    owners = [_column_owner(subjects, obj["bbox"]) for obj in objects]
+    owners = (
+        [_column_owner(subjects, obj["bbox"]) for obj in objects]
+        if prefer_same_column else [None] * M
+    )
 
     OBJ_IDX_OFFSET = 10000
     SUB_BIT_KIND, OBJ_BIT_KIND = 0, 1

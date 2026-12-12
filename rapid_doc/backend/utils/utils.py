@@ -169,7 +169,9 @@ def _composite_tables(boxes):
     return removed
 
 
-def filter_overlap_boxes(layout_det_res, use_custom_ocr, *, preserve_edge_display_formula=False):
+def filter_overlap_boxes(
+        layout_det_res, use_custom_ocr, *,
+        preserve_edge_display_formula=False, filter_composite_tables=True):
     """
     Remove overlapping boxes from layout detection results based on a given overlap ratio.
 
@@ -183,7 +185,7 @@ def filter_overlap_boxes(layout_det_res, use_custom_ocr, *, preserve_edge_displa
     boxes = [
         box for box in layout_det_res_filtered if box["original_label"] != "reference"
     ]
-    dropped_indexes = _composite_tables(boxes)
+    dropped_indexes = _composite_tables(boxes) if filter_composite_tables else set()
 
     for i in range(len(boxes)):
         coordinate_i = [boxes[i]["poly"][0], boxes[i]["poly"][1], boxes[i]["poly"][4], boxes[i]["poly"][5]]

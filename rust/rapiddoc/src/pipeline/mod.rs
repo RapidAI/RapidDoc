@@ -1124,6 +1124,7 @@ impl Engine {
                     &page.plan["model"],
                 )?;
                 let mut q = json!({"model":page.plan["model"],"page_width":page.facts["size"][0],"page_height":page.facts["size"][1],"page_index":page.index,"scale":page.image.scale,"formula_enabled":r.formula_enabled});
+                q["preserve_v4_regions"] = json!(!page.rule_layout && r.layout_model_type == "pp_doclayoutv4");
                 if page.native_text {
                     q["native_page"] = page.facts.clone();
                 }
@@ -1306,7 +1307,8 @@ impl Engine {
             op(
                 "convert_layout",
                 json!({"regions":regions,"layout_shape_mode":"rect","markdown_ignore_labels":ignored,"formula_enabled":r.formula_enabled,"formula_level":0,"use_custom_ocr":false,"filter_overlaps":filter,"geos_library":r.geos_library,
-                    "preserve_edge_display_formula":r.layout_model_type == "pp_doclayoutv4"}),
+                    "preserve_edge_display_formula":r.layout_model_type == "pp_doclayoutv4",
+                    "preserve_v4_regions":r.layout_model_type == "pp_doclayoutv4"}),
             )
         };
         if r.docvortex_mode == "off" || blocks.is_none() && !r.native_only {

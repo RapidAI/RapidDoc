@@ -32,6 +32,9 @@ class MagicModel:
         """
         self.__page_model_info = page_model_info
         self.__scale = scale
+        self.__group_media_annotations = not page_model_info.get('page_info', {}).get(
+            '_layout_preserve_v4_regions', False
+        )
         
         # 预处理步骤
         self.__fix_axis()
@@ -39,7 +42,10 @@ class MagicModel:
         self.__fix_by_remove_high_iou_and_low_confidence()
         self.__fix_footnote()
         self.__fix_by_remove_overlap_image_table_body()
-        # Without a matching body the grouping stage would drop the annotation.
+        if self.__group_media_annotations:
+            self.__assign_media_annotations()
+
+    def __assign_media_annotations(self):
         dets = self.__page_model_info['layout_dets']
         media = [d for d in dets if d['category_id'] in (CategoryId.ImageBody, CategoryId.TableBody)]
         for det in dets:
@@ -55,6 +61,7 @@ class MagicModel:
                 det['category_id'] = CategoryId.ImageCaption if image else CategoryId.TableCaption
             elif det['bbox'][1] >= body['bbox'][3]:
                 det['category_id'] = CategoryId.ImageFootnote if image else CategoryId.TableFootnote
+        # Without a matching body the grouping stage would drop the annotation.
         kinds = {d['category_id'] for d in dets}
         parents = {
             CategoryId.ImageCaption: CategoryId.ImageBody,
@@ -281,7 +288,9 @@ class MagicModel:
                 if x['category_id'] == object_category_id
             ])
         
-        return tie_up_category_by_distance_v3(get_subjects, get_objects)
+        return tie_up_category_by_distance_v3(
+            get_subjects, get_objects, prefer_same_column=self.__group_media_annotations
+        )
     
     def get_imgs(self) -> List[Dict]:
         """获取图像区块"""

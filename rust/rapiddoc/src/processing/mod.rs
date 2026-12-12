@@ -397,6 +397,19 @@ fn composite_table_requires_real_gap() {
     }
 }
 
+#[test]
+fn v4_filter_keeps_a_complete_table() {
+    let table = |left, right| {
+        json!({"original_label":"table", "poly":[left,0,right,0,right,100,left,100]})
+    };
+    let parent = table(0, 100);
+    let children = [table(0, 48), table(52, 100)];
+    let mut request = json!({"layout_dets":[parent, children[0], children[1]]});
+    assert_eq!(filter(&request).unwrap(), json!(children));
+    request["preserve_v4_regions"] = json!(true);
+    assert_eq!(filter(&request).unwrap(), json!([parent]));
+}
+
 fn has_separate_display_formula(
     (a, a_box): (&Value, [f64; 4]),
     (b, b_box): (&Value, [f64; 4]),
@@ -434,6 +447,7 @@ pub fn filter(request: &Value) -> Result<Value, Error> {
     validate_tree(request)?;
     let custom = flag(request, "use_custom_ocr", false)?;
     let preserve_display = flag(request, "preserve_edge_display_formula", false)? && !custom;
+    let preserve_v4_regions = flag(request, "preserve_v4_regions", false)?;
     let input = request["layout_dets"].as_array().ok_or_else(invalid)?;
     if input.len() > rapiddoc_core::resources::limit(1000) {
         return Err(limit());
@@ -448,7 +462,11 @@ pub fn filter(request: &Value) -> Result<Value, Error> {
         boxes.push(rect(d)?);
         dets.push(d);
     }
-    let mut dropped = composite_tables(&dets, &boxes);
+    let mut dropped = if preserve_v4_regions {
+        vec![false; dets.len()]
+    } else {
+        composite_tables(&dets, &boxes)
+    };
     let mut separate_display = vec![false; dets.len()];
     let mut geometry = None;
     for i in 0..dets.len() {
@@ -608,7 +626,8 @@ pub fn convert(request: &Value) -> Result<Value, Error> {
     let value = if apply_filter {
         filter(
             &json!({"layout_dets":dets,"use_custom_ocr":custom,"geos_library":request["geos_library"],
-                "preserve_edge_display_formula":flag(request, "preserve_edge_display_formula", false)? && formulas}),
+                "preserve_edge_display_formula":flag(request, "preserve_edge_display_formula", false)? && formulas,
+                "preserve_v4_regions":flag(request, "preserve_v4_regions", false)?}),
         )?
     } else {
         json!(dets)
