@@ -782,6 +782,7 @@ impl Engine {
                     let mut crop = crate::legacy_model::crops::prepare_with_formula_pixels(
                         &json!({"model":page.plan["model"],"page_index":index,"formula_bbox_expand_px":2}),
                         &page.image.png,
+                        r.table_variant == "lynxtsr",
                     )?;
                     rapiddoc_inference::crop_mask::apply(&crop.plan, &mut crop.images, 2)?;
                     timings.add(

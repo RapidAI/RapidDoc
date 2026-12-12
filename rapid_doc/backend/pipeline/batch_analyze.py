@@ -23,6 +23,7 @@ from ..._vendor.docvortex_core.foundation._text import build_tagged_formula_cont
 from ...model.custom import CustomBaseModel
 from ...model.formula.rapid_formula_self.model_handler.pp_formulanet_plus.main import _has_repetitive_output
 from ...model.layout.rapid_layout_self import ModelType
+from ...model.table.rapid_table_self.utils.typings import ModelType as TableModelType
 from ...utils.bbox_utils import normalize_to_int_bbox
 from ...utils.boxbase import get_rotate_image, restore_poly
 from ...utils.checkbox_det_cls import checkbox_predict
@@ -268,6 +269,11 @@ class BatchAnalyze:
         ocr_res_all_page = []
         table_res_all_page = []
         formula_res_all_page = []
+        table_model_type = self.table_config.get("model_type", TableModelType.LYNXTSR)
+        pixel_table_crop = (
+            table_model_type in (TableModelType.LYNXTSR, TableModelType.LYNXTSR.value)
+            and self.table_config.get("custom_model") is None
+        )
         
         for index, np_img in enumerate(np_images):
             _, _, ocr_enable, _lang, pdf_page = images_with_extra_info[index]
@@ -305,17 +311,16 @@ class BatchAnalyze:
             for table_res in table_res_list:
                 if table_res.get('html'):
                     continue
-                def get_crop_table_img(scale):
-                    bbox = [table_res["poly"][0], table_res["poly"][1], table_res["poly"][4], table_res["poly"][5]]
-                    bbox = normalize_to_int_bbox(
-                        [float(v) / float(scale) for v in bbox]
-                    )
-                    if bbox is None:
-                        return np_img[0:0, 0:0]
-                    return get_crop_np_img(bbox, np_img, scale=scale, return_list=True)
-                table_img, useful_list = get_crop_table_img(scale=5)
-                # table_img, useful_list = crop_img(table_res, np_img)
-                # rect_table_img, _ = crop_img(table_res, np_img, layout_shape_mode="rect")
+                bbox = [table_res["poly"][i] for i in (0, 1, 4, 5)]
+                if pixel_table_crop:
+                    bbox = normalize_to_int_bbox([int(v) for v in bbox], image_size=np_img.shape[:2])
+                    scale = 1
+                else:
+                    scale = 5
+                    bbox = normalize_to_int_bbox([float(v) / scale for v in bbox])
+                if bbox is None:
+                    continue
+                table_img, useful_list = get_crop_np_img(bbox, np_img, scale=scale, return_list=True)
                 table_res_all_page.append({
                     'table_res': table_res,
                     'lang': _lang,

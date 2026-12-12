@@ -233,14 +233,23 @@ pub(crate) fn clipped_inline_formula_retry(
 
 /// 仅规划/导出区域；模型推理执行器必须继续按旧公式→OCR→表格→后处理顺序执行。
 pub fn prepare(request: &Value, png: &[u8]) -> Result<Output, Error> {
-    prepare_impl(request, png, false)
+    prepare_impl(request, png, false, false)
 }
 /// Production callers consume formula pixels directly. Polygon masks when
 /// expansion is zero still use the original PNG route and masking kernel.
-pub(crate) fn prepare_with_formula_pixels(request: &Value, png: &[u8]) -> Result<Output, Error> {
-    prepare_impl(request, png, true)
+pub(crate) fn prepare_with_formula_pixels(
+    request: &Value,
+    png: &[u8],
+    pixel_table_crop: bool,
+) -> Result<Output, Error> {
+    prepare_impl(request, png, true, pixel_table_crop)
 }
-fn prepare_impl(request: &Value, png: &[u8], raw_formula: bool) -> Result<Output, Error> {
+fn prepare_impl(
+    request: &Value,
+    png: &[u8],
+    raw_formula: bool,
+    pixel_table_crop: bool,
+) -> Result<Output, Error> {
     validate_tree(request)?;
     let index = request["page_index"]
         .as_u64()
@@ -317,12 +326,21 @@ fn prepare_impl(request: &Value, png: &[u8], raw_formula: bool) -> Result<Output
             continue;
         }
         let b = rect(&dets[i])?;
-        let b = [
-            (b[0] / 5.).floor() as i64 * 5,
-            (b[1] / 5.).floor() as i64 * 5,
-            (b[2] / 5.).ceil() as i64 * 5,
-            (b[3] / 5.).ceil() as i64 * 5,
-        ];
+        let b = if pixel_table_crop {
+            let [x0, y0, x1, y1] = int_rect(b);
+            let (w, h) = (crops.page.width as i64, crops.page.height as i64);
+            [x0.clamp(0, w), y0.clamp(0, h), x1.clamp(0, w), y1.clamp(0, h)]
+        } else {
+            [
+                (b[0] / 5.).floor() as i64 * 5,
+                (b[1] / 5.).floor() as i64 * 5,
+                (b[2] / 5.).ceil() as i64 * 5,
+                (b[3] / 5.).ceil() as i64 * 5,
+            ]
+        };
+        if pixel_table_crop && (b[0] >= b[2] || b[1] >= b[3]) {
+            continue;
+        }
         let (source, useful) = crops.image(b, 0, true)?;
         table_tasks.push(json!({"layout_index":i,"source":source,"useful_list":useful}));
     }
@@ -353,6 +371,24 @@ fn prepare_impl(request: &Value, png: &[u8], raw_formula: bool) -> Result<Output
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lynxtsr_table_crop_preserves_pixel_bounds_and_origin() {
+        let mut png = Vec::new();
+        PngEncoder::new(&mut png)
+            .write_image(&[255; 40 * 40 * 3], 40, 40, ExtendedColorType::Rgb8)
+            .unwrap();
+        let request = json!({"page_index":0, "model":{"layout_dets":[
+            {"category_id":5, "poly":[3,6,37,6,37,34,3,34]},
+            {"category_id":5, "poly":[-2,4,42,4,42,30,-2,30]}
+        ]}});
+        let legacy = prepare(&request, &png).unwrap();
+        let pixel = prepare_with_formula_pixels(&request, &png, true).unwrap();
+        assert_eq!(legacy.plan["tables"][0]["useful_list"], json!([0,0,0,5,40,35,40,30]));
+        assert_eq!(pixel.plan["tables"][0]["useful_list"], json!([0,0,3,6,37,34,34,28]));
+        assert_eq!(pixel.plan["tables"][1]["useful_list"], json!([0,0,0,4,40,30,40,26]));
+    }
+
     #[test]
     fn raw_formula_crops_preserve_original_pixels_plans_and_source_ids() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -366,7 +402,7 @@ mod tests {
                 let mut request = case["request"].clone();
                 request["formula_bbox_expand_px"] = json!(expansion);
                 let original = prepare(&request, &png).unwrap();
-                let raw = prepare_with_formula_pixels(&request, &png).unwrap();
+                let raw = prepare_with_formula_pixels(&request, &png, false).unwrap();
                 assert_eq!(raw.plan, original.plan);
                 assert_eq!(
                     raw.images.len() + raw.formula_pixels.len(),
