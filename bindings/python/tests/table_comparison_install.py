@@ -38,43 +38,42 @@ class CountedDetector:
 
 counted = CountedDetector()
 options = dict(classifier=classifier, wired_model=unet, detector=counted, recognizer=recognizer)
-for variant in ["slanet-plus", "slanet-1m"]:
-    case = next(v for v in wireless["png_cases"] if v["variant"] == variant)
-    slanet = OnnxSession(runtime, root / case["model"], case["sha256"])
-    for name in ["wired", "wireless"]:
-        case = next(v for v in wired["cases"] if Path(v["input"]).name == name + ".png")
-        expected = next(v for v in quality["cases"] if v["id"] == f"actual-{variant}-{name}")
-        counted.calls = 0
-        # wired 的高分场景显式比较，wireless 的低分场景使用默认阈值触发。
-        result = recognize_table_auto_png(
-            case["input"],
-            wireless_model=slanet,
-            wireless_variant=variant,
-            use_compare_table=name == "wired",
-            **options,
-        )
-        assert counted.calls == 1, "comparison repeated detector inference"
-        assert result["html"] == expected["expected_html"], (
-            variant,
-            name,
-            result["comparison"],
-            result["html"],
-            expected["expected_html"],
-        )
-        assert result["route"] == result["comparison"]["route"] == expected["expected_route"]
-        assert (
-            result["comparison"]["wired"] == expected["wired"]
-            and result["comparison"]["wireless"] == expected["wireless"]
-        )
-    if variant == "slanet-plus":
-        case = wired["cases"][0]
-        counted.calls = 0
-        result = recognize_table_auto_png(
-            case["input"], wireless_model=slanet, secondary_classifier=secondary, **options
-        )
-        assert result["comparison"] is not None and counted.calls == 1
-        assert len(result["classification"]["members"]) == 2
-        assert result["classification"]["score"] < 0.9
+variant = "slanet-plus"
+case = next(v for v in wireless["png_cases"] if v["variant"] == variant)
+slanet = OnnxSession(runtime, root / case["model"], case["sha256"])
+for name in ["wired", "wireless"]:
+    case = next(v for v in wired["cases"] if Path(v["input"]).name == name + ".png")
+    expected = next(v for v in quality["cases"] if v["id"] == f"actual-{variant}-{name}")
+    counted.calls = 0
+    # wired 的高分场景显式比较，wireless 的低分场景使用默认阈值触发。
+    result = recognize_table_auto_png(
+        case["input"],
+        wireless_model=slanet,
+        wireless_variant=variant,
+        use_compare_table=name == "wired",
+        **options,
+    )
+    assert counted.calls == 1, "comparison repeated detector inference"
+    assert result["html"] == expected["expected_html"], (
+        variant,
+        name,
+        result["comparison"],
+        result["html"],
+        expected["expected_html"],
+    )
+    assert result["route"] == result["comparison"]["route"] == expected["expected_route"]
+    assert (
+        result["comparison"]["wired"] == expected["wired"]
+        and result["comparison"]["wireless"] == expected["wireless"]
+    )
+case = wired["cases"][0]
+counted.calls = 0
+result = recognize_table_auto_png(
+    case["input"], wireless_model=slanet, secondary_classifier=secondary, **options
+)
+assert result["comparison"] is not None and counted.calls == 1
+assert len(result["classification"]["members"]) == 2
+assert result["classification"]["score"] < 0.9
 case = wired["cases"][0]
 counted.calls = 0
 high = recognize_table_auto_png(case["input"], wireless_model=None, **options)

@@ -51,7 +51,7 @@ def main():
             command.add_argument("--structure-sha256", required=True)
         if name == "recognize-table-png":
             command.add_argument(
-                "--variant", choices=("slanet-plus", "slanet-1m"), default="slanet-plus"
+                "--variant", choices=("slanet-plus",), default="slanet-plus"
             )
         if name == "recognize-wired-table-png":
             command.add_argument("--no-rotated-fix", action="store_true")
@@ -83,7 +83,7 @@ def main():
     structure.add_argument("--runtime", required=True)
     structure.add_argument("--model", required=True)
     structure.add_argument("--sha256", required=True)
-    structure.add_argument("--variant", choices=("slanet-plus", "slanet-1m"), default="slanet-plus")
+    structure.add_argument("--variant", choices=("slanet-plus",), default="slanet-plus")
     structure.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     structure.add_argument("--threads", type=int, default=1)
     args = parser.parse_args()

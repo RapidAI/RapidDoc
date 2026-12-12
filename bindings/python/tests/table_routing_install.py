@@ -34,52 +34,52 @@ ensemble = recognize_table_auto_png(
 )
 assert ensemble["route"] == "wired" and ensemble["html"] == case["html"]
 assert len(ensemble["classification"]["members"]) == 2
-for variant in ["slanet-plus", "slanet-1m"]:
-    case = next(
-        v
-        for v in wireless["png_cases"]
-        if v["variant"] == variant and Path(v["input"]).name == "wireless.png"
-    )
-    slanet = OnnxSession(runtime, root / case["model"], case["sha256"])
-    result = recognize_table_auto_png(
-        Path(case["input"]).read_bytes(),
+variant = "slanet-plus"
+case = next(
+    v
+    for v in wireless["png_cases"]
+    if v["variant"] == variant and Path(v["input"]).name == "wireless.png"
+)
+slanet = OnnxSession(runtime, root / case["model"], case["sha256"])
+result = recognize_table_auto_png(
+    Path(case["input"]).read_bytes(),
+    wired_model=None,
+    wireless_model=slanet,
+    wireless_variant=variant,
+    **options,
+)
+assert result["route"] == result["classification"]["label"] == "wireless"
+assert result["matches"] == case["expected"]
+assert result["cell_texts"] == [
+    " ".join(case["ocr_lines"][i]["text"] for i in indices)
+    for indices in case["expected"]["cells"]
+]
+ensemble = recognize_table_auto_png(
+    case["input"],
+    wired_model=None,
+    wireless_model=slanet,
+    wireless_variant=variant,
+    secondary_classifier=secondary,
+    **options,
+)
+assert ensemble["route"] == "wireless" and ensemble["html"] == result["html"]
+blank = next(
+    v
+    for v in wireless["png_cases"]
+    if v["variant"] == variant and Path(v["input"]).name == "blank.png"
+)
+try:
+    recognize_table_auto_png(
+        blank["input"],
         wired_model=None,
         wireless_model=slanet,
         wireless_variant=variant,
         **options,
     )
-    assert result["route"] == result["classification"]["label"] == "wireless"
-    assert result["matches"] == case["expected"]
-    assert result["cell_texts"] == [
-        " ".join(case["ocr_lines"][i]["text"] for i in indices)
-        for indices in case["expected"]["cells"]
-    ]
-    ensemble = recognize_table_auto_png(
-        case["input"],
-        wired_model=None,
-        wireless_model=slanet,
-        wireless_variant=variant,
-        secondary_classifier=secondary,
-        **options,
-    )
-    assert ensemble["route"] == "wireless" and ensemble["html"] == result["html"]
-    blank = next(
-        v
-        for v in wireless["png_cases"]
-        if v["variant"] == variant and Path(v["input"]).name == "blank.png"
-    )
-    try:
-        recognize_table_auto_png(
-            blank["input"],
-            wired_model=None,
-            wireless_model=slanet,
-            wireless_variant=variant,
-            **options,
-        )
-    except RapidDocError as e:
-        assert e.code == blank["expected_error"]
-    else:
-        raise AssertionError("bad blank structure became successful routed table")
+except RapidDocError as e:
+    assert e.code == blank["expected_error"]
+else:
+    raise AssertionError("bad blank structure became successful routed table")
 print(
-    "Installed wheel: Paddle and Paddle+Qanything→UNET/SLANet-plus/SLANet-1m routing, unused-model isolation and blank errors passed"
+    "Installed wheel: Paddle and Paddle+Qanything→UNET/SLANet-plus routing, unused-model isolation and blank errors passed"
 )

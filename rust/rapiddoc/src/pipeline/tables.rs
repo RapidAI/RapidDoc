@@ -864,15 +864,13 @@ impl Engine {
             }
             Ok((json!(html), grid))
         } else {
-            let variant = match variant {
-                "slanet-plus" => Structure::SlanetPlus,
-                "slanet-1m" => Structure::Slanet1m,
-                _ => return Err(error("Unsupported table structure variant")),
-            };
+            if variant != "slanet-plus" {
+                return Err(error("Unsupported table structure variant"));
+            }
             let started = std::time::Instant::now();
             let structure = self
                 .models
-                .with_lazy(role, resolve, |m| m.table_structure_png(&png, variant))?;
+                .with_lazy(role, resolve, |m| m.table_structure_png(&png, Structure::SlanetPlus))?;
             timings.add("table_slanet_structure", started, 1);
             let boxes = structure
                 .cell_bboxes

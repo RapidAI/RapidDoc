@@ -428,7 +428,6 @@ pub(super) fn decode_table_structure_json(
     dictionary: String,
     width: usize,
     height: usize,
-    plus: bool,
 ) -> PyResult<String> {
     py.detach(move || {
         let labels = rapiddoc_inference::table_structure::alphabet(&dictionary)?;
@@ -444,11 +443,7 @@ pub(super) fn decode_table_structure_json(
             &labels,
             width,
             height,
-            if plus {
-                rapiddoc_inference::table_structure::Variant::SlanetPlus
-            } else {
-                rapiddoc_inference::table_structure::Variant::Slanet1m
-            },
+            rapiddoc_inference::table_structure::Variant::SlanetPlus,
         )?)
     })
     .map_err(|e| python_error(py, e))

@@ -59,7 +59,7 @@ def main():
     pre=TablePreprocess();opts=ort.SessionOptions();opts.intra_op_num_threads=1;opts.log_severity_level=3
     for model in models:
         sess=ort.InferenceSession(str(ROOT/model['model']),sess_options=opts,providers=['CPUExecutionProvider'])
-        kind=ModelType.SLANETPLUS if model['variant']=='slanet-plus'else ModelType.SLANET1M
+        kind=ModelType.SLANETPLUS
         decoder=TableLabelDecode(sess.get_modelmeta().custom_metadata_map['character'].splitlines(),dict(model_type=kind))
         for old in model['png_cases']:
             path=ROOT/old['input'];rgb=np.asarray(Image.open(path).convert('RGB'));h,w=rgb.shape[:2];bgr=rgb[:,:,::-1].copy()
@@ -73,6 +73,6 @@ def main():
             result=[list(v)for v in zip(*[[r[0],normalize_table_ocr_text(r[1][0]),r[1][1]]for r in ocr])]if ocr else[]
             pipelines.append(dict(**common,expected=process(structure,result,w,h)if result else None,structure=structure if result else None,ocr_result=norm(result)))
     refs=['rapid_doc/model/table/rapid_table_self/table_matcher/main.py','rapid_doc/model/table/rapid_table_self/utils/utils.py','rapid_doc/model/table/rapid_table_self/main.py']
-    write_json(target,dict(geometry=geometry,assembled=assembled,runs=runs,real=real,pipelines=pipelines,sources={p:digest((ROOT/p).read_bytes())for p in refs},det_model=full['det_model'],det_sha256=full['det_sha256'],rec_model=full['rec_model'],rec_sha256=full['rec_sha256'],scope='Actual legacy TableMatch geometry/raw HTML/logic points and real SLANet-plus/1m CPU models. Supplied-OCR and real OCR composition listed separately; blank OCR skips network. No final BeautifulSoup/CJK normalization, UNET matching, dual-model selection or full parser parity. Flat 4/8-value cell boxes, finite coordinates, bounded integer spans; strict OCR column count is intentional vs old zip truncation.'))
+    write_json(target,dict(geometry=geometry,assembled=assembled,runs=runs,real=real,pipelines=pipelines,sources={p:digest((ROOT/p).read_bytes())for p in refs},det_model=full['det_model'],det_sha256=full['det_sha256'],rec_model=full['rec_model'],rec_sha256=full['rec_sha256'],scope='Actual legacy TableMatch geometry/raw HTML/logic points and real SLANet-plus CPU model. Supplied-OCR and real OCR composition listed separately; blank OCR skips network. No final BeautifulSoup/CJK normalization, UNET matching, dual-model selection or full parser parity. Flat 4/8-value cell boxes, finite coordinates, bounded integer spans; strict OCR column count is intentional vs old zip truncation.'))
     print(f'Frozen {len(geometry)} geometry/{len(assembled)} HTML+logic/{len(runs)} format→match; {len(real)} real structures/{len(pipelines)} CPU OCR compositions')
 if __name__=='__main__':main()

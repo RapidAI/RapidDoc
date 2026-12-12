@@ -24,9 +24,7 @@ default_params = {
 ocr_engine = RapidOCR(params=default_params)
 
 input_args = RapidTableInput(
-    # model_type=ModelType.SLANET1M,
     # engine_type=TableEngineType.OPENVINO
-    # model_dir_or_path=r"D:\CodeProjects\doc\RapidAI\models\table\slanet-1m.onnx"
     # model_dir_or_path=r"D:\CodeProjects\doc\RapidAI\models\table\ch_ppstructure_mobile_v2_SLANet.onnx"
 
     model_type= ModelType.SLANETPLUS,

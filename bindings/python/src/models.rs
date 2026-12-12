@@ -67,7 +67,7 @@ impl OnnxSession {
         })
         .map_err(|error| python_error(py, error))
     }
-    /// 显式指定模型变体，防止把 SLANet 的 bbox 当作 plus 坐标回缩。
+    /// Decode the SLANet-plus model's cell coordinates.
     #[pyo3(signature=(data,variant="slanet-plus",legacy_coordinates=false))]
     fn table_structure_png_json(
         &self,
@@ -76,21 +76,15 @@ impl OnnxSession {
         variant: &str,
         legacy_coordinates: bool,
     ) -> PyResult<String> {
-        let variant = match variant {
-            "slanet-plus" => rapiddoc_inference::table_structure::Variant::SlanetPlus,
-            "slanet-1m" => rapiddoc_inference::table_structure::Variant::Slanet1m,
-            _ => {
-                return Err(PyValueError::new_err(
-                    "variant must be slanet-plus or slanet-1m",
-                ))
-            }
-        };
+        if variant != "slanet-plus" {
+            return Err(PyValueError::new_err("variant must be slanet-plus"));
+        }
         py.detach(move || {
             let mut model = self.model.lock().map_err(|_| rapiddoc_core::Error {
                 code: rapiddoc_core::ErrorCode::RuntimeUnavailable,
                 message: "ONNX 会话锁已损坏".into(),
             })?;
-            let structure=model.table_structure_png(&data, variant)?;
+            let structure=model.table_structure_png(&data, rapiddoc_inference::table_structure::Variant::SlanetPlus)?;
             if legacy_coordinates {
                 let cells=structure.cell_bboxes.iter().map(|b|b.iter().map(|v|f64::from(*v)).collect::<Vec<_>>()).collect::<Vec<_>>();
                 serialize(&serde_json::json!({"tokens":structure.tokens,"confidence":structure.confidence,"cell_bboxes":cells}))

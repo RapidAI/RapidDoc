@@ -60,7 +60,6 @@ for case in fixture["decode_cases"]:
             case["dictionary"],
             case["width"],
             case["height"],
-            case["variant"] == "slanet-plus",
         )
     )
     compare(value, case, case["variant"])
@@ -72,15 +71,6 @@ for case in fixture["models"]:
     )
     for png in case["png_cases"]:
         compare(model.table_structure_png(png["input"], variant=case["variant"]), png, png["input"])
-    try:
-        model.table_structure_png(
-            case["png_cases"][0]["input"],
-            variant="slanet-1m" if case["variant"] == "slanet-plus" else "slanet-plus",
-        )
-    except RapidDocError as error:
-        assert error.code == "unsupported"
-    else:
-        raise AssertionError("wrong model variant accepted")
 case = fixture["models"][0]
 command = [
     sys.executable,
@@ -101,5 +91,5 @@ command = [
 result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=True)
 compare(json.loads(result.stdout), case["png_cases"][0], "CLI")
 print(
-    "Installed wheel: 7 table preprocessing cases bit-exact, 2 sequence contracts and 6 SLANet/plus PNG structures match"
+    "Installed wheel: 7 table preprocessing cases bit-exact, 1 sequence contract and 3 SLANet-plus PNG structures match"
 )

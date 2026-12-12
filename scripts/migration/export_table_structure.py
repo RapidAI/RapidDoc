@@ -1,4 +1,4 @@
-"""导出 SLANet 两变体的前处理、EOS/重复 token 和真实 PNG 结构合同。"""
+"""导出 SLANet -plus的前处理、EOS/重复 token 和真实 PNG 结构合同。"""
 import numpy as np
 import onnxruntime as ort
 from PIL import Image,ImageDraw,ImageFont
@@ -31,26 +31,25 @@ def main():
                 draw.line((240,84,240,228),fill="black",width=2)
         path=output/f"{name}.png";image.save(path);pngs.append(path)
     synthetic=[];models=[]
-    for variant,path,kind,d in [
-        ("slanet-plus","rapid_doc/model/table/rapid_table_self/models/slanet-plus.onnx",ModelType.SLANETPLUS,8),
-        ("slanet-1m","rapid_doc/resources/slanet-1m.onnx",ModelType.SLANET1M,4),
-    ]:
-        opts=ort.SessionOptions();opts.intra_op_num_threads=1;opts.log_severity_level=3
-        session=ort.InferenceSession(str(ROOT/path),sess_options=opts,providers=["CPUExecutionProvider"])
-        dictionary=session.get_modelmeta().custom_metadata_map["character"];decoder=TableLabelDecode(dictionary.splitlines(),dict(model_type=kind))
-        inputs=[]
-        for png in pngs:
-            bgr=np.asarray(Image.open(png))[:,:,::-1].copy();tensors,shapes=pre([bgr]);pred=session.run(None,{session.get_inputs()[0].name:np.array(tensors)})
-            structures,bboxes=decoder(pred[0],pred[1],shapes,[bgr])
-            inputs.append(dict(input=str(png),tokens=structures[0][0],confidence=structures[0][1],cell_bboxes=bboxes[0].tolist()))
-        models.append(dict(variant=variant,model=path,sha256=digest((ROOT/path).read_bytes()),png_cases=inputs))
-        dictionary="<tbody>\n</tbody>\n<tr>\n</tr>\n<td>";decoder=TableLabelDecode(dictionary.splitlines(),dict(model_type=kind))
-        labels=decoder.character;sequence=["eos","sos","<tbody>","<tr>","<td></td>","<td></td>","</tr>","</tbody>","eos","<td></td>"]
-        prob=np.zeros((1,len(sequence),len(labels)),np.float32);bbox=np.zeros((1,len(sequence),d),np.float32)
-        for index,token in enumerate(sequence):prob[0,index,labels.index(token)]=.9
-        bbox[0,5]=np.array([.1,.2,.4,.5]if d==4 else[.1,.2,.4,.2,.4,.5,.1,.5],np.float32)
-        structs,boxes=decoder(bbox.copy(),prob,np.array([[240,480,488/480,488/480,488,488]]),[np.zeros((240,480,3),np.uint8)])
-        synthetic.append(dict(variant=variant,dictionary=dictionary,bbox_shape=list(bbox.shape),bbox_values=bbox.ravel().tolist(),prob_shape=list(prob.shape),prob_values=prob.ravel().tolist(),width=480,height=240,tokens=structs[0][0],confidence=structs[0][1],cell_bboxes=boxes[0].tolist()))
+    variant = "slanet-plus"
+    path = "rapid_doc/model/table/rapid_table_self/models/slanet-plus.onnx"
+    kind = ModelType.SLANETPLUS
+    opts=ort.SessionOptions();opts.intra_op_num_threads=1;opts.log_severity_level=3
+    session=ort.InferenceSession(str(ROOT/path),sess_options=opts,providers=["CPUExecutionProvider"])
+    dictionary=session.get_modelmeta().custom_metadata_map["character"];decoder=TableLabelDecode(dictionary.splitlines(),dict(model_type=kind))
+    inputs=[]
+    for png in pngs:
+        bgr=np.asarray(Image.open(png))[:,:,::-1].copy();tensors,shapes=pre([bgr]);pred=session.run(None,{session.get_inputs()[0].name:np.array(tensors)})
+        structures,bboxes=decoder(pred[0],pred[1],shapes,[bgr])
+        inputs.append(dict(input=str(png),tokens=structures[0][0],confidence=structures[0][1],cell_bboxes=bboxes[0].tolist()))
+    models.append(dict(variant=variant,model=path,sha256=digest((ROOT/path).read_bytes()),png_cases=inputs))
+    dictionary="<tbody>\n</tbody>\n<tr>\n</tr>\n<td>";decoder=TableLabelDecode(dictionary.splitlines(),dict(model_type=kind))
+    labels=decoder.character;sequence=["eos","sos","<tbody>","<tr>","<td></td>","<td></td>","</tr>","</tbody>","eos","<td></td>"]
+    prob=np.zeros((1,len(sequence),len(labels)),np.float32);bbox=np.zeros((1,len(sequence),8),np.float32)
+    for index,token in enumerate(sequence):prob[0,index,labels.index(token)]=.9
+    bbox[0,5]=np.array([.1,.2,.4,.2,.4,.5,.1,.5],np.float32)
+    structs,boxes=decoder(bbox.copy(),prob,np.array([[240,480,488/480,488/480,488,488]]),[np.zeros((240,480,3),np.uint8)])
+    synthetic.append(dict(variant=variant,dictionary=dictionary,bbox_shape=list(bbox.shape),bbox_values=bbox.ravel().tolist(),prob_shape=list(prob.shape),prob_values=prob.ravel().tolist(),width=480,height=240,tokens=structs[0][0],confidence=structs[0][1],cell_bboxes=boxes[0].tolist()))
     write_json(ROOT/"build/migration/table-structure.json",dict(preprocess_cases=cases,models=models,decode_cases=synthetic))
-    print(f"Exported {len(cases)} table preprocessing cases, 2 sequence contracts and 6 PNG structure baselines")
+    print(f"Exported {len(cases)} table preprocessing cases, 1 sequence contract and 3 PNG structure baselines")
 if __name__=="__main__":main()

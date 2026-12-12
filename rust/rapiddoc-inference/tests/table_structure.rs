@@ -14,14 +14,14 @@ fn repeated_cells_are_not_ctc_collapsed_and_eos_terminates() {
     values[2 * labels.len() + labels.len() - 1] = 0.99;
     values[3 * labels.len() + td] = 0.9;
     let bbox = TensorOutput {
-        shape: vec![1, 4, 4],
-        values: vec![0.1; 16],
+        shape: vec![1, 4, 8],
+        values: vec![0.1; 32],
     };
     let prob = TensorOutput {
         shape: vec![1, 4, labels.len() as i64],
         values,
     };
-    let output = decode(&bbox, &prob, &labels, 200, 100, Variant::Slanet1m).unwrap();
+    let output = decode(&bbox, &prob, &labels, 200, 100, Variant::SlanetPlus).unwrap();
     assert_eq!(output.cell_bboxes.len(), 2);
     assert_eq!(
         output
@@ -35,18 +35,22 @@ fn repeated_cells_are_not_ctc_collapsed_and_eos_terminates() {
 }
 
 #[test]
-fn empty_structure_and_wrong_variant_fail_instead_of_nan_or_wrong_coordinates() {
+fn empty_structure_and_wrong_coordinate_shape_fail_instead_of_nan_or_wrong_coordinates() {
     let labels = alphabet("<td></td>").unwrap();
     let bbox = TensorOutput {
         shape: vec![1, 2, 4],
         values: vec![0.; 8],
+    };
+    let valid_bbox = TensorOutput {
+        shape: vec![1, 2, 8],
+        values: vec![0.; 16],
     };
     let prob = TensorOutput {
         shape: vec![1, 2, labels.len() as i64],
         values: vec![0.; 2 * labels.len()],
     };
     assert_eq!(
-        decode(&bbox, &prob, &labels, 200, 100, Variant::Slanet1m)
+        decode(&valid_bbox, &prob, &labels, 200, 100, Variant::SlanetPlus)
             .err()
             .unwrap()
             .code,

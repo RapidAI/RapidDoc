@@ -439,9 +439,7 @@ impl Engine {
                 r.table_variant.as_str(),
                 "unet"
                     | "slanet-plus"
-                    | "slanet-1m"
                     | "unet-slanet-plus"
-                    | "unet-slanet-1m"
                     | "unet-table-transformer"
                     | "table-transformer"
                     | "lynxtsr"

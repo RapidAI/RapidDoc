@@ -43,39 +43,39 @@ def main():
         w=[rng.choice(pool)for _ in range(rng.randrange(0,35))];l=[rng.choice(pool)for _ in range(rng.randrange(0,35))]
         texts=[rng.choice(pool)for _ in range(rng.randrange(0,25))]
         cases.append(contract(f'random-{i}',texts,table(w,header=i%9==0),table(l,True)))
-    # 已冻结的实际 UNET 和两种 SLANet 输出，对同一张图应用旧 selector。
+    # 已冻结的实际 UNET 和 SLANet-plus 输出，对同一张图应用旧 selector。
     wired=json.loads((ROOT/'build/migration/wired-pipeline.json').read_text())
     wireless=json.loads((ROOT/'build/migration/table-match.json').read_text())
-    for variant in ['slanet-plus','slanet-1m']:
-        for name in ['wired','wireless']:
-            w=next(v for v in wired['cases']if Path(v['input']).name==name+'.png')
-            l=next(v for v in wireless['png_cases']if v['variant']==variant and Path(v['input']).name==name+'.png')
-            # SLANet 的规范 HTML 由冻结 token/文字在纯 Python 参考中构建。
-            texts=[' '.join(l['ocr_lines'][i]['text']for i in indices)for indices in l['expected']['cells']]
-            # 先填 token，再规范化为 Rust renderer 的 table/tr/td 格式。
-            tokens=l['structure']['tokens'];idx=0;parts=[];pending=False
-            for token in tokens:
-                if token=='<td></td>':parts.append('<td>'+escape(texts[idx])+'</td>');idx+=1
-                elif token.startswith('<td'):
-                    parts.append(token);pending=True
-                    if token.endswith('>'):parts.append(escape(texts[idx]));idx+=1;pending=False
-                elif pending:
-                    parts.append(token)
-                    if token.endswith('>'):parts.append(escape(texts[idx]));idx+=1;pending=False
-                else:parts.append(token)
-            assert idx==len(texts)
-            soup=BeautifulSoup(''.join(parts),'html.parser');canonical=['<table>\n']
-            for row in soup.find_all('tr'):
-                canonical.append('<tr>')
-                for cell in row.find_all(['td','th'],recursive=False):
-                    canonical.append('<td')
-                    for attr in ['rowspan','colspan']:
-                        value=int(cell.get(attr,1))
-                        if value>1:canonical.append(f' {attr}="{value}"')
-                    canonical.extend(['>',escape(cell.get_text()).replace('\r\n','\n').replace('\n','<br/>'),'</td>'])
-                canonical.append('</tr>\n')
-            canonical.append('</table>')
-            cases.append(contract(f'actual-{variant}-{name}',[line['text']for line in l['ocr_lines']],w['html'],''.join(canonical)))
+    variant = 'slanet-plus'
+    for name in ['wired','wireless']:
+        w=next(v for v in wired['cases']if Path(v['input']).name==name+'.png')
+        l=next(v for v in wireless['png_cases']if v['variant']==variant and Path(v['input']).name==name+'.png')
+        # SLANet 的规范 HTML 由冻结 token/文字在纯 Python 参考中构建。
+        texts=[' '.join(l['ocr_lines'][i]['text']for i in indices)for indices in l['expected']['cells']]
+        # 先填 token，再规范化为 Rust renderer 的 table/tr/td 格式。
+        tokens=l['structure']['tokens'];idx=0;parts=[];pending=False
+        for token in tokens:
+            if token=='<td></td>':parts.append('<td>'+escape(texts[idx])+'</td>');idx+=1
+            elif token.startswith('<td'):
+                parts.append(token);pending=True
+                if token.endswith('>'):parts.append(escape(texts[idx]));idx+=1;pending=False
+            elif pending:
+                parts.append(token)
+                if token.endswith('>'):parts.append(escape(texts[idx]));idx+=1;pending=False
+            else:parts.append(token)
+        assert idx==len(texts)
+        soup=BeautifulSoup(''.join(parts),'html.parser');canonical=['<table>\n']
+        for row in soup.find_all('tr'):
+            canonical.append('<tr>')
+            for cell in row.find_all(['td','th'],recursive=False):
+                canonical.append('<td')
+                for attr in ['rowspan','colspan']:
+                    value=int(cell.get(attr,1))
+                    if value>1:canonical.append(f' {attr}="{value}"')
+                canonical.extend(['>',escape(cell.get_text()).replace('\r\n','\n').replace('\n','<br/>'),'</td>'])
+            canonical.append('</tr>\n')
+        canonical.append('</table>')
+        cases.append(contract(f'actual-{variant}-{name}',[line['text']for line in l['ocr_lines']],w['html'],''.join(canonical)))
     write_json(ROOT/'build/migration/table-quality.json',dict(cases=cases,source_sha256=digest((ROOT/'rapid_doc/model/table/utils.py').read_bytes())))
     print(f'Exported {len(cases)} table-quality decisions and metrics')
 if __name__=='__main__':main()

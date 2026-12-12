@@ -344,11 +344,6 @@
       "path": "rapid_doc/resources/rapid_orientation.onnx",
       "sha256": "2f62c9bfb830a0b417241269fde7ef2d0ad5446c0ed2b8af33b1f6543545e8e2",
       "size": 6783084
-    },
-    {
-      "path": "rapid_doc/resources/slanet-1m.onnx",
-      "sha256": "53099b464f7e62e60f45cd7889ef8997247ebab1cd567a00b74a059e08cc605d",
-      "size": 7671903
     }
   ],
   "scope": {

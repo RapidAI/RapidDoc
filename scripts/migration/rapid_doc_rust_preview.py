@@ -247,11 +247,11 @@ def match_legacy_slanet_table(structure,ocr_result,*,width,height):
 
 
 def recognize_legacy_slanet_raw_png(source,ocr_result,*,structure_model=None,variant='slanet-plus',detector=None,recognizer=None,fill_images=(),formulas=(),skip_text_in_image=True,inline_delimiters=('$','$'),batch_size=6):
-    """已定方向的旧模型输入→SLANet/1m结构网络→旧matcher raw HTML，不做最终HTML归一化。
+    """已定方向的旧模型输入→SLANet-plus 结构网络→旧matcher raw HTML，不做最终HTML归一化。
 
     全图OCR回退后仍空时不调用结构模型；不支持UNET/分类器/双模型仲裁。
     """
-    if variant not in ('slanet-plus','slanet-1m'):raise ValueError('invalid legacy SLANet variant')
+    if variant != 'slanet-plus':raise ValueError('invalid legacy SLANet variant')
     payload=prepare_table_model_input_png(source,ocr_result,detector=detector,recognizer=recognizer,fill_images=fill_images,formulas=formulas,skip_text_in_image=skip_text_in_image,inline_delimiters=inline_delimiters,batch_size=batch_size)
     if not payload['can_infer']:return dict(raw_html=None,structure=None,match=None,full_ocr_used=payload['full_ocr_used'])
     if not callable(getattr(structure_model,'table_structure_legacy_png',None)):raise ValueError('legacy SLANet structure model is required')
@@ -1012,7 +1012,7 @@ def recognize_legacy_table_auto_png(source,ocr_result,*,classifier=None,wired_mo
     """
     if type(use_compare_table)is not bool:raise ValueError('use_compare_table must be bool')
     if isinstance(cls_conf_threshold,bool)or not isinstance(cls_conf_threshold,(int,float))or not math.isfinite(cls_conf_threshold)or not 0<=cls_conf_threshold<=1:raise ValueError('invalid classifier confidence threshold')
-    if wireless_variant not in ('slanet-plus','slanet-1m'):raise ValueError('invalid legacy SLANet variant')
+    if wireless_variant != 'slanet-plus':raise ValueError('invalid legacy SLANet variant')
     if classifier_output_type not in (None,'probabilities','logits'):raise ValueError('invalid classifier output type')
     payload=prepare_table_model_input_png(source,ocr_result,detector=detector,recognizer=recognizer,fill_images=fill_images,
         formulas=formulas,skip_text_in_image=skip_text_in_image,inline_delimiters=inline_delimiters,batch_size=batch_size)
@@ -1270,7 +1270,7 @@ def parse_pdf_models(source,*,layout_model=None,detector=None,recognizer=None,ta
 
     off 使用布局模型；rule/rule_plus_s 接入完整原生全文，native_only 可不传布局模型。
     按实际回退、补充与OCR/表格/公式任务延迟要求模型，缺失时报错。
-    table_variant可选unet、slanet-plus/1m或unet-slanet-plus/1m；双模型用classifier/secondary_classifier及wired_model。
+    table_variant可选unet、slanet-plus 或 unet-slanet-plus；双模型用classifier/secondary_classifier及wired_model。
     use_rule_table=True 内置完整原生区域恢复，显式native_table_recoverer可覆盖。
     原生模式保留全文阅读顺序；完整原生输出进入现有OCR/Markdown/资产链。
     不含seal、checkbox或Office；默认无空格补识别器。
@@ -1282,7 +1282,7 @@ def parse_pdf_models(source,*,layout_model=None,detector=None,recognizer=None,ta
         if type(value)is not bool:raise ValueError('document flags must be bool')
     for name,value,bound in [('max_pages',max_pages,256),('max_pixels',max_pixels,16_000_000),('max_total_pixels',max_total_pixels,128_000_000)]:
         if type(value)is not int or not 1<=value<=bound:raise ValueError(f'{name} must be 1..{bound}')
-    if table_variant not in ('slanet-plus','slanet-1m','unet','unet-slanet-plus','unet-slanet-1m'):raise ValueError('invalid legacy table variant')
+    if table_variant not in ('slanet-plus','unet','unet-slanet-plus'):raise ValueError('invalid legacy table variant')
     if isinstance(cls_conf_threshold,bool)or not isinstance(cls_conf_threshold,(int,float))or not math.isfinite(cls_conf_threshold)or not 0<=cls_conf_threshold<=1:raise ValueError('invalid classifier confidence threshold')
     if isinstance(rule_table_score_threshold,bool)or not isinstance(rule_table_score_threshold,(int,float))or not math.isfinite(rule_table_score_threshold)or not 0<=rule_table_score_threshold<=1:raise ValueError('invalid native table score threshold')
     if native_table_recoverer is not None and not callable(getattr(native_table_recoverer,'recover_table',None)):raise TypeError('native recoverer must implement recover_table')
@@ -1898,7 +1898,7 @@ def _validate_page_options(layout_threshold,min_confidence,cls_conf_threshold,wi
     for name,value in [('layout_threshold',layout_threshold),('min_confidence',min_confidence),('cls_conf_threshold',cls_conf_threshold)]:
         if not isinstance(value,(int,float))or not math.isfinite(value)or not 0<=value<=1:
             raise ValueError(name+" must be finite and within [0, 1]")
-    if wireless_variant not in ('slanet-plus','slanet-1m')or classifier_output_type not in (None,'probabilities','logits'):
+    if wireless_variant != 'slanet-plus'or classifier_output_type not in (None,'probabilities','logits'):
         raise ValueError("invalid table model variant/output type")
 
 

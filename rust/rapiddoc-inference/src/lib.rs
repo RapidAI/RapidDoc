@@ -197,7 +197,7 @@ impl Model {
             .custom("character")
             .ok_or_else(|| error(ErrorCode::Unsupported, "模型没有character元数据"))
     }
-    /// 显式 SLANet 变体的 PNG 结构识别，不代替分类、UNET 或单元格 OCR matcher。
+    /// SLANet-plus PNG 结构识别，不代替分类、UNET 或单元格 OCR matcher。
     pub fn table_structure_png(
         &mut self,
         bytes: &[u8],

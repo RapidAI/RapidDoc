@@ -1,4 +1,4 @@
-//! SLANet / SLANet-plus BGR 前处理和序列解码；尚不匹配单元格 OCR 文字。
+//! SLANet-plus BGR 前处理和序列解码；尚不匹配单元格 OCR 文字。
 use crate::{
     preprocess::{check_size, resize_linear, PreparedTensor},
     TensorOutput,
@@ -9,7 +9,6 @@ use serde::Serialize;
 #[derive(Clone, Copy)]
 pub enum Variant {
     SlanetPlus,
-    Slanet1m,
 }
 
 #[derive(Serialize)]
@@ -119,15 +118,14 @@ pub fn decode(
     {
         return Err(error(ErrorCode::InvalidInput, "结构解码尺寸或字典无效"));
     }
-    let d = match variant {
+    let coordinates = match variant {
         Variant::SlanetPlus => 8,
-        Variant::Slanet1m => 4,
     };
     if bboxes.shape.len() != 3
         || probabilities.shape.len() != 3
         || bboxes.shape[0] != 1
         || probabilities.shape[0] != 1
-        || bboxes.shape[2] != d
+        || bboxes.shape[2] != coordinates as i64
         || probabilities.shape[2] != labels.len() as i64
         || bboxes.shape[1] != probabilities.shape[1]
         || bboxes.shape[1] <= 0
@@ -139,8 +137,7 @@ pub fn decode(
         ));
     }
     let steps = bboxes.shape[1] as usize;
-    let d = d as usize;
-    if bboxes.values.len() != steps * d
+    if bboxes.values.len() != steps * coordinates
         || probabilities.values.len() != steps * labels.len()
         || bboxes.values.iter().any(|v| !v.is_finite())
         || probabilities
@@ -172,16 +169,14 @@ pub fn decode(
         }
         let token = &labels[index];
         if matches!(token.as_str(), "<td>" | "<td" | "<td></td>") {
-            let mut bbox = bboxes.values[step * d..(step + 1) * d].to_vec();
+            let mut bbox = bboxes.values[step * coordinates..(step + 1) * coordinates].to_vec();
             for (coordinate, v) in bbox.iter_mut().enumerate() {
                 *v *= if coordinate % 2 == 0 {
                     width as f32
                 } else {
                     height as f32
                 };
-                if matches!(variant, Variant::SlanetPlus) {
-                    *v *= if coordinate % 2 == 0 { sx } else { sy };
-                }
+                *v *= if coordinate % 2 == 0 { sx } else { sy };
                 if !v.is_finite() {
                     return Err(error(ErrorCode::InvalidInput, "结构 bbox 缩放后非有限"));
                 }

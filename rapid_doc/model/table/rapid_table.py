@@ -18,7 +18,6 @@ from rapid_doc.utils.ocr_utils import points_to_bbox, bbox_to_points
 
 _COMBINED_WIRELESS_MODELS = {
     ModelType.UNET_SLANET_PLUS: ModelType.SLANETPLUS,
-    ModelType.UNET_SLANET1M: ModelType.SLANET1M,
     ModelType.UNET_UNITABLE: ModelType.UNITABLE,
     ModelType.UNET_TATR: ModelType.TABLE_TRANSFORMER,
 }
