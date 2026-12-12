@@ -329,12 +329,6 @@ def recover_layout_text(pages, pdf_pages, scales, model_manager, ocr_config, ima
         else:
             lines = list(_native_lines(pdf_page, scale))
 
-        anchors = [(_bounds(item["poly"]), item["original_order"]) for item in layout
-                   if item["category_id"] not in (CategoryId.OcrText, CategoryId.Abandon)
-                   and item.get("original_order") is not None and item["original_order"] >= 0]
-        text_anchors = [(_bounds(item["poly"]), item["original_order"]) for item in layout
-                        if item["category_id"] == CategoryId.Text
-                        and item.get("original_order") is not None and item["original_order"] >= 0]
         # Image-only table fallbacks have no text to duplicate.
         regions = [_bounds(item["poly"]) for item in layout
                    if item["category_id"] != CategoryId.ImageBody
@@ -395,48 +389,60 @@ def recover_layout_text(pages, pdf_pages, scales, model_manager, ocr_config, ima
         if rule_layout:
             continue
         if needs_ocr:
-            missing = [(box, line) for box, line in missing if _has_foreground_ink(image, box)]
-        groups = _paragraphs(missing, join_fragments=needs_ocr)
-        existing_items = len(layout)
-        text_regions.extend(
-            (min(box[0] for box, _ in group), min(box[1] for box, _ in group),
-             max(box[2] for box, _ in group), max(box[3] for box, _ in group))
-            for group in groups if len(group) > 1
-        )
-        for group in groups:
-            boxes, group_lines = zip(*group)
-            box = (min(b[0] for b in boxes), min(b[1] for b in boxes),
-                   max(b[2] for b in boxes), max(b[3] for b in boxes))
-            order = _reading_order(box, anchors, text_anchors)
-            if needs_ocr:
-                h, w = image.shape[:2]
-                spans = get_ocr_result_list(
-                    group_lines, (0, 0, 0, 0, w, h, w, h), True, image, page["lang"], "text", order,
-                )
-            else:
-                spans = [
-                    {"category_id": CategoryId.OcrText, "poly": _poly(bounds), "score": 1.0,
-                     "text": text, "docvortex_native_text": True, "original_order": order,
-                     "original_label": "text"}
-                    for bounds, text in group
-                ]
-            if spans:
-                media_regions = [_bounds(item['poly']) for item in layout
-                                 if item['category_id'] in (CategoryId.ImageBody, CategoryId.TableBody)]
-                if len(group) == 1 and box not in boundary_boxes and not _between_layout_blocks(box, text_regions, media_regions):
-                    for span in spans:
-                        span["unassigned_text"] = True
-                    layout.extend(spans)
-                    continue
-                for span in spans:
-                    span["layout_recovered_text"] = True
-                layout.append({"category_id": CategoryId.Text, "poly": _poly(box), "score": 1.0,
-                               "original_label": "text", "original_order": order})
-                layout.extend(spans)
-        if needs_ocr:
-            additions = {id(item) for item in layout[existing_items:]} if replaced else set()
+            h, w = image.shape[:2]
+            crops = [line for box, line in missing if _has_foreground_ink(image, box)]
+            spans = get_ocr_result_list(
+                crops, (0, 0, 0, 0, w, h, w, h), True, image, page["lang"], "text",
+            )
+            for span in spans:
+                span["pending_layout_recovery"] = True
+            layout.extend(spans)
+            additions = {id(span) for span in spans} if replaced else set()
             scanned_pages.append((page, lines, replaced, additions))
+        else:
+            spans = [
+                {"category_id": CategoryId.OcrText, "poly": _poly(box), "score": 1.0,
+                 "text": text, "docvortex_native_text": True, "original_label": "text"}
+                for box, text in missing
+            ]
+            layout.extend(_recovered_paragraphs(layout, spans, boundary_boxes=boundary_boxes))
     return scanned_pages, image_ocr
+
+
+def _recovered_paragraphs(layout, spans, *, join_fragments=False, boundary_boxes=()):
+    anchors = [(_bounds(item["poly"]), item["original_order"]) for item in layout
+               if item["category_id"] not in (CategoryId.OcrText, CategoryId.Abandon)
+               and item.get("original_order") is not None and item["original_order"] >= 0]
+    text_anchors = [(_bounds(item["poly"]), item["original_order"]) for item in layout
+                    if item["category_id"] == CategoryId.Text
+                    and item.get("original_order") is not None and item["original_order"] >= 0]
+    text_regions = [_bounds(item["poly"]) for item in layout
+                    if item["category_id"] in (CategoryId.Title, CategoryId.Text)]
+    media_regions = [_bounds(item["poly"]) for item in layout
+                     if item["category_id"] in (CategoryId.ImageBody, CategoryId.TableBody)]
+    groups = _paragraphs([(_bounds(span["poly"]), span) for span in spans],
+                         join_fragments=join_fragments)
+    paragraphs = []
+    for group in groups:
+        boxes, lines = zip(*group)
+        box = (min(b[0] for b in boxes), min(b[1] for b in boxes),
+               max(b[2] for b in boxes), max(b[3] for b in boxes))
+        paragraphs.append((box, lines))
+        if len(lines) > 1:
+            text_regions.append(box)
+    additions = []
+    for box, lines in paragraphs:
+        order = _reading_order(box, anchors, text_anchors)
+        unassigned = (len(lines) == 1 and box not in boundary_boxes
+                      and not _between_layout_blocks(box, text_regions, media_regions))
+        if not unassigned:
+            additions.append({"category_id": CategoryId.Text, "poly": _poly(box), "score": 1.0,
+                              "original_label": "text", "original_order": order})
+        for span in lines:
+            span["original_order"] = order
+            span["unassigned_text" if unassigned else "layout_recovered_text"] = True
+            additions.append(span)
+    return additions
 
 
 def recover_unread_body_lines(scanned_pages, recognize, ocr_config):
@@ -458,8 +464,18 @@ def recover_unread_body_lines(scanned_pages, recognize, ocr_config):
         if rejected:
             layout[:] = [item for item in layout if id(item) not in additions
                          or not _covered(_bounds(item['poly']), rejected)]
+        # Form regions only once the recognizer has confirmed the line boxes.
+        recognized_lines = []
+        existing = []
+        for item in layout:
+            if not item.pop("pending_layout_recovery", False):
+                existing.append(item)
+            elif item["category_id"] == CategoryId.OcrText and item.get("text", "").strip():
+                recognized_lines.append(item)
+        recovered = _recovered_paragraphs(existing, recognized_lines, join_fragments=True)
+        layout[:] = existing + recovered
         if confirmed:
-            _attach_recovered_row_fragments(layout, additions)
+            _attach_recovered_row_fragments(layout, {id(item) for item in recovered})
         read = [_bounds(item["poly"]) for item in layout
                 if item["category_id"] == CategoryId.OcrText
                 and not item.get("unassigned_text") and item.get("text", "").strip()]

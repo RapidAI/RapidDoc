@@ -48,6 +48,43 @@ def test_retained_display_formula_is_not_claimed_by_overlapping_paragraph():
                "original_order": 1, "separate_display_formula": True}
     filled, remaining = fill_spans_in_blocks([text_block, formula_block], [text, formula], .5)
     assert [block["spans"] for block in filled] == [[text], [formula]]
+
+
+@pytest.mark.parametrize("owner_order,owner_windows,has_formula,goes_to_owner", [
+    (2.5, [[45, 0, 150, 80]], False, True),
+    (2.5, [[45, 0, 150, 80]], True, False),
+    (None, [[45, 0, 150, 80]], False, False),
+    (2.5, [[90, 0, 150, 80]], False, False),
+    (2.5, [[45, 0, 150, 80], [50, 0, 150, 80]], False, False),
+])
+def test_overlapping_text_blocks_prefer_a_unique_ocr_owner(
+    owner_order, owner_windows, has_formula, goes_to_owner,
+):
+    def block(box, kind, order):
+        return [*box, None, None, None, kind, None, None, kind, order]
+
+    blocks = [block([0, 0, 100, 80], "text", 1)]
+    blocks.extend(block(box, "title", 2.5) for box in owner_windows)
+    line = {"type": "text", "bbox": [60, 10, 85, 20], "content": "Label",
+            "original_order": owner_order}
+    formula = {**line, "type": "inline_equation", "content": "a=b"}
+    spans = [line, formula] if has_formula else [line]
+    filled, remaining = fill_spans_in_blocks(blocks, spans.copy(), .5)
+    assert filled[0]["spans"] == ([] if goes_to_owner else spans)
+    assert filled[1]["spans"] == ([line] if goes_to_owner else [])
+    assert not remaining
+
+
+def test_ocr_owner_preference_keeps_existing_caption_assignment_order():
+    blocks = [
+        [0, 0, 100, 80, None, None, None, "text", None, None, "text", 1],
+        [40, 0, 100, 80, None, None, None, "table_caption", None, None, "table_caption", 2],
+        [45, 0, 150, 80, None, None, None, "text", None, None, "text", 3],
+    ]
+    span = {"type": "text", "bbox": [60, 10, 85, 20], "content": "Label", "original_order": 3}
+    filled, remaining = fill_spans_in_blocks(blocks, [span], .5)
+    assert [block["spans"] for block in filled] == [[span], [], []]
+    assert not remaining
     assert remaining == []
 
 
@@ -152,6 +189,25 @@ def test_scanned_prose_keeps_media_when_recognition_does_not_confirm_it():
     page = {'layout_res': [recovered], 'ocr_res_list': []}
     recover_unread_body_lines([(page, [], [(0, media)], {id(recovered)})], None, {})
     assert page['layout_res'] == [media]
+
+
+def test_scanned_recovery_builds_paragraphs_from_recognized_lines_only():
+    def candidate(box, text, category=CategoryId.OcrText):
+        return {"category_id": category, "poly": _poly(box), "text": text,
+                "score": .95, "pending_layout_recovery": True}
+
+    page = {"layout_res": [
+        candidate((20, 0, 200, 14), "", CategoryId.LowScoreText),
+        candidate((20, 30, 110, 44), "First line"),
+        candidate((20, 51, 105, 65), "Second line"),
+        candidate((20, 70, 180, 84), "", CategoryId.LowScoreText),
+    ], "ocr_res_list": []}
+    recover_unread_body_lines([(page, [], [], set())], None, {})
+    body, *spans = page["layout_res"]
+    assert body["category_id"] == CategoryId.Text
+    assert body["poly"] == _poly((20, 30, 110, 65))
+    assert [span["text"] for span in spans] == ["First line", "Second line"]
+    assert all(span.get("layout_recovered_text") for span in spans)
 
 
 @pytest.mark.parametrize("category,field", [

@@ -5,6 +5,7 @@ from rapid_doc.utils.ocr_utils import _is_overlaps_y_exceeds_threshold, _is_over
 
 VERTICAL_SPAN_HEIGHT_TO_WIDTH_RATIO_THRESHOLD = 2
 VERTICAL_SPAN_IN_BLOCK_THRESHOLD = 0.8
+OCR_OWNER_BLOCK_TYPES = (BlockType.TEXT, BlockType.TITLE)
 
 def fill_spans_in_blocks(blocks, spans, radio):
     """将allspans中的span按位置关系，放入blocks中."""
@@ -13,7 +14,15 @@ def fill_spans_in_blocks(blocks, spans, radio):
         block[11] for block in blocks
         if block[7] == BlockType.INTERLINE_EQUATION and block[11] is not None
     }
-    for block in blocks:
+    owners = {}
+    other_text_blocks = []
+    for index, block in enumerate(blocks):
+        order = block[11]
+        if block[7] in OCR_OWNER_BLOCK_TYPES and order is not None:
+            owners[order] = (index, block[:4]) if order not in owners else None
+        elif block[7] not in OCR_OWNER_BLOCK_TYPES and span_block_type_compatible(ContentType.TEXT, block[7]):
+            other_text_blocks.append((index, block[:4]))
+    for index, block in enumerate(blocks):
         block_type = block[7]
         block_bbox = block[0:4]
         block_dict = {
@@ -27,6 +36,7 @@ def fill_spans_in_blocks(blocks, spans, radio):
             # group_id 在索引 13 位置
             block_dict['group_id'] = block[13] if len(block) > 13 else None
         block_spans = []
+        has_inline_formula = None
         for span in spans:
             if (
                 block_type == BlockType.TEXT
@@ -40,6 +50,31 @@ def fill_spans_in_blocks(blocks, spans, radio):
                 temp_radio = 0.9
             if calculate_overlap_area_in_bbox1_area_ratio(span_bbox, block_bbox) > temp_radio and span_block_type_compatible(
                     span['type'], block_type):
+                # Keep text with its OCR crop when overlapping layout blocks compete.
+                if span['type'] == ContentType.TEXT and block_type in OCR_OWNER_BLOCK_TYPES:
+                    owner = owners.get(span.get('original_order'))
+                    if owner is not None and owner[0] > index and (
+                        calculate_overlap_area_in_bbox1_area_ratio(span_bbox, owner[1]) > radio
+                    ):
+                        # A competing text block may hold a line assembled from OCR and math.
+                        if has_inline_formula is None:
+                            has_inline_formula = any(
+                                item['type'] in (ContentType.INLINE_EQUATION, ContentType.INTERLINE_EQUATION)
+                                and span_block_type_compatible(item['type'], block_type)
+                                and calculate_overlap_area_in_bbox1_area_ratio(item['bbox'], block_bbox) > radio
+                                and not (
+                                    block_type == BlockType.TEXT
+                                    and item.get('separate_display_formula')
+                                    and item.get('original_order') in display_orders
+                                )
+                                for item in spans
+                            )
+                        if not has_inline_formula and not any(
+                            index < other < owner[0]
+                            and calculate_overlap_area_in_bbox1_area_ratio(span_bbox, box) > radio
+                            for other, box in other_text_blocks
+                        ):
+                            continue
                 block_spans.append(span)
 
         block_dict['spans'] = block_spans

@@ -17,6 +17,37 @@ fn covered(line: Bounds, region: Bounds) -> bool {
     intersection(line, region) > area(line) * 0.5
 }
 
+fn between_text_blocks([left, top, right, bottom]: Bounds, regions: &[Region<'_>]) -> bool {
+    let height = bottom - top;
+    let mut above = false;
+    let mut below = false;
+    for &(r, category, _, _, _) in regions {
+        if matches!(category, 0 | 1) && right.min(r[2]) - left.max(r[0]) > 0.5 * (right - left) {
+            above |= (-height / 2. ..=height).contains(&(top - r[3]));
+            below |= (-height / 2. ..=height).contains(&(r[1] - bottom));
+            if above && below {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn repeats_recognized_text(line: Bounds, text: &str, regions: &[Region<'_>]) -> bool {
+    let text = key(text);
+    !text.is_empty() && regions.iter().any(|&(r, category, _, existing, _)| {
+        category == 15
+            && line[2].min(r[2]) - line[0].max(r[0]) > 0.6 * (line[2] - line[0]).min(r[2] - r[0])
+            && line[3].min(r[3]) - line[1].max(r[1]) > 0.6 * (line[3] - line[1]).min(r[3] - r[1])
+            && existing.is_some_and(|existing| key(existing).contains(&text))
+    })
+}
+
+fn short_figure_label(text: &str) -> bool {
+    let text = text.trim();
+    (1..=2).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_alphabetic())
+}
+
 fn conflicts_with_recognized(line: Bounds, region: Region<'_>) -> bool {
     let (bbox, category, _, content, _) = region;
     if !content.is_some_and(|text| !text.trim().is_empty()) {
@@ -269,8 +300,8 @@ pub(super) fn native_text(model: &mut Value, page: &Value, scale: f64, width: f6
             }
             if cat == 3 {
                 return label == Some("seal")
-                    || r[2] - r[0] < 0.9 * width
-                    || r[3] - r[1] < 0.9 * height;
+                    || ((r[2] - r[0] < 0.9 * width || r[3] - r[1] < 0.9 * height)
+                        && (short_figure_label(&text) || !between_text_blocks(b, &regions)));
             }
             if cat == 5 && ((b[1] < r[1] && r[1] < b[3]) || (b[1] < r[3] && r[3] < b[3])) {
                 if let Some(html) = html {
@@ -516,6 +547,22 @@ mod tests {
     }
 
     #[test]
+    fn recovery_preserves_headings_between_text_and_drops_local_repeats() {
+        let above = ([0., 0., 100., 20.], 1, None, None, None);
+        let below = ([0., 50., 100., 70.], 1, None, None, None);
+        let heading = [20., 24., 80., 44.];
+        assert!(between_text_blocks(heading, &[above, below]));
+        assert!(!between_text_blocks(heading, &[above]));
+
+        let recognized = ([20., 25., 90., 38.], 15, None, Some("Label and value"), None);
+        assert!(repeats_recognized_text(heading, "Label", &[recognized]));
+        assert!(!repeats_recognized_text(heading, "New label", &[recognized]));
+        assert!(!repeats_recognized_text([120., 24., 180., 44.], "Label", &[recognized]));
+        assert!(short_figure_label(" CD "));
+        assert!(!short_figure_label("课前预习"));
+    }
+
+    #[test]
     fn native_table_edge_only_recovers_unrepresented_text() {
         let page = json!({"blocks":[{"lines":[
             {"bbox":[5,94,45,104],"spans":[{"chars":[{"char":"𝑧 Axial"}]}]},
@@ -636,7 +683,8 @@ impl super::Engine {
             let owned = regions.iter().any(|&(r, cat, _, html, label)| {
                 covered(b, r)
                     && match cat {
-                        0 | 1 | 16 => false,
+                        1 => !(r[0] <= b[0] && r[1] <= b[1] && b[2] <= r[2] && b[3] <= r[3]),
+                        16 => false,
                         3 => label == Some("seal"),
                         5 => html.is_some_and(|s| !s.is_empty()),
                         _ => true,
@@ -659,8 +707,11 @@ impl super::Engine {
                         && (r[2] - r[0] < 0.9 * width || r[3] - r[1] < 0.9 * height)
                         && covered(b, r)
                 });
-                if figure.is_some() || body_ocr && (!in_picture || inside_text) {
-                    pending.push((b, item.points, inside_text, figure));
+                let picture_gap = in_picture && !inside_text;
+                if figure.is_some()
+                    || body_ocr && (!picture_gap || between_text_blocks(b, &regions))
+                {
+                    pending.push((b, item.points, inside_text, figure, picture_gap));
                 }
             }
         }
@@ -671,7 +722,7 @@ impl super::Engine {
             for batch in pending.chunks(6) {
                 let crops = batch
                     .iter()
-                    .map(|(_, points, _, _)| {
+                    .map(|(_, points, _, _, _)| {
                         image.crop_pixels(*points, 4_000_000).map(|crop| Image {
                             bgr: crop.bgr,
                             width: crop.width,
@@ -682,7 +733,7 @@ impl super::Engine {
                 let (items, crops): (Vec<_>, Vec<_>) = batch
                     .iter()
                     .zip(crops)
-                    .filter(|((_, _, inside, figure), crop)| {
+                    .filter(|((_, _, inside, figure, _), crop)| {
                         *inside
                             || figure.is_some()
                             || rapiddoc_inference::detection::has_foreground_ink(&crop.bgr)
@@ -694,13 +745,15 @@ impl super::Engine {
                 let recognized = self.models.with_lazy("recognizer", resolve, |model| {
                     model.recognize_images(&crops, 6)
                 })?;
-                for ((b, _, inside, figure), result) in items.into_iter().zip(recognized) {
+                for ((b, _, inside, figure, picture_gap), result) in items.into_iter().zip(recognized) {
                     if result.confidence < 0.5 || result.text.trim().is_empty() {
                         continue;
                     }
                     if let Some(i) = figure {
                         figure_text.entry(i).or_default().push((b, result.text));
-                    } else {
+                    } else if !(picture_gap && short_figure_label(&result.text))
+                        && !repeats_recognized_text(b, &result.text, &regions)
+                    {
                         if !replacements.is_empty() && result.confidence >= 0.9 {
                             reliable.push(b);
                         }

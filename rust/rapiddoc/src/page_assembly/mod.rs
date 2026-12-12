@@ -527,11 +527,29 @@ fn fill(
         .filter(|b| b[7] == "interline_equation")
         .filter_map(|b| b[11].as_u64())
         .collect::<std::collections::BTreeSet<_>>();
+    let ocr_owner_kind = |kind| matches!(kind, "text" | "title");
+    let order_key = |order: &Value| order.as_f64().map(|order| (order + 0.0).to_bits());
+    let mut owners = std::collections::BTreeMap::new();
+    let mut other_text_blocks = Vec::new();
+    for (index, block) in blocks.iter().enumerate() {
+        let kind = block[7].as_str().unwrap();
+        if ocr_owner_kind(kind) {
+            if let Some(order) = order_key(&block[11]) {
+                owners
+                    .entry(order)
+                    .and_modify(|owner| *owner = None)
+                    .or_insert_with(|| Some((index, box4(block))));
+            }
+        } else if compatible("text", kind) {
+            other_text_blocks.push((index, box4(block)));
+        }
+    }
     let mut result = Vec::new();
-    for b in blocks {
+    for (index, b) in blocks.iter().enumerate() {
         let kind = b[7].as_str().unwrap();
         let bbox = box4(b);
         let mut chosen = Vec::new();
+        let mut has_inline_formula = None;
         for s in spans.iter() {
             work.charge(1)?;
             let span_kind = s["type"].as_str().unwrap();
@@ -547,6 +565,52 @@ fn fill(
                 ratio
             };
             if overlap(&s["bbox"], &bbox) > threshold && compatible(span_kind, kind) {
+                // Keep text with its OCR crop when overlapping layout blocks compete.
+                if span_kind == "text" && ocr_owner_kind(kind) {
+                    if let Some(Some((owner_index, owner_box))) =
+                        order_key(&s["original_order"]).and_then(|order| owners.get(&order))
+                    {
+                        if *owner_index > index {
+                            work.charge(1)?;
+                            if overlap(&s["bbox"], owner_box) > ratio {
+                                // A competing text block may hold a line assembled from OCR and math.
+                                if has_inline_formula.is_none() {
+                                    let mut found = false;
+                                    for item in spans.iter() {
+                                        work.charge(1)?;
+                                        let formula_kind = item["type"].as_str().unwrap();
+                                        if matches!(formula_kind, "inline_equation" | "interline_equation")
+                                            && compatible(formula_kind, kind)
+                                            && overlap(&item["bbox"], &bbox) > ratio
+                                            && !(kind == "text"
+                                                && item["separate_display_formula"] == true
+                                                && item["original_order"].as_u64().is_some_and(|order| display_orders.contains(&order)))
+                                        {
+                                            found = true;
+                                            break;
+                                        }
+                                    }
+                                    has_inline_formula = Some(found);
+                                }
+                                if has_inline_formula == Some(false) {
+                                    let mut intervenes = false;
+                                    for (other, other_box) in &other_text_blocks {
+                                        work.charge(1)?;
+                                        if index < *other && *other < *owner_index
+                                            && overlap(&s["bbox"], other_box) > ratio
+                                        {
+                                            intervenes = true;
+                                            break;
+                                        }
+                                    }
+                                    if !intervenes {
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 chosen.push(s.clone());
             }
         }
@@ -567,6 +631,39 @@ fn fill(
     }
     Ok(result)
 }
+#[test]
+fn overlapping_text_blocks_prefer_a_unique_ocr_owner() {
+    let first = json!([0, 0, 100, 80, null, null, null, "text", null, null, "text", 1]);
+    let owner = json!([45, 0, 150, 80, null, null, null, "title", null, null, "title", 2.5]);
+    let outside = json!([90, 0, 150, 80, null, null, null, "title", null, null, "title", 2.5]);
+    let caption = json!([40, 0, 100, 80, null, null, null, "table_caption", null, null, "table_caption", 2]);
+    let cases = [
+        (vec![first.clone(), owner.clone()], json!(2.5), false, true),
+        (vec![first.clone(), owner.clone()], json!(2.5), true, false),
+        (vec![first.clone(), owner.clone()], Value::Null, false, false),
+        (vec![first.clone(), outside], json!(2.5), false, false),
+        (vec![first.clone(), caption, owner.clone()], json!(2.5), false, false),
+        (vec![first, owner.clone(), owner], json!(2.5), false, false),
+    ];
+    for (blocks, order, has_formula, goes_to_owner) in cases {
+        let line = json!({"type":"text", "bbox":[60,10,85,20], "content":"Label", "original_order":order});
+        let mut original_spans = vec![line.clone()];
+        if has_formula {
+            original_spans.push(json!({"type":"inline_equation", "bbox":[60,10,85,20], "content":"a=b", "original_order":order}));
+        }
+        let mut spans = original_spans.clone();
+        let filled = fill(&blocks, &mut spans, 0.5, &mut Work(0)).unwrap();
+        let (first, second) = if goes_to_owner {
+            (json!([]), json!([line]))
+        } else {
+            (json!(original_spans), json!([]))
+        };
+        assert_eq!(filled[0]["spans"], first);
+        assert_eq!(filled[1]["spans"], second);
+        assert!(spans.is_empty());
+    }
+}
+
 fn fix(mut block: Value, text: bool) -> Value {
     let mut spans = block
         .as_object_mut()
