@@ -317,6 +317,14 @@ impl Styles {
             .flatten())
     }
     pub fn label(&self, paragraph: Node<'_, '_>) -> Result<(String, Option<i64>)> {
+        // Word uses outline level 9 for body text, even on a heading style.
+        if child(paragraph, "pPr")
+            .and_then(|p| child(p, "outlineLvl"))
+            .and_then(|level| integer(attr(level, "val")))
+            == Some(9)
+        {
+            return Ok(("Normal".to_owned(), None));
+        }
         let Some(index) = self.paragraph_style(paragraph)? else {
             return Ok(("Normal".to_owned(), None));
         };

@@ -377,8 +377,14 @@ pub fn prepare(v: &Value) -> Result<Value, Error> {
     prepare_with_work(v, &mut Work(0))
 }
 pub(super) fn prepare_with_work(v: &Value, work: &mut Work) -> Result<Value, Error> {
-    let input = &v["table_input"];
-    let result = &v["result"];
+    prepare_parts(&v["table_input"], &v["result"], v.get("tight_bboxes"), work)
+}
+pub(super) fn prepare_parts(
+    input: &Value,
+    result: &Value,
+    tight: Option<&Value>,
+    work: &mut Work,
+) -> Result<Value, Error> {
     let p = page(&input["page_size"])?;
     let a = angle(&input["angle"])?;
     let table = coordinates(&input["table_bbox"])?;
@@ -584,7 +590,7 @@ pub(super) fn prepare_with_work(v: &Value, work: &mut Work) -> Result<Value, Err
         }
         work.charge(cell_chars.len().saturating_mul(kept.len()))?;
         let members = rapiddoc_native::script_geometry::refine::fraction_members(
-            &json!({"chars":cell_chars,"tight_bboxes":super::cell_side_map(v.get("tight_bboxes").unwrap_or(&json!({})),&cell_chars),"drawing_lines":kept,"page_size":p,"angle":a}),
+            &json!({"chars":cell_chars,"tight_bboxes":super::cell_side_map(tight.unwrap_or(&json!({})),&cell_chars),"drawing_lines":kept,"page_size":p,"angle":a}),
         )?;
         output.push(json!({"row":row,"col":col,"glyphs":selected,"chars":cell_chars,"visual_lines":lines,"fraction_members":members}));
     }

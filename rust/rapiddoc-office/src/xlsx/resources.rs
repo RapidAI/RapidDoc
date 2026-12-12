@@ -8,6 +8,8 @@ use crate::{
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
+mod rich_images;
+mod comments;
 const XDR: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 const DRAW: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const CHART: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
@@ -18,9 +20,11 @@ type Visual = (Position, usize, Value);
 #[derive(Default)]
 pub(super) struct Context {
     chart_slots: usize,
+    people: Option<BTreeMap<String, String>>,
     image_equations: image_mtef::Decoder,
     ole_equations: mtef::OoxmlDecoder,
     cell_image_cache: BTreeMap<String, String>,
+    rich_images: Option<BTreeMap<usize, (String, String)>>,
 }
 struct Image {
     position: Option<Position>,
@@ -516,12 +520,13 @@ impl Context {
         }
         Ok(result)
     }
-    pub fn convert(
+    pub fn convert<'a>(
         &mut self,
         package: &mut Package,
         sheet: &mut Worksheet,
         gap: Option<u32>,
         singleton: bool,
+        other_sheet: impl Fn(&str) -> Option<&'a Worksheet>,
     ) -> Result<Vec<Value>> {
         let (raw_images, math, shapes, charts) = self.drawings(package, sheet)?;
         let mut ole = self.ole(package, sheet)?;
@@ -546,6 +551,7 @@ impl Context {
                 .is_some_and(|p| previews.contains(&p))
         });
         self.disp_images(package, sheet)?;
+        self.rich_images(package, sheet)?;
         for (p, latex, _) in &math {
             let c = add_cell(sheet, *p);
             c.cell.equations.push(latex.clone());
@@ -592,9 +598,23 @@ impl Context {
             visuals.push(((t.anchor.1, t.anchor.0), i, table::block(t, singleton)));
         }
         for (i, (p, path)) in charts.iter().enumerate() {
-            if let Some((rows, cols)) = chart_axes(package, path, &sheet.name, self.chart_slots)? {
-                self.chart_slots += rows.len() * cols.len();
-                let t = sheet.cells.synthetic(&rows, &cols)?;
+            if let Some(chart) = chart_axes(package, path, self.chart_slots)? {
+                let source = if chart.source == sheet.name {
+                    &*sheet
+                } else if let Some(s) = other_sheet(&chart.source) {
+                    s
+                } else {
+                    continue;
+                };
+                self.chart_slots += chart.rows.len() * chart.cols.len();
+                let t = source.cells.synthetic(&chart.rows, &chart.cols)?;
+                if !chart.title.is_empty() {
+                    visuals.push((
+                        p.unwrap_or(UNKNOWN),
+                        10000 + i,
+                        json!({"type":"text","content":[{"type":"text","content":chart.title}]}),
+                    ));
+                }
                 visuals.push((
                     p.unwrap_or(UNKNOWN),
                     10000 + i,
@@ -683,12 +703,13 @@ fn cacheable_bitmap(path: &str, bytes: &[u8]) -> bool {
     .any(|p| bytes.starts_with(p))
         || bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"))
 }
-fn chart_axes(
-    package: &mut Package,
-    part: &str,
-    sheet: &str,
-    used: usize,
-) -> Result<Option<(Vec<u32>, Vec<u32>)>> {
+struct ChartAxes {
+    source: String,
+    title: String,
+    rows: Vec<u32>,
+    cols: Vec<u32>,
+}
+fn chart_axes(package: &mut Package, part: &str, used: usize) -> Result<Option<ChartAxes>> {
     let Some(text) = package.read_xml(part)? else {
         return Ok(None);
     };
@@ -746,7 +767,38 @@ fn chart_axes(
             formulas.push(f);
         }
     }
-    chart_selection(&formulas, sheet, used)
+    // Require the entire series to be backed by a single workbook sheet.
+    let Some(source) = formulas
+        .first()
+        .and_then(|s| s.rsplit_once('!'))
+        .map(|(s, _)| s.trim_matches('\'').replace("''", "'"))
+    else {
+        return Ok(None);
+    };
+    if source.contains(['[', ']']) {
+        return Ok(None);
+    }
+    let Some((rows, cols)) = chart_selection(&formulas, &source, used)? else {
+        return Ok(None);
+    };
+    let title = area
+        .parent()
+        .and_then(|chart| direct(chart, "title"))
+        .and_then(|t| direct(t, "tx"))
+        .and_then(|tx| direct(tx, "rich"))
+        .map(|n| {
+            n.descendants()
+                .filter(|t| in_ns(*t, DRAW, "t"))
+                .filter_map(|t| t.text())
+                .collect::<String>()
+        })
+        .unwrap_or_default();
+    Ok(Some(ChartAxes {
+        source,
+        title,
+        rows,
+        cols,
+    }))
 }
 
 // Count the interval union before expanding either axis. Overlapping series
@@ -820,7 +872,7 @@ fn chart_reference(formula: &str, sheet: &str) -> Option<(u32, u32, u32, u32)> {
     let m = re.captures(formula)?;
     let title = m.get(1).or_else(|| m.get(2))?.as_str();
     let range = m.get(3)?.as_str();
-    if title != sheet {
+    if title.replace("''", "'") != sheet || m.get(0)?.end() != formula.len() {
         return None;
     }
     let (c, r, cc, rr) = workbook::bounds(range)?;

@@ -59,6 +59,8 @@ pub struct Block {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub is_numbered_style: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub section_number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub anchor: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub list_label: Option<String>,
@@ -77,6 +79,7 @@ impl Block {
             image_base64: None,
             level: None,
             is_numbered_style: None,
+            section_number: None,
             anchor: None,
             list_label: None,
             ilevel: None,
@@ -663,6 +666,9 @@ impl<'c, 'd> Assemble<'c, 'd> {
             let mut b = Block::new(Kind::ParagraphTitle, Content::Spans(content));
             b.level = Some(f.heading_level.map_or(2, |v| (v + 1).max(2)));
             b.is_numbered_style = Some(id.zip(f.level).is_some() && f.numbered);
+            if let (Some(id), Some(0), true) = (id, f.level, f.numbered) {
+                b.section_number = self.numbering.simple_heading(id);
+            }
             b
         } else if has_formulas && raw.is_empty() {
             let values = formula_tokens
@@ -832,9 +838,24 @@ fn convert_impl(source: Source, margins: bool) -> Result<Body> {
     let mut tokens = Tokens::new(shared.embedded());
     let mut a = Assemble::new(&context, body)?;
     a.output.normalization = normalization;
+    // Share the same block order with the table prepass. Descending into a
+    // table here would emit its paragraphs twice and detach nested tables.
+    let mut pending: Vec<_> = body.children().rev().collect();
+    let mut blocks = Vec::new();
+    while let Some(node) = pending.pop() {
+        if is_word(node, "sdt") && !a.toc_sdt(node) {
+            if let Some(content) = child(node, "sdtContent") {
+                pending.extend(content.children().rev());
+            }
+        } else if is_word(node, "customXml") {
+            pending.extend(node.children().rev());
+        } else if node.is_element() && !is_word(node, "customXmlPr") {
+            blocks.push(node);
+        }
+    }
     let mut tables = super::table_resources::Tables::prepare(
         &context,
-        body,
+        &blocks,
         styles.as_deref(),
         numbering.as_deref(),
         &relationships,
@@ -850,7 +871,7 @@ fn convert_impl(source: Source, margins: bool) -> Result<Body> {
     });
     let mut body_images = BTreeMap::<String, Option<Arc<str>>>::new();
     let mut chart_cache = BTreeMap::<String, String>::new();
-    for n in body.children().filter(|n| n.is_element()) {
+    for n in blocks {
         // Original _handle_drawingml runs before textbox/table/picture/text
         // handling, and preserves an empty chart block on relation failures.
         for drawing in n.descendants().skip(1).filter(|n| is_word(*n, "drawing")) {
@@ -1015,17 +1036,11 @@ fn convert_impl(source: Source, margins: bool) -> Result<Body> {
             if is_word(n, "p") && !anchored {
                 a.paragraph(n, &mut tokens)?;
             }
-        } else if is_word(n, "p") || is_word(n, "sdt") {
-            if is_word(n, "p") {
-                a.paragraph(n, &mut tokens)?;
-            } else if let Some(content) = n.descendants().find(|n| is_word(*n, "sdtContent")) {
-                if a.toc_sdt(n) {
-                    a.sdt_index(content, &mut tokens)?;
-                } else {
-                    for p in content.descendants().skip(1).filter(|n| is_word(*n, "p")) {
-                        a.paragraph(p, &mut tokens)?;
-                    }
-                }
+        } else if is_word(n, "p") {
+            a.paragraph(n, &mut tokens)?;
+        } else if is_word(n, "sdt") {
+            if let Some(content) = child(n, "sdtContent") {
+                a.sdt_index(content, &mut tokens)?;
             }
         }
     }

@@ -279,12 +279,16 @@ class oMath2Latex(Tag2Method):
         the delimiter object
         """
         c_dict = self.process_children_dict(elm)
-        pr = c_dict["dPr"]
+        pr = c_dict.get("dPr")
         null = D_DEFAULT.get("null")
 
-        s_val = _normalize_latex_delimiter(get_val(pr.begChr, default=D_DEFAULT.get("left"), store=T))
-        e_val = _normalize_latex_delimiter(get_val(pr.endChr, default=D_DEFAULT.get("right"), store=T))
-        delim = pr.text + D.format(
+        s_val = _normalize_latex_delimiter(
+            get_val(getattr(pr, "begChr", None), default=D_DEFAULT.get("left"), store=T)
+        )
+        e_val = _normalize_latex_delimiter(
+            get_val(getattr(pr, "endChr", None), default=D_DEFAULT.get("right"), store=T)
+        )
+        delim = getattr(pr, "text", "") + D.format(
             left=null if not s_val else escape_latex(s_val),
             text=c_dict["e"],
             right=null if not e_val else escape_latex(e_val),

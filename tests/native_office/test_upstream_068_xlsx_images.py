@@ -20,6 +20,20 @@ from rapid_doc._vendor.docvortex_core.analyzers.native.office.xlsx.ooxml_ole imp
 from rapid_doc._vendor.docvortex_core.analyzers.native.office.xlsx.xlsx_converter import XlsxConverter
 
 
+def test_cached_rich_images_keep_alt_text_and_preserve_unavailable_errors():
+    # The fixture deliberately swaps metadata indices, reorders the Text field,
+    # and includes both an external-only relationship and an unrelated error.
+    converter = XlsxConverter()
+    fixture = Path(__file__).parents[1] / "fixtures" / "xlsx_rich_images.xlsx"
+    converter.convert(BytesIO(fixture.read_bytes()))
+    table = converter.pages[0][0]["content"]
+    assert table.count("<img ") == 2
+    assert table.index("Web caption") < table.index("Local caption")
+    assert table.count("#VALUE!") == 2
+    assert "Unavailable" not in table
+    assert 'colspan="2"' in table
+
+
 def _image(index: int, image_format: str = "PNG") -> bytes:
     """生成颜色和尺寸均可区分的位图载荷。"""
     stream = BytesIO()
@@ -180,3 +194,14 @@ def test_public_markdown_export_has_exact_image_sequence(tmp_path: Path, image_f
             sizes.append(image.size)
     assert sizes == [(300, 200), (260, 180)]
     assert "before images" in text and "after images" in text
+
+
+def test_cross_sheet_chart_and_comments():
+    workbook = Path(__file__).parents[1] / "fixtures" / "xlsx_comments_charts.xlsx"
+    converter = XlsxConverter()
+    converter.convert(BytesIO(workbook.read_bytes()))
+    source, summary, graph = map(str, converter.pages)
+    assert "Reviewed value" in source and "Reviewer" in source and "A2" in source
+    assert "Annual totals" in summary and "Ducks" in summary and "38" in summary
+    assert "Trend" in graph and "Ducks" in graph
+    assert "Secret" not in summary and "Private chart" not in summary

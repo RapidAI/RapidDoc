@@ -62,3 +62,38 @@ fn original_xlsx_full_resources_and_order() {
         }
     }
 }
+#[test]
+fn cached_rich_images_and_sparse_merges_match_workbook_projection() {
+    let data = &include_bytes!("../../../tests/fixtures/xlsx_rich_images.xlsx")[..];
+    let pages = rapiddoc_office::xlsx::convert(data.into(), false, None, true)
+        .unwrap()
+        .pages;
+    let workbook = rapiddoc_office::xlsx::Workbook::open(data.into()).unwrap();
+    assert_eq!(pages, workbook.into_pages(false, None, true).unwrap());
+    let html = pages[0][0]["content"].as_str().unwrap();
+    assert_eq!(html.matches("<img ").count(), 2);
+    assert!(html.find("Web caption").unwrap() < html.find("Local caption").unwrap());
+    assert_eq!(html.matches("#VALUE!").count(), 2);
+    assert!(!html.contains("Unavailable"));
+    assert!(html.contains("colspan=\"2\""));
+}
+
+#[test]
+fn cross_sheet_chart_and_comments() {
+    let data = &include_bytes!("../../../tests/fixtures/xlsx_comments_charts.xlsx")[..];
+    let pages = rapiddoc_office::xlsx::convert(data.into(), false, None, true)
+        .unwrap()
+        .pages;
+    assert_eq!(pages.len(), 3);
+    let source = serde_json::to_string(&pages[0]).unwrap();
+    let summary = serde_json::to_string(&pages[1]).unwrap();
+    let graph = serde_json::to_string(&pages[2]).unwrap();
+    assert!(
+        source.contains("Reviewed value") && source.contains("Reviewer") && source.contains("A2")
+    );
+    assert!(
+        summary.contains("Annual totals") && summary.contains("Ducks") && summary.contains("38")
+    );
+    assert!(graph.contains("Trend") && graph.contains("Ducks"));
+    assert!(!summary.contains("Secret") && !summary.contains("Private chart"));
+}

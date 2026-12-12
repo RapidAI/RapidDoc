@@ -37,9 +37,29 @@ pub(super) fn contents<'a, 'input>(paragraph: Node<'a, 'input>) -> Vec<Content<'
 }
 pub(super) fn run_text(run: Node<'_, '_>) -> String {
     let mut output = String::new();
+    let fonts = child(run, "rPr").and_then(|p| child(p, "rFonts"));
+    let symbol = |key| {
+        fonts
+            .and_then(|f| attr(f, key))
+            .is_some_and(rapiddoc_core::symbol::is_canonical)
+    };
+    let ascii = symbol("ascii");
+    let high = symbol("hAnsi");
     for node in run.children().filter(|n| n.is_element()) {
         if is_word(node, "t") {
-            output.push_str(&text(node));
+            let value = text(node);
+            if ascii || high {
+                output.extend(value.chars().map(|c| {
+                    let code = c as u32;
+                    if (ascii && code < 128) || (high && (0xf020..=0xf0ff).contains(&code)) {
+                        rapiddoc_core::symbol::decode_slot(code & 0xff).unwrap_or(c)
+                    } else {
+                        c
+                    }
+                }));
+            } else {
+                output.push_str(&value);
+            }
         } else if is_word(node, "sym") {
             output.push_str(&super::tables::run_symbol(node));
         } else if is_word(node, "tab") || is_word(node, "ptab") {
@@ -434,6 +454,15 @@ pub(super) fn instructions(paragraph: Node<'_, '_>) -> Vec<String> {
         }
     }
     output
+}
+
+#[test]
+fn symbol_text_respects_font_ranges() {
+    let xml = r#"<w:r xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+       <w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Symbol"/></w:rPr>
+       <w:t>a&#xf061;中</w:t><w:tab/><w:t>&#xf0b7;</w:t></w:r>"#;
+    let doc = roxmltree::Document::parse(xml).unwrap();
+    assert_eq!(run_text(doc.root_element()), "aα中\t•");
 }
 
 #[test]

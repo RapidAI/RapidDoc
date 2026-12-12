@@ -1,6 +1,7 @@
 """DOCX 列表与编号处理；共享当前 Converter 的单文档状态。"""
 
 from typing import Optional
+from docx.oxml.ns import qn
 from docx.oxml.xmlchemy import BaseOxmlElement
 from docx.text.paragraph import Paragraph
 from loguru import logger
@@ -168,6 +169,20 @@ class _DocxNumbering:
 
         self._numbering_start_cache[cache_key] = start
         return start
+
+    def _simple_heading_number(self, num_id: int) -> Optional[str]:
+        """标题深度与列表层级独立，单级十进制编号按 Word 的 numId 计数。"""
+        level = self._get_numbering_level_definition(num_id, 0)
+        if level is None:
+            return None
+        fmt = level.find(qn("w:numFmt"))
+        pattern = level.find(qn("w:lvlText"))
+        if fmt is None or fmt.get(self.XML_KEY) != "decimal":
+            return None
+        if pattern is None or pattern.get(self.XML_KEY) not in ("%1", "%1."):
+            return None
+        start = self._advance_list_counter(num_id, 0)
+        return str(start) if start is not None else None
 
     def _advance_list_counter(self, numId: int, ilvl: int) -> int:
         """推进 Word 编号计数，并返回当前列表项应显示的真实序号。"""

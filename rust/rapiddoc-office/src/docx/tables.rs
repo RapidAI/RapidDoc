@@ -289,9 +289,16 @@ pub(super) fn structural_children<'a, 'input>(node: Node<'a, 'input>) -> Vec<Nod
             if let Some(content) = child(node, "sdtContent") {
                 stack.extend(content.children().rev());
             }
-        } else if ["ins", "object", "smartTag", "drawing", "txbxContent"]
-            .iter()
-            .any(|name| is_word(node, name))
+        } else if [
+            "ins",
+            "customXml",
+            "object",
+            "smartTag",
+            "drawing",
+            "txbxContent",
+        ]
+        .iter()
+        .any(|name| is_word(node, name))
             || (node.tag_name().namespace() == Some("urn:schemas-microsoft-com:vml")
                 && matches!(
                     node.tag_name().name(),
@@ -301,6 +308,7 @@ pub(super) fn structural_children<'a, 'input>(node: Node<'a, 'input>) -> Vec<Nod
             stack.extend(node.children().rev());
         } else if [
             "tblPr",
+            "customXmlPr",
             "tblGrid",
             "trPr",
             "tcPr",

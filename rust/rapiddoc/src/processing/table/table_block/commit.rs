@@ -39,14 +39,17 @@ fn recover(
     work: &mut Work,
 ) -> Result<Option<(String, Value)>, Error> {
     let mut profile = crate::processing::NativeStageProfile::new();
-    let result =
-        table_native_engine::recover_with_work(&value_object!({"table_input":input}), work)?;
+    let result = table_native_engine::recover_with_work(input, work)?;
     profile.mark("table_recover_native_engine");
     if result.is_null() {
         return Ok(None);
     }
-    let content = materialization::render_with_work(
-        &value_object!({"table_input":input,"result":result,"tight_bboxes":request["tight_bboxes"],"origins":request["origins"],"preserve_font_styles":preserve}),
+    let content = materialization::render_parts(
+        input,
+        &result,
+        &request["tight_bboxes"],
+        &request["origins"],
+        Some(&Value::Bool(preserve)),
         work,
     )?;
     profile.mark("table_recover_styles");
@@ -128,13 +131,12 @@ pub(crate) fn materialize_source(
     let mut annotations = Vec::new();
     let mut claimed = BTreeSet::new();
     let mut accepted = Vec::new();
-    let mut cached_chars = None::<Vec<Value>>;
-    let mut cached_boxes = None::<Map<String, Value>>;
+    let mut input = json!({"page_size": source["page_size"]});
+    let mut cached_boxes = None;
     let mut output_bytes = 0usize;
     profile.mark("table_commit_source_setup");
     for index in order {
         work.charge(array(&source["chars"], 20000)?.len() + array(&source["lines"], 4096)?.len())?;
-        let request = value_object!({"source":source,"candidate":candidates[index],"calibrated_char_bboxes":v["calibrated_char_bboxes"]});
         // 旧顺序先分离注释再去重，重复候选仍保留该副作用；只在接纳后记去重框。
         let lines = parse_lines(&source)?;
         separate(
@@ -155,20 +157,20 @@ pub(crate) fn materialize_source(
         if duplicate {
             continue;
         }
-        let mut request = request;
-        request["candidate"] = candidates[index].clone();
-        let cached = cached_chars.as_deref().zip(cached_boxes.as_ref());
         profile.mark("table_commit_request");
-        let prepared = prepare_cached(&request, work, true, cached, true)?;
+        let mut prepared = prepare_cached(
+            source,
+            &candidates[index],
+            v,
+            work,
+            true,
+            cached_boxes.is_some(),
+            true,
+        )?;
         profile.mark("table_commit_prepare");
-        if cached_chars.is_none() {
-            cached_chars = Some(prepared["native_chars"].as_array().unwrap().clone());
-            cached_boxes = Some(
-                prepared["calibrated_char_bboxes"]
-                    .as_object()
-                    .unwrap()
-                    .clone(),
-            );
+        if cached_boxes.is_none() {
+            input["chars"] = prepared["native_chars"].take();
+            cached_boxes = Some(prepared["calibrated_char_bboxes"].take());
         }
         candidates[index] = prepared["candidate"].clone();
         let c = &candidates[index];
@@ -182,13 +184,16 @@ pub(crate) fn materialize_source(
             c.get("inferred_grid")
                 .map_or(Ok(&[][..]), |a| array(a, 5000).map(Vec::as_slice))?,
         )?);
-        let input = value_object!({"table_bbox":prepared["body_bbox"],"page_size":source["page_size"],"angle":c["angle"],"chars":prepared["native_chars"],"drawing_lines":Value::Array(native_rules),"rectangles":if flag(c,"inferred_grid_authoritative")?{json!([])}else{Value::Array(rectangles.clone())}});
+        input["table_bbox"] = prepared["body_bbox"].clone();
+        input["angle"] = c["angle"].clone();
+        input["drawing_lines"] = Value::Array(native_rules);
+        input["rectangles"] = if flag(c, "inferred_grid_authoritative")? {
+            json!([])
+        } else {
+            Value::Array(rectangles.clone())
+        };
         let mut preserve = flag(c, "preserve_inline_font_styles")?;
-        for b in prepared["calibrated_char_bboxes"]
-            .as_object()
-            .unwrap()
-            .values()
-        {
+        for b in cached_boxes.as_ref().unwrap().as_object().unwrap().values() {
             work.charge(1)?;
             preserve |= inside(center(rect(b)?), body);
         }

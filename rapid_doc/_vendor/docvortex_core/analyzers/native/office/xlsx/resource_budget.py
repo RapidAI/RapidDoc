@@ -79,7 +79,8 @@ def _workbook_part(source: OoxmlZipFile) -> str | None:
 
 
 def _iter_part_attributes(
-    source: OoxmlZipFile, part_name: str, *, parent_name: str, element_name: str
+    source: OoxmlZipFile, part_name: str, *, parent_name: str, element_name: str,
+    rich_cells: dict[str, str] | None = None,
 ) -> Iterator[dict[str, str]]:
     """流式取出指定子元素属性，及时移除已处理节点以限制 XML 树大小。"""
     try:
@@ -91,6 +92,9 @@ def _iter_part_attributes(
                 if event == "start":
                     if not stack and element.getroottree().docinfo.doctype:
                         raise OoxmlPackageError(f"XLSX XML part must not contain a DTD: {part_name}")
+                    if rich_cells is not None and stack and element.get("vm") and element.get("t") == "e":
+                        if element.get("r") and _local_name(element.tag) == "c" and _local_name(stack[-1].tag) == "row":
+                            rich_cells[element.get("r")] = element.get("vm")
                     if stack and _local_name(stack[-1].tag) == parent_name and _local_name(element.tag) == element_name:
                         yield dict(element.attrib)
                     stack.append(element)
@@ -148,12 +152,15 @@ def _range_area(reference: str, part_name: str) -> int:
     return (max_row - min_row + 1) * (max_column - min_column + 1)
 
 
-def validate_xlsx_merge_budget(source: OoxmlZipFile) -> None:
+def validate_xlsx_merge_budget(source: OoxmlZipFile, *, rich_cells: dict[str, dict[str, str]] | None = None) -> None:
     """在第三方加载前累计全部工作表的合并面积和原始记录数，拒绝放大输入。"""
     total_cells = 0
     range_count = 0
     for part_name in _worksheet_parts(source):
-        for attributes in _iter_part_attributes(source, part_name, parent_name="mergeCells", element_name="mergeCell"):
+        references = rich_cells.setdefault(part_name, {}) if rich_cells is not None else None
+        for attributes in _iter_part_attributes(
+            source, part_name, parent_name="mergeCells", element_name="mergeCell", rich_cells=references
+        ):
             range_count += 1
             if range_count > MAX_MERGE_RANGES:
                 raise ResourceLimitError(f"XLSX exceeds max_merge_ranges={MAX_MERGE_RANGES}")

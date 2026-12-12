@@ -1,5 +1,5 @@
 //! Adobe Symbol slots from DocVortex 0.8.7 (MIT), matching foundation/_symbol_fonts.py.
-//! Only Microsoft private-use bytes are eligible. Keep explicit Unicode intact.
+//! The default decoder only maps Microsoft private-use bytes.
 const SLOTS: [u16; 224] = [
     32, 33, 8704, 35, 8707, 37, 38, 8715, 40, 41, 8727, 43, 44, 8722, 46, 47, 48, 49, 50, 51, 52,
     53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 8773, 913, 914, 935, 916, 917, 934, 915, 919, 921,
@@ -22,7 +22,13 @@ pub fn decode(font: &str, code: u32) -> Option<char> {
     if !is_canonical(font) {
         return None;
     }
-    char::from_u32(SLOTS[(code - 0xf020) as usize] as u32).filter(|&c| c != '\0')
+    decode_slot(code & 0xff)
+}
+
+/// Use only for runs explicitly set in the standard Symbol font.
+pub fn decode_slot(slot: u32) -> Option<char> {
+    let index = slot.checked_sub(0x20)? as usize;
+    char::from_u32(*SLOTS.get(index)? as u32).filter(|&c| c != '\0')
 }
 
 pub fn is_canonical(font: &str) -> bool {

@@ -12,7 +12,7 @@ from loguru import logger
 from openpyxl import load_workbook
 from openpyxl.cell.cell import Cell
 from openpyxl.drawing.image import Image as XlsImage
-from openpyxl.utils.cell import range_to_tuple
+from openpyxl.utils.cell import SHEETRANGE_RE, range_to_tuple
 from openpyxl.utils.datetime import MAC_EPOCH, to_excel
 from openpyxl.worksheet.worksheet import Worksheet
 from PIL import Image
@@ -22,6 +22,9 @@ from ..equation.ooxml import OoxmlEquationDecoder
 from ..errors import LegacyOfficeResourceLimitError, OoxmlPackageError
 from .....foundation.ooxml_zip import OoxmlZipFile
 from .resource_budget import validate_xlsx_merge_budget
+from .rich_images import rich_images
+from .comments import sheet_comments
+from .....content.spans import text_spans
 from ..limits import MAX_ENTRY_BYTES
 from ..equation.omml import oMath2Latex
 from ..streams import read_stream_bytes_from_start, rewind_stream
@@ -124,6 +127,8 @@ class XlsxConverter(SpreadsheetProjector):
         self._projection_cache_enabled = False
         self._cell_style_cache: dict[tuple[int, ...], dict[str, Any]] = {}
         self._resolved_cell_image_cache: dict[str, str] = {}
+        self._rich_cells: dict[str, dict[str, str]] = {}
+        self._rich_images: dict[str, tuple[str, str]] = {}
 
     def _extract_cell_style(self, cell: Any) -> dict[str, Any]:
         """在当前工作簿投影期间复用相同样式值，并为每格返回独立字典。"""
@@ -160,7 +165,9 @@ class XlsxConverter(SpreadsheetProjector):
         self._projection_cache_enabled = True
         try:
             self.zf = OoxmlZipFile(file_stream)
-            validate_xlsx_merge_budget(self.zf)
+            if "xl/richData/rdrichvalue.xml" in self.zf.NameToInfo:
+                self._rich_images = rich_images(self.zf)
+            validate_xlsx_merge_budget(self.zf, rich_cells=self._rich_cells if self._rich_images else None)
             try:
                 self._sheet_part_by_title = workbook_sheet_parts(self.zf)
             except (OoxmlPackageError, LegacyOfficeResourceLimitError, MemoryError):
@@ -187,10 +194,21 @@ class XlsxConverter(SpreadsheetProjector):
             if self.workbook is not None:
                 # 遍历需要参与转换的工作表，避免为隐藏表或尾部空页生成无效页面。
                 sheet_pages = []
-                for idx, sheet in enumerate(self._iter_sheets_to_convert(), start=1):
+                people = {}
+                for idx, sheet in enumerate(self.workbook._sheets, start=1):
+                    if not self.include_hidden_sheets and sheet.sheet_state != "visible":
+                        continue
                     logger.debug(f"正在处理第 {idx} 个工作表：{sheet.title}")
                     self.cur_page = []
-                    self._convert_sheet(sheet)
+                    if isinstance(sheet, Worksheet):
+                        self._convert_sheet(sheet)
+                        part = self._sheet_part_by_title.get(sheet.title)
+                        if part:
+                            for note in sheet_comments(self.zf, part, people):
+                                self.cur_page.append({"type": BlockType.TEXT, "content": text_spans(note)})
+                    else:
+                        # A chartsheet has drawing anchors but no cell grid.
+                        self.cur_page.extend(item[2] for item in self._find_charts_in_sheet(sheet))
                     sheet_pages.append((sheet.title, self.cur_page))
                 if self._should_emit_sheet_titles([page for _, page in sheet_pages]):
                     self._prepend_sheet_titles(sheet_pages)
@@ -241,6 +259,20 @@ class XlsxConverter(SpreadsheetProjector):
         }
         self.sheet_images = [image for image in self.sheet_images if (image.anchor, image.image_base64) not in ole_previews]
         self.table_image_map = collections.defaultdict(list)
+        part = self._sheet_part_by_title.get(sheet.title)
+        references = self._rich_cells.get(part) if part else None
+        if references:
+            for (row, col), cell in sheet._cells.items():
+                if cell.data_type != "e" or cell.value != "#VALUE!":
+                    continue
+                image = self._rich_images.get(references.get(cell.coordinate))
+                if image is None:
+                    continue
+                media = self._resolve_cell_image_part(image[0])
+                if media:
+                    cell.value = image[1]
+                    cell.data_type = "s"
+                    self.table_image_map[(row - 1, col - 1)].append(media)
         for image in self.sheet_images:
             row, col = image.anchor
             if row is None or col is None:
@@ -613,6 +645,8 @@ class XlsxConverter(SpreadsheetProjector):
                 yield tx_formula
 
     def _parse_chart_reference_formula(self, formula: str, sheet_title: str) -> tuple[int, int, int, int] | None:
+        if not SHEETRANGE_RE.fullmatch(formula):
+            return None
         try:
             (
                 formula_sheet_name,
@@ -627,7 +661,7 @@ class XlsxConverter(SpreadsheetProjector):
             logger.debug("Skip unsupported chart reference formula: {}", formula)
             return None
 
-        if formula_sheet_name != sheet_title:
+        if formula_sheet_name.replace("''", "'") != sheet_title:
             logger.debug(
                 "Skip chart reference formula from different sheet: {} != {}",
                 formula_sheet_name,
@@ -667,7 +701,23 @@ class XlsxConverter(SpreadsheetProjector):
     def _find_charts_in_sheet(self, sheet: Worksheet) -> list[AnchoredBlock]:
         chart_artifacts = []
         for order, chart in enumerate(getattr(sheet, "_charts", [])):
-            axes = self._collect_chart_source_axes(sheet, chart)
+            first = next(self._iter_chart_reference_formulas(chart), None)
+            if not first:
+                continue
+            try:
+                name = range_to_tuple(first)[0].replace("''", "'")
+            except ValueError:
+                continue
+            if "[" in name or "]" in name:
+                continue
+            source = sheet
+            if name != sheet.title:
+                if self.workbook is None or name not in self.workbook.sheetnames:
+                    continue
+                source = self.workbook[name]
+            if not isinstance(source, Worksheet) or (not self.include_hidden_sheets and source.sheet_state != "visible"):
+                continue
+            axes = self._collect_chart_source_axes(source, chart)
             if axes is None:
                 logger.debug(
                     "Skip chart on sheet '{}' because chart source ranges are unsupported",
@@ -677,12 +727,23 @@ class XlsxConverter(SpreadsheetProjector):
 
             rows, cols = axes
             self._chart_slots += len(rows) * len(cols)
-            chart_table = self._build_synthetic_table_from_sheet_selection(
-                sheet,
-                rows,
-                cols,
-            )
+            # Drawing and equation coordinates belong to the host sheet only.
+            media, math = getattr(self, "table_image_map", {}), getattr(self, "math_map", {})
+            if source is not sheet:
+                self.table_image_map, self.math_map = {}, {}
+            try:
+                chart_table = self._build_synthetic_table_from_sheet_selection(source, rows, cols)
+            finally:
+                self.table_image_map, self.math_map = media, math
             anchor_row, anchor_col = self._get_anchor_pos(getattr(chart, "anchor", None))
+            rich = getattr(getattr(getattr(chart, "title", None), "tx", None), "rich", None)
+            title = "".join(run.t or "" for p in getattr(rich, "p", ()) for run in p.r)
+            if title:
+                chart_artifacts.append((
+                    self._get_block_sort_anchor(anchor_row, anchor_col),
+                    10_000 + order,
+                    {"type": BlockType.TEXT, "content": text_spans(title)},
+                ))
             chart_artifacts.append(
                 (
                     self._get_block_sort_anchor(anchor_row, anchor_col),
@@ -713,6 +774,9 @@ class XlsxConverter(SpreadsheetProjector):
             logger.warning(f"图片目标文件不存在，image_id={image_id}, target={zip_target_path}")
             return ""
 
+        return self._resolve_cell_image_part(zip_target_path)
+
+    def _resolve_cell_image_part(self, zip_target_path: str) -> str:
         if self._projection_cache_enabled and zip_target_path in self._resolved_cell_image_cache:
             return self._resolved_cell_image_cache[zip_target_path]
 
@@ -739,8 +803,10 @@ class XlsxConverter(SpreadsheetProjector):
             if result and self._projection_cache_enabled and self._is_cacheable_cell_bitmap(image_payload, zip_target_path):
                 self._resolved_cell_image_cache[zip_target_path] = result
             return result
+        except (LegacyOfficeResourceLimitError, MemoryError):
+            raise
         except Exception as e:
-            logger.warning(f"读取单元格图片失败，image_id={image_id}, target={zip_target_path}, error={e}")
+            logger.warning(f"读取单元格图片失败，target={zip_target_path}, error={e}")
             return ""
 
     @staticmethod

@@ -71,6 +71,7 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
         self._numbering_level_cache: dict[tuple[int, int], Optional[BaseOxmlElement]] = {}
         self._numbering_start_cache: dict[tuple[int, int], int] = {}
         self._style_lookup_cache: dict[tuple[Any, Optional[str]], Any] = {}
+        self._style_label_cache: dict[BaseOxmlElement, tuple[str, Optional[int]]] = {}
         self._style_bool_cache: dict[tuple[int, str], Optional[bool]] = {}
         self._ooxml_equation_decoder = OoxmlEquationDecoder()
         self._mtef_warned_relations: set[tuple[str, str]] = set()
@@ -92,6 +93,7 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
     def _reset_style_caches(self) -> None:
         """重置样式查询缓存，避免同一 converter 实例多次转换时复用旧文档样式。"""
         self._style_lookup_cache = {}
+        self._style_label_cache = {}
         self._style_bool_cache = {}
 
     @staticmethod
@@ -183,11 +185,29 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
         self.pre_index_ilevel = -1
         self.plain_toc_base_level = None
 
+    def _body_blocks(self, body):
+        """按正文顺序展开块级控件。目录、表格和段落内部由各自的解析器处理。"""
+        pending = [iter(body)]
+        while pending:
+            element = next(pending[-1], None)
+            if element is None:
+                pending.pop()
+                continue
+            tag = self._local_name(element)
+            if tag == "sdt" and not self._is_toc_sdt(element):
+                content = element.find("w:sdtContent", namespaces=self._BLIP_NAMESPACES)
+                if content is not None:
+                    pending.append(iter(content))
+            elif tag == "customXml":
+                pending.append(iter(element))
+            elif tag != "customXmlPr":
+                yield element
+
     def _walk_linear(
         self,
         body: BaseOxmlElement,
     ):
-        for element in body:
+        for element in self._body_blocks(body):
             # 获取元素的标签名（去除命名空间前缀）
             tag_name = self._local_name(element)
             if tag_name is None:
@@ -286,16 +306,9 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
                         self._handle_text_elements(element)
             # 检查 sdt 元素
             elif tag_name == "sdt":
-                sdt_content = element.find(".//w:sdtContent", namespaces=DocxConverter._BLIP_NAMESPACES)
+                sdt_content = element.find("w:sdtContent", namespaces=self._BLIP_NAMESPACES)
                 if sdt_content is not None:
-                    if self._is_toc_sdt(element):
-                        # 处理目录SDT，转换为INDEX块
-                        self._handle_sdt_as_index(sdt_content)
-                    else:
-                        # 其他SDT元素，按普通文本处理
-                        paragraphs = sdt_content.findall(".//w:p", namespaces=DocxConverter._BLIP_NAMESPACES)
-                        for p in paragraphs:
-                            self._handle_text_elements(p)
+                    self._handle_sdt_as_index(sdt_content)
             # 检查文本段落元素
             elif tag_name == "p":
                 # 处理文本元素（包括段落属性如"tcPr", "sectPr"等）
@@ -433,6 +446,10 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
                     "is_numbered_style": is_numbered_style,
                     "content": content_text,
                 }
+                if is_numbered_style and ilevel == 0:
+                    section_number = self._simple_heading_number(numid)
+                    if section_number is not None:
+                        h_block["section_number"] = section_number
                 if paragraph_anchor:
                     h_block["anchor"] = paragraph_anchor
                 self.cur_page.append(h_block)

@@ -158,6 +158,7 @@ pub struct Worksheet {
     pub has_ole: bool,
     pub has_equations: bool,
     cell_images: BTreeMap<(u32, u32), String>,
+    rich_cells: Vec<((u32, u32), usize)>,
 }
 pub struct Workbook {
     pub package: Package,
@@ -186,7 +187,7 @@ pub fn convert_package(
     gap: Option<u32>,
     singleton: bool,
 ) -> Result<Conversion> {
-    match Workbook::from_package(package).and_then(|w| w.into_pages(include_hidden, gap, singleton))
+    match Workbook::read(package, false).and_then(|w| w.into_pages(include_hidden, gap, singleton))
     {
         Ok(pages) => Ok(Conversion {
             pages,
@@ -200,7 +201,7 @@ pub fn convert_package(
                 return Err(original);
             }
             let pages =
-                Workbook::from_package(package)?.into_pages(include_hidden, gap, singleton)?;
+                Workbook::read(package, false)?.into_pages(include_hidden, gap, singleton)?;
             Ok(Conversion {
                 pages,
                 normalized_members,
@@ -227,7 +228,10 @@ impl Workbook {
     pub fn open(bytes: Arc<[u8]>) -> Result<Self> {
         Self::from_package(Package::open(bytes)?)
     }
-    pub fn from_package(mut package: Package) -> Result<Self> {
+    pub fn from_package(package: Package) -> Result<Self> {
+        Self::read(package, true)
+    }
+    fn read(mut package: Package, materialize_covered: bool) -> Result<Self> {
         if package.format()? != Format::Xlsx {
             return Err(Error::malformed("not an XLSX workbook"));
         }
@@ -282,10 +286,9 @@ impl Workbook {
             if !rels.iter().any(|r| r.id == id) {
                 return Err(Error::missing(id));
             }
-            let Some(rel) = rels
-                .iter()
-                .find(|r| r.id == id && !r.external && r.kind_tail() == "worksheet")
-            else {
+            let Some(rel) = rels.iter().find(|r| {
+                r.id == id && !r.external && matches!(r.kind_tail(), "worksheet" | "chartsheet")
+            }) else {
                 continue;
             };
             let part = rel.resolved.clone().ok_or_else(|| Error::missing(id))?;
@@ -293,18 +296,31 @@ impl Workbook {
                 continue;
             };
             let relationships = package.relationships(Some(&part))?;
-            let (cells, cell_images) = read_sheet(
-                &text, &relationships, &styles, &shared, date1904, &mut merge_budget,
-            )?;
+            let tree = xml::parse(&text)?;
+            let r = tree.root_element();
+            let mut rich_cells = Vec::new();
+            let (cells, cell_images) = if rel.kind_tail() == "chartsheet" {
+                (Sheet::new(vec![], vec![])?, BTreeMap::new())
+            } else {
+                read_sheet(
+                    r,
+                    &relationships,
+                    &styles,
+                    &shared,
+                    date1904,
+                    &mut merge_budget,
+                    materialize_covered,
+                    &mut rich_cells,
+                )?
+            };
             let title = sheet_title(
                 n.attribute("name")
                     .ok_or_else(|| Error::missing("sheet name"))?,
                 &titles,
             )?;
             titles.push(title.clone());
-            let tree = xml::parse(&text)?;
-            let r = tree.root_element();
             sheets.push(Worksheet {
+                rich_cells,
                 name: title,
                 state: n.attribute("state").unwrap_or("visible").into(),
                 part,
@@ -335,12 +351,22 @@ impl Workbook {
         let mut context = resources::Context::default();
         let mut pages = Vec::new();
         let mut names = Vec::new();
-        for sheet in &mut self.sheets {
+        for index in 0..self.sheets.len() {
+            let (before, rest) = self.sheets.split_at_mut(index);
+            let (sheet, after) = rest.split_first_mut().unwrap();
             if !include_hidden && sheet.state != "visible" {
                 continue;
             }
-            pages.push(context.convert(&mut self.package, sheet, gap, singleton_text)?);
-            names.push(&sheet.name);
+            let mut page =
+                context.convert(&mut self.package, sheet, gap, singleton_text, |name| {
+                    before
+                        .iter()
+                        .chain(after.iter())
+                        .find(|s| s.name == name && (include_hidden || s.state == "visible"))
+                })?;
+            context.append_comments(&mut self.package, sheet, &mut page)?;
+            pages.push(page);
+            names.push(sheet.name.clone());
         }
         if pages.iter().filter(|p| !p.is_empty()).count() > 1 {
             for (page, name) in pages.iter_mut().zip(names) {
@@ -417,7 +443,10 @@ impl MergeBudget {
         self.ranges += 1;
         self.cells += area;
         if area > 100_000 || self.ranges > 100_000 || self.cells > 500_000 {
-            return Err(Error::new(crate::ErrorKind::ResourceLimit, "XLSX merged-cell budget exceeded"));
+            return Err(Error::new(
+                crate::ErrorKind::ResourceLimit,
+                "XLSX merged-cell budget exceeded",
+            ));
         }
         Ok(())
     }
@@ -453,15 +482,15 @@ fn worksheet_date(value: f64, epoch: bool, elapsed: bool) -> Option<f64> {
 }
 
 fn read_sheet(
-    text: &str,
+    root: Node<'_, '_>,
     rels: &[Relationship],
     styles: &styles::Styles,
     shared: &[Text],
     epoch: bool,
     merge_budget: &mut MergeBudget,
+    materialize_covered: bool,
+    rich_cells: &mut Vec<((u32, u32), usize)>,
 ) -> Result<(Sheet, BTreeMap<(u32, u32), String>)> {
-    let tree = xml::parse(text)?;
-    let root = tree.root_element();
     if !is(root, "worksheet") {
         return Err(Error::malformed("invalid worksheet namespace"));
     }
@@ -496,6 +525,11 @@ fn read_sheet(
             let raw = child(c, "v")
                 .and_then(|n| n.text())
                 .filter(|s| !s.is_empty());
+            if kind == "e" && raw == Some("#VALUE!") {
+                if let Some(vm) = c.attribute("vm").and_then(|s| s.parse::<usize>().ok()) {
+                    rich_cells.push((position, vm));
+                }
+            }
             let value = match kind {
                 "inlineStr" => child(c, "is").map(rich).transpose()?,
                 "s" => raw
@@ -547,8 +581,10 @@ fn read_sheet(
                                 Some(numeric)
                             };
                             match value {
-                                Some(v) => crate::xls::number_format::number(v, Some(format), epoch)
-                                    .unwrap_or_else(|_| value_text(number)),
+                                Some(v) => {
+                                    crate::xls::number_format::number(v, Some(format), epoch)
+                                        .unwrap_or_else(|_| value_text(number))
+                                }
                                 None => "#VALUE!".into(),
                             }
                         } else {
@@ -581,6 +617,9 @@ fn read_sheet(
         }
     }
     let mut merges = vec![];
+    // Public workbook inspection exposes covered cells. Page projection already
+    // has a span index, except that hyperlink ranges need explicit placeholders.
+    let expand = materialize_covered || child(root, "hyperlinks").is_some();
     for n in child(root, "mergeCells")
         .into_iter()
         .flat_map(|n| n.children())
@@ -602,6 +641,18 @@ fn read_sheet(
             max_col: c1 - 1,
         });
         cells.entry((r0 - 1, c0 - 1)).or_insert_with(RawCell::empty);
+        if !expand {
+            for r in r0 - 1..r1 {
+                let start = c0 - 1 + u32::from(r == r0 - 1);
+                for (_, cell) in cells.range_mut((r, start)..(r, c1)) {
+                    *cell = RawCell {
+                        merged: true,
+                        ..RawCell::empty()
+                    };
+                }
+            }
+            continue;
+        }
         for r in r0 - 1..r1 {
             for c in c0 - 1..c1 {
                 if (r, c) != (r0 - 1, c0 - 1) {

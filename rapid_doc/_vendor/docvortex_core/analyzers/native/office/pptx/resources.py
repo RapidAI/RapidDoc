@@ -5,6 +5,7 @@ from pptx.oxml.text import CT_TextLineBreak
 from ..rich_text import OfficeRichTextSegment, build_rich_text_html_from_segments
 from loguru import logger
 from pptx.enum.shapes import MSO_SHAPE_TYPE
+from pptx.exc import InvalidXmlError
 from ..ooxml_chart import extract_chart_html_from_ooxml
 from ..image import serialize_office_image
 from ..equation.ooxml import is_mathtype_equation_prog_id
@@ -376,7 +377,7 @@ class _PptxResources:
         except KeyError as e:
             logger.warning(f"Warning: shape image relation cannot be loaded: {e}")
             return None
-        except ValueError as e:
+        except (ValueError, InvalidXmlError) as e:
             logger.warning(f"Warning: shape image cannot be loaded: {e}")
             return None
         except AttributeError:

@@ -114,3 +114,44 @@ def test_table_alignment_reuses_unmodified_signatures_after_missing_match(monkey
     assert calls == {"xml": 2, "html": 2}
     assert result[0] is None
     assert BeautifulSoup(result[1], "html.parser").get_text() == "matching table"
+
+
+def test_wrapped_table_rows_cells_and_following_table_keep_order() -> None:
+    from docx.oxml import OxmlElement
+
+    def wrap(node, tag):
+        wrapper = OxmlElement(tag)
+        node.addprevious(wrapper)
+        wrapper.append(node)
+        return wrapper
+
+    document = Document()
+    document.add_paragraph("before")
+    table = document.add_table(rows=2, cols=2)
+    table.cell(0, 0).merge(table.cell(1, 0)).text = "merged"
+    table.cell(0, 1).text = "top"
+    table.cell(1, 1).text = "bottom"
+    wrap(table.cell(1, 1)._tc, "w:customXml")
+    wrap(table.rows[1]._tr, "w:customXml")
+    wrap(wrap(table._tbl, "w:sdtContent"), "w:sdt")
+    document.add_table(rows=1, cols=1).cell(0, 0).text = "following"
+    data = BytesIO()
+    document.save(data)
+    data.seek(0)
+    converter = DocxConverter()
+    converter.convert(data)
+    blocks = [block for page in converter.pages for block in page]
+    assert [block["type"] for block in blocks] == [BlockType.TEXT, BlockType.TABLE, BlockType.TABLE]
+    first = BeautifulSoup(blocks[1]["content"], "html.parser")
+    assert [cell.get_text() for cell in first.find_all(["td", "th"])] == ["merged", "top", "bottom"]
+    assert first.find("td")["rowspan"] == "2"
+    assert BeautifulSoup(blocks[2]["content"], "html.parser").get_text() == "following"
+
+
+def test_checkbox_state_survives_table_cleaning() -> None:
+    from rapid_doc.backend.office.office_magic_model import clean_table_html
+
+    html = ('<td><input checked="checked" type="checkbox"/>'
+            '<input type="checkbox" title="not checked"/>'
+            '<input type="checkbox" checked/></td>')
+    assert clean_table_html(html) == "<td>[x][ ][x]</td>"

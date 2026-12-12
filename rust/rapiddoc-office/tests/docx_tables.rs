@@ -65,3 +65,31 @@ fn merged_table_layout_matches_original_mammoth() {
         }
     }
 }
+
+#[test]
+fn wrapped_rows_and_cells_keep_vertical_merges() {
+    let doc = xml::parse(
+        r#"<w:tbl xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:tr><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr></w:tc><w:tc/></w:tr>
+        <w:customXml><w:customXmlPr/><w:sdt><w:sdtContent><w:tr>
+            <w:tc><w:tcPr><w:vMerge/></w:tcPr></w:tc>
+            <w:customXml><w:tc><w:tbl><w:tr><w:tc/></w:tr></w:tbl></w:tc></w:customXml>
+        </w:tr></w:sdtContent></w:sdt></w:customXml>
+    </w:tbl>"#,
+    )
+    .unwrap();
+    let layout = tables::layout(doc.root_element()).unwrap();
+    assert_eq!(layout.rows.len(), 2);
+    assert_eq!(layout.rows[0].cells[0].rowspan, 2);
+    assert_eq!(layout.rows[1].cells.len(), 1);
+    assert_eq!(layout.rows[1].cells[0].column, 1);
+}
+
+#[test]
+fn checkbox_state_survives_table_cleaning() {
+    let html = r#"<td><input checked="checked" type="checkbox"/><input type="checkbox" title="not checked"/><input type="checkbox" checked/></td>"#;
+    assert_eq!(
+        rapiddoc_office::document_output::html::clean(html).unwrap(),
+        "<td>[x][ ][x]</td>"
+    );
+}

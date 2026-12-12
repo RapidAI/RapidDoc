@@ -120,3 +120,25 @@ def test_handmade_math_pptx_outputs_alternate_content_formula() -> None:
     )
     assert "frac" in equation_text
     assert "2a" in equation_text
+
+
+def test_broken_slide_picture_keeps_text_and_other_pictures():
+    from PIL import Image
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    for i in range(2):
+        data = BytesIO()
+        Image.new("RGB", (64, 64), "blue").save(data, format="PNG")
+        picture = slide.shapes.add_picture(data, Inches(4 * i), Inches(2), width=Inches(3))
+        if i == 0:
+            picture._element.remove(picture._element.blipFill)
+    slide.shapes.add_textbox(0, 0, Inches(4), Inches(1)).text = "Still visible"
+    stream = BytesIO()
+    deck.save(stream)
+    stream.seek(0)
+    blocks = _flatten_pages(PptxModel().predict(stream))
+    assert any("Still visible" in _block_text(block) for block in blocks)
+    assert sum(block["type"] == BlockType.IMAGE for block in blocks) == 1

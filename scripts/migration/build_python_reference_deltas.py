@@ -38,6 +38,15 @@ def changes(old, new, path):
             else:
                 yield from changes(old[key], new[key], child)
     elif isinstance(old, list) and isinstance(new, list):
+        # Chart extraction can change the number of blocks on a worksheet.
+        if len(old) != len(new) and path.startswith("/cases/") and (
+            "/queries/" in path and "/pages/" in path
+            or "/middle/pdf_info/" in path and path.endswith("/para_blocks")
+            or "/exports/content_list_v2/" in path
+            or path.endswith("/exports/content_list")
+        ):
+            yield [path, [old], [new]]
+            return
         for i, (a, b) in enumerate(zip(old, new, strict=True)):
             yield from changes(a, b, f"{path}/{i}")
     else:

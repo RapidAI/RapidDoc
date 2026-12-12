@@ -83,6 +83,33 @@ fn real_docx_packages_use_original_parts_and_strict_namespaces() {
         compare(&context, case);
     }
 }
+
+#[test]
+fn direct_body_outline_overrides_a_heading_style() {
+    let document = r#"
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:body>
+            <w:p>
+              <w:pPr><w:pStyle w:val="Heading1"/><w:outlineLvl w:val="9"/></w:pPr>
+              <w:r><w:t>Body paragraph</w:t></w:r>
+            </w:p>
+          </w:body>
+        </w:document>
+    "#;
+    let styles = r#"
+        <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+          <w:style w:type="paragraph" w:styleId="Heading1">
+            <w:name w:val="heading 1"/>
+          </w:style>
+        </w:styles>
+    "#;
+    let context = Context::from_parts(document, Some(styles), None, &[]).unwrap();
+    let paragraph = context.paragraphs().next().unwrap();
+    let facts = context.paragraph_facts(paragraph).unwrap();
+    assert_eq!(facts.label, "Normal");
+    assert_eq!(facts.heading_level, None);
+}
+
 #[test]
 fn python_numbering_counter_override_and_parent_restart() {
     for case in fixture()["cases"].as_array().unwrap() {

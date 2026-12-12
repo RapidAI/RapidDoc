@@ -22,9 +22,23 @@ pub fn render(v: &Value) -> Result<String, Error> {
     render_with_work(v, &mut Work(0))
 }
 pub(in crate::processing) fn render_with_work(v: &Value, work: &mut Work) -> Result<String, Error> {
-    let result = &v["result"];
-    let tight = &v["tight_bboxes"];
-    let origins = &v["origins"];
+    render_parts(
+        &v["table_input"],
+        &v["result"],
+        &v["tight_bboxes"],
+        &v["origins"],
+        v.get("preserve_font_styles"),
+        work,
+    )
+}
+pub(in crate::processing) fn render_parts(
+    input: &Value,
+    result: &Value,
+    tight: &Value,
+    origins: &Value,
+    preserve: Option<&Value>,
+    work: &mut Work,
+) -> Result<String, Error> {
     for map in [tight, origins] {
         if !map.is_null() && !map.is_object() {
             return Err(invalid());
@@ -51,11 +65,8 @@ pub(in crate::processing) fn render_with_work(v: &Value, work: &mut Work) -> Res
     {
         return original(result);
     }
-    let preserve = v
-        .get("preserve_font_styles")
-        .map_or(Ok(false), |b| b.as_bool().ok_or_else(invalid))?;
-    let prepared = preparation::prepare_with_work(v, work)?;
-    let input = &v["table_input"];
+    let preserve = preserve.map_or(Ok(false), |b| b.as_bool().ok_or_else(invalid))?;
+    let prepared = preparation::prepare_parts(input, result, Some(tight), work)?;
     let chars = input["chars"].as_array().ok_or_else(invalid)?;
     let mut by_source = Map::new();
     for (i, c) in chars.iter().enumerate() {
@@ -141,7 +152,7 @@ pub(crate) fn recover_owned(v: Value) -> Result<Value, Error> {
 fn recover_storage(mut v: std::borrow::Cow<'_, Value>) -> Result<Value, Error> {
     validate_tree(&v)?;
     let mut work = Work(0);
-    let result = match table_native_engine::recover_with_work(&v, &mut work) {
+    let result = match table_native_engine::recover_with_work(&v["table_input"], &mut work) {
         Ok(result) => result,
         Err(error) => {
             return Ok(

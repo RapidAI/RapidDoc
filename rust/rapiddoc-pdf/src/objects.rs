@@ -110,6 +110,11 @@ pub(crate) fn walk(
     let visual = context.visual;
     let limits = context.limits;
     charge(&mut output.object_count, 1, limits.max_objects_per_page)?;
+    // Shadings do not contribute path or image facts, and PDFium does not
+    // expose a matrix for them. They still count as painted page content.
+    if object.object_type() == PdfPageObjectType::Shading {
+        return Ok(());
+    }
     let clip = clipping(object, parent, inherited, output, limits)?;
     let combined = matrix(object.matrix().map_err(map_error)?)?.then(parent)?;
     if let Some(form) = object.as_x_object_form_object() {

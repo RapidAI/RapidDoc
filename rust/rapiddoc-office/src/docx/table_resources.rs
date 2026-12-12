@@ -103,7 +103,7 @@ impl Tables {
     }
     pub fn prepare<E: Embedded>(
         context: &Context<'_>,
-        body: Node<'_, '_>,
+        blocks: &[Node<'_, '_>],
         styles: Option<&str>,
         numbering: Option<&str>,
         rels: &[Relationship],
@@ -116,8 +116,9 @@ impl Tables {
             prepared: BTreeMap::new(),
             setup_error: None,
         };
-        let xml_tables = body
-            .children()
+        let xml_tables = blocks
+            .iter()
+            .copied()
             .filter(|n| is_word(*n, "tbl"))
             .collect::<Vec<_>>();
         if xml_tables.is_empty() {

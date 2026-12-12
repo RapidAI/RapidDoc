@@ -45,7 +45,7 @@ fn child<'a, 'i>(node: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
 pub(super) fn whitespace(c: char) -> bool {
     c.is_whitespace() || matches!(c, '\u{1c}'..='\u{1f}')
 }
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Properties {
     values: BTreeMap<String, Option<String>>,
     text: String,
@@ -267,7 +267,12 @@ fn process(node: Node<'_, '_>) -> Result<Option<Value>> {
         )?,
         "acc" | "bar" | "d" | "groupChr" => {
             let values = dict(node, None)?;
-            let p = required(&values, &format!("{tag}Pr"))?.property()?;
+            let defaults = Properties::default();
+            let p = match values.get(&format!("{tag}Pr")) {
+                Some(value) => value.property()?,
+                None if tag == "d" => &defaults,
+                None => return Err(Error::malformed(format!("missing OMML {tag}Pr"))),
+            };
             let e = required(&values, "e")?.string();
             match tag {
                 "acc" => format(

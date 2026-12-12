@@ -512,16 +512,25 @@ fn parse_lines(source: &Value) -> Result<Vec<Line<'_>>, Error> {
     Ok(lines)
 }
 fn prepare_with_work(v: &Value, work: &mut Work, automatic: bool) -> Result<Value, Error> {
-    prepare_cached(v, work, automatic, None, false)
+    prepare_cached(
+        &v["source"],
+        &v["candidate"],
+        v,
+        work,
+        automatic,
+        false,
+        false,
+    )
 }
 fn prepare_cached(
+    source: &Value,
+    candidate: &Value,
     v: &Value,
     work: &mut Work,
     automatic: bool,
-    cached: Option<(&[Value], &Map<String, Value>)>,
+    cached: bool,
     separated: bool,
 ) -> Result<Value, Error> {
-    let source = &v["source"];
     let p = array(&source["page_size"], 2)?;
     if p.len() != 2 {
         return Err(invalid());
@@ -567,26 +576,22 @@ fn prepare_cached(
             }
         }
     }
-    let mut calibrated = if let Some((_, calibrated)) = cached {
-        calibrated.clone()
-    } else {
-        repairs(chars, work)?
-    };
-    if let Some(m) = v.get("calibrated_char_bboxes").filter(|v| !v.is_null()) {
-        let m = m.as_object().ok_or_else(invalid)?;
-        if m.len() > rapiddoc_core::resources::limit(20000) {
-            return Err(limit());
+    // The commit loop owns the immutable page-wide character data after its first candidate.
+    let mut geometry = None;
+    if !cached {
+        let mut calibrated = repairs(chars, work)?;
+        if let Some(m) = v.get("calibrated_char_bboxes").filter(|v| !v.is_null()) {
+            let m = m.as_object().ok_or_else(invalid)?;
+            if m.len() > rapiddoc_core::resources::limit(20000) {
+                return Err(limit());
+            }
+            for (id, b) in m {
+                let id = integer(&json!(id.parse::<i64>().map_err(|_| invalid())?))?;
+                rect(b)?;
+                calibrated.insert(id.to_string(), b.clone());
+            }
         }
-        for (id, b) in m {
-            let id = integer(&json!(id.parse::<i64>().map_err(|_| invalid())?))?;
-            rect(b)?;
-            calibrated.insert(id.to_string(), b.clone());
-        }
-    }
-    let native_chars: Vec<_> = if let Some((chars, _)) = cached {
-        chars.to_vec()
-    } else {
-        chars
+        let native_chars: Vec<_> = chars
             .iter()
             .map(|c| {
                 let mut c = c.clone();
@@ -597,9 +602,10 @@ fn prepare_cached(
                 }
                 c
             })
-            .collect()
-    };
-    let mut candidate = v["candidate"].clone();
+            .collect();
+        geometry = Some((calibrated, native_chars));
+    }
+    let mut candidate = candidate.clone();
     if !candidate.is_object() {
         return Err(invalid());
     }
@@ -649,7 +655,12 @@ fn prepare_cached(
             selected.remove(&id);
         }
     }
-    let mut result = json!({"candidate":candidate,"projection_line_indices":selected,"body_bbox":body,"calibrated_char_bboxes":calibrated,"native_chars":native_chars});
+    let mut result =
+        json!({"candidate":candidate,"projection_line_indices":selected,"body_bbox":body});
+    if let Some((boxes, chars)) = geometry {
+        result["calibrated_char_bboxes"] = Value::Object(boxes);
+        result["native_chars"] = Value::Array(chars);
+    }
     if automatic {
         result
             .as_object_mut()

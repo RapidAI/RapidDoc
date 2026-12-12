@@ -99,6 +99,32 @@ pub fn clean(s: &str) -> Result<String> {
             .unwrap()
             .as_str()
             .to_lowercase();
+        // Preserve the value before the table attribute allowlist removes it.
+        if name == "input" {
+            static INPUT_ATTR: OnceLock<regex::Regex> = OnceLock::new();
+            let attrs = INPUT_ATTR.get_or_init(|| {
+                regex::Regex::new(r#"\s+([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?"#)
+                    .unwrap()
+            });
+            let mut checkbox = false;
+            let mut checked = false;
+            for a in attrs.captures_iter(full) {
+                if a[1].eq_ignore_ascii_case("type") {
+                    checkbox = (2..=4).filter_map(|i| a.get(i)).any(|v| {
+                        v.as_str()
+                            .trim_end_matches('/')
+                            .eq_ignore_ascii_case("checkbox")
+                    });
+                } else if a[1].eq_ignore_ascii_case("checked") {
+                    checked = true;
+                }
+            }
+            if checkbox {
+                cleaned.push_str(if checked { "[x]" } else { "[ ]" });
+                previous = matched.end();
+                continue;
+            }
+        }
         let mut out = format!("<{name}");
         for a in attr.find_iter(full) {
             let (key, value) = a.as_str().split_once('=').unwrap();

@@ -295,6 +295,7 @@ fn convert(b: body::Block, k: &str) -> Result<Option<Block>> {
     if k == "title" {
         block.level = Some(b.level.unwrap_or(1));
         block.is_numbered_style = Some(b.is_numbered_style.unwrap_or(false));
+        block.section_number = b.section_number;
         block.depth = if matches!(b.kind, Kind::DocTitle) {
             0
         } else {
@@ -418,6 +419,15 @@ pub fn middle(pages: Vec<Vec<body::Block>>, version: &str) -> Result<Output> {
             }
             let mut parts = None;
             if b.is_numbered_style == Some(true) {
+                if let Some(value) = b
+                    .section_number
+                    .as_deref()
+                    .and_then(|s| s.parse::<BigInt>().ok())
+                {
+                    counters.clear();
+                    counters.insert(1, value);
+                    continue;
+                }
                 for ancestor in 1..b.depth {
                     let n = counters.entry(ancestor).or_default();
                     if *n == BigInt::from(0) {

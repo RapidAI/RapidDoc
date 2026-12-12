@@ -610,10 +610,24 @@ class _DocxStyles:
         Returns:
             tuple[str, Optional[int]]: (标签, 层级) 元组
         """
+        outline = self._get_paragraph_property_child(paragraph._element, "w:outlineLvl")
+        if outline is not None and self._str_to_int(outline.get(self.XML_KEY), None) == 9:
+            return "Normal", None
+
         paragraph_style = self._get_paragraph_style(paragraph)
         if paragraph_style is None:
             return "Normal", None
 
+        # A direct outline belongs to this paragraph only. Cache inherited
+        # labels by the stable XML element, scoped to the current document.
+        if outline is not None:
+            return self._resolve_style_label(paragraph, paragraph_style)
+        key = paragraph_style.element
+        if key not in self._style_label_cache:
+            self._style_label_cache[key] = self._resolve_style_label(paragraph, paragraph_style)
+        return self._style_label_cache[key]
+
+    def _resolve_style_label(self, paragraph: Paragraph, paragraph_style: Any) -> tuple[str, Optional[int]]:
         label = paragraph_style.style_id
         name = paragraph_style.name
 

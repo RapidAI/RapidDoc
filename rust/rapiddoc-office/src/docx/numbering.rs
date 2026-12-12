@@ -17,6 +17,7 @@ impl NumberingProperties {
 }
 #[derive(Clone)]
 struct Level {
+    simple_decimal: bool,
     raw_id: String,
     style: Option<String>,
     start: Option<BigInt>,
@@ -50,6 +51,10 @@ impl Numbering {
                     continue;
                 };
                 levels.push(Level {
+                    simple_decimal: matches!(
+                        child(level, "lvlText").and_then(|n| attr(n, "val")),
+                        Some("%1" | "%1.")
+                    ),
                     raw_id: raw_id.to_owned(),
                     style: child(level, "pStyle")
                         .and_then(|n| attr(n, "val"))
@@ -125,6 +130,14 @@ impl Numbering {
                 )
             })
     }
+    // Heading depth and Word's list level are independent.
+    pub(super) fn simple_heading(&mut self, id: i64) -> Option<String> {
+        let level = self.levels(id)?.iter().find(|l| l.raw_id == "0")?;
+        if !level.simple_decimal || level.format.as_deref() != Some("decimal") {
+            return None;
+        }
+        self.advance(id, 0).ok().flatten().map(|n| n.to_string())
+    }
     pub fn start(&self, id: i64, level: i64) -> Option<BigInt> {
         if let Some(value) = self
             .definitions
@@ -151,4 +164,21 @@ impl Numbering {
 }
 fn big_integer(text: &str) -> Option<BigInt> {
     integer_text(Some(text))?.parse().ok()
+}
+
+#[test]
+fn simple_headings_use_independent_word_lists() {
+    let xml = r#"<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+      <w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0">
+        <w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/>
+      </w:lvl></w:abstractNum>
+      <w:num w:numId="2"><w:abstractNumId w:val="1"/>
+        <w:lvlOverride w:ilvl="0"><w:startOverride w:val="5"/></w:lvlOverride>
+      </w:num>
+      <w:num w:numId="3"><w:abstractNumId w:val="1"/></w:num>
+    </w:numbering>"#;
+    let mut numbering = Numbering::parse(Some(xml)).unwrap();
+    assert_eq!(numbering.simple_heading(2).as_deref(), Some("5"));
+    assert_eq!(numbering.simple_heading(3).as_deref(), Some("1"));
+    assert_eq!(numbering.simple_heading(2).as_deref(), Some("6"));
 }

@@ -3,11 +3,13 @@
 import base64
 import re
 from contextlib import ExitStack
+from copy import deepcopy
 from functools import partial
 from html import escape
 from io import BytesIO
 from typing import Any, Optional
 from docx import Document
+from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 from ..rich_text import OfficeRichTextSegment, build_rich_text_html_from_segments, formatting_to_style_str
@@ -81,7 +83,7 @@ class _DocxTables:
                 if self._fallback_docx_bytes is file_bytes and self.docx_obj is not None
                 else Document(BytesIO(file_bytes))
             )
-            xml_top_tables = [elem for elem in docx_obj.element.body if self._local_name(elem) == "tbl"]
+            xml_top_tables = [elem for elem in self._body_blocks(docx_obj.element.body) if self._local_name(elem) == "tbl"]
             if not xml_top_tables:
                 return []
 
@@ -122,7 +124,7 @@ class _DocxTables:
 
         某些 DOCX 会在文本框、图片形状或兼容结构中包含表格，Mammoth 完整
         文档转换时可能把这些结构表格也输出为顶层 HTML table；但正文遍历
-        只会在真实 body/w:tbl 上调用 _handle_tables。这里按 XML 表格的
+        也会对内容控件内的正文表调用 _handle_tables。这里按 XML 表格的
         顺序扫描 Mammoth 候选表，跳过不属于正文顶层表格的候选，避免后续
         _mammoth_table_idx 顺序消费时发生错位。
         """
@@ -132,6 +134,10 @@ class _DocxTables:
         html_signatures = {}
 
         for xml_table in xml_tables:
+            # Mammoth 会跳过 customXml，残缺的表格也可能通过文本前缀匹配。
+            if xml_table.find(".//" + qn("w:customXml")) is not None:
+                aligned_tables.append(None)
+                continue
             xml_signature = self._xml_table_signature(xml_table)
             matched_html_table = None
             scan_index = html_index
@@ -546,6 +552,13 @@ class _DocxTables:
                 raise
 
         _, read_part, main_part, conversion_options = context
+        # 只修改当前表的副本，保留原始 XML 供公式注入。
+        if element.find(".//" + qn("w:customXml")) is not None:
+            element = deepcopy(element)
+            for wrapper in reversed(list(element.iter(qn("w:customXml")))):
+                parent = wrapper.getparent()
+                index = parent.index(wrapper)
+                parent[index:index + 1] = [c for c in wrapper if c.tag != qn("w:customXmlPr")]
         table = read_str(element.xml)
 
         def read_selected_table(_root: Any, body_reader: Any) -> Any:

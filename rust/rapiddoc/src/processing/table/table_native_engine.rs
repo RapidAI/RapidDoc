@@ -627,13 +627,13 @@ pub fn evaluate_json(v: &Value) -> Result<Value, Error> {
 }
 pub fn recover(v: &Value) -> Result<Value, Error> {
     validate_tree(v)?;
-    recover_with_work(v, &mut Work(0))
+    recover_with_work(&v["table_input"], &mut Work(0))
 }
 pub(crate) fn recover_prepared(input: &Value, text: text::Text) -> Result<Value, Error> {
     evaluate_prepared(input, Some(text), &mut Work(0))?.recover()
 }
-pub(super) fn recover_with_work(v: &Value, work: &mut Work) -> Result<Value, Error> {
-    evaluate(&v["table_input"], work)?.recover()
+pub(super) fn recover_with_work(input: &Value, work: &mut Work) -> Result<Value, Error> {
+    evaluate(input, work)?.recover()
 }
 pub fn inspect(v: &Value) -> Result<Value, Error> {
     validate_tree(v)?;

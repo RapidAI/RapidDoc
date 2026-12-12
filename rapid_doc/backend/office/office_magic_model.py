@@ -383,6 +383,17 @@ def clean_table_html(html: str) -> str:
         full_tag = match.group(0)
         tag_name = match.group(1).lower()
 
+        # 先保留复选框的可见状态，避免清洗属性后丢失勾选信息。
+        if tag_name == "input":
+            attrs = {
+                key.lower(): quoted or single or raw.rstrip("/")
+                for key, quoted, single, raw in re.findall(
+                    r"""\s+([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?""", full_tag
+                )
+            }
+            if attrs.get("type", "").lower() == "checkbox":
+                return "[x]" if "checked" in attrs else "[ ]"
+
         # 自闭合标签的处理
         is_self_closing = full_tag.rstrip().endswith('/>')
 
