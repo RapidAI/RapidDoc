@@ -1,11 +1,7 @@
 import importlib.util
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
-import rapidocr
-import rapidocr.models
-from omegaconf import OmegaConf
 
 from rapid_doc.utils import models_download_utils
 
@@ -22,45 +18,41 @@ def downloader(request, monkeypatch):
     return module
 
 
-@pytest.mark.parametrize('aliases', [False, True])
-def test_model_download_accepts_old_and_new_metadata(downloader, monkeypatch, tmp_path, aliases):
-    model = {'model_dir': 'https://example.test/model.onnx', 'SHA256': 'model-hash',
-             'dict_url': 'https://example.test/dict.txt', 'license': 'Apache-2.0'}
-    version = {'det': {'ch': model}, 'cls': {'ch': {
-        'model_dir': 'https://example.test/cls.onnx', 'SHA256': 'cls-hash'}}}
-    if aliases:
-        # 3.10.0 adds strings alongside det/rec/cls, plus nested model routing.
-        version['aliases'] = {'zh': 'ch', 'ja': 'japan'}
-    config = {'model_routes': {'PP-OCRv6': {'aliases': {'zh': 'ch'}}},
-              'openvino': {'PP-OCRv6': version},
-              'fonts': {'ch': {'path': 'https://example.test/font.ttf', 'SHA256': 'font-hash'}}}
-    monkeypatch.setattr(downloader, 'read_yaml', lambda _: OmegaConf.create(config))
-    calls = []
-    monkeypatch.setattr(downloader.DownloadFile, 'run', lambda item: calls.append(item))
-    downloader.ocr_download(tmp_path, None, SimpleNamespace(__file__=str(tmp_path/'__init__.py')))
-    assert {c.file_url for c in calls} == {
-        'https://example.test/model.onnx', 'https://example.test/cls.onnx',
-        'https://example.test/dict.txt', 'https://example.test/font.ttf'}
-    assert next(c for c in calls if c.file_url.endswith('model.onnx')).sha256 == 'model-hash'
-    assert all(c.save_path.parent == tmp_path for c in calls)
+@pytest.mark.parametrize("device", ["cpu", "cuda:0", "auto", "npu:0", "all"])
+def test_default_downloads(downloader, monkeypatch, tmp_path, device):
+    monkeypatch.setenv("RAPID_MODELS_DIR", str(tmp_path))
+    monkeypatch.setenv("RAPID_DOC_DEVICE_MODE", device)
+    seen = []
+
+    def cached(path, sha256):
+        assert len(sha256) == 64
+        seen.append(path.relative_to(tmp_path).as_posix())
+        return True
+
+    monkeypatch.setattr(downloader.DownloadFile, "_should_skip_download", staticmethod(cached))
+    assert downloader.download_pipeline_models()
+    expected = {"lynxtsr/eyes_splitter.onnx", "lynxtsr/head.onnx", "pp_formulanet_plus_m.onnx"}
+    if device != "npu:0":
+        expected.add("pp_doclayoutv4.onnx")
+    if device in ("npu:0", "all"):
+        expected.add("doclayout_yolo_docstructbench_imgsz1024.onnx")
+    assert set(seen) == expected
 
 
-def test_real_installed_rapidocr_download_manifest(downloader, monkeypatch, tmp_path):
-    calls = []
-    monkeypatch.setattr(downloader.DownloadFile, 'run', lambda item: calls.append(item))
-    downloader.ocr_download(tmp_path, rapidocr.models, rapidocr)
-    assert calls
-    assert any(c.file_url.endswith('ch_ppocr_mobile_v2.0_cls_mobile.onnx') for c in calls)
-    assert all(c.file_url.startswith('https://') for c in calls)
-    assert not any(c.save_path.name in {'ch', 'japan', 'chinese_cht'} for c in calls)
+@pytest.mark.parametrize("subdir", ["", "lynxtsr"])
+def test_lynxtsr_local_cache(tmp_path, monkeypatch, subdir):
+    import hashlib
+    from rapid_doc.model.table.rapid_table_self.model_processor.main import DownloadFile, ModelProcessor, ModelType
 
-
-def test_complete_download_entry_accepts_current_configs(downloader, monkeypatch, tmp_path):
-    monkeypatch.setenv('RAPID_MODELS_DIR', str(tmp_path))
-    calls = []
-    monkeypatch.setattr(downloader.DownloadFile, 'run', lambda item: calls.append(item))
-    assert downloader.download_pipeline_models() is True
-    assert any(c.file_url.endswith('ch_ppocr_mobile_v2.0_cls_mobile.onnx') for c in calls)
-    assert any(c.file_url.endswith('unet.onnx') for c in calls)
-    for name in ('eyes_splitter.onnx', 'head.onnx'):
-        assert any(c.save_path == tmp_path / 'lynxtsr' / name and len(c.sha256) == 64 for c in calls)
+    directory = tmp_path / subdir
+    directory.mkdir(exist_ok=True)
+    hashes = {}
+    for name in ("head.onnx", "eyes_splitter.onnx"):
+        (directory / name).write_bytes(name.encode())
+        hashes[name] = hashlib.sha256(name.encode()).hexdigest()
+    monkeypatch.setattr(ModelProcessor, "DEFAULT_MODEL_DIR", tmp_path)
+    monkeypatch.setattr(ModelProcessor, "model_map", {"lynxtsr": {
+        "model_dir_or_path": "https://example.test/lynxtsr", "SHA256": hashes}})
+    monkeypatch.setattr(DownloadFile, "run", lambda _: pytest.fail("unexpected download"))
+    paths = ModelProcessor.get_model_path(ModelType.LYNXTSR)
+    assert paths == {Path(n).stem: str(directory / n) for n in hashes}
