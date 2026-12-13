@@ -51,7 +51,7 @@ pub(crate) fn load(
         } else {
             graph
         };
-        onnx::after(graph, kind)?
+        onnx::finish_rewrite(graph, kind)?
     };
     let decoder = if let Some(graph) = prepared.decoder.as_ref() {
         Some(

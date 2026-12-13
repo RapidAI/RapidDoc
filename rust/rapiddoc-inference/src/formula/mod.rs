@@ -426,7 +426,7 @@ impl Model {
             self.formula_decoder = Some(Decoder::new(&metadata)?);
         }
         let input_name = self.session.inputs()[0].name().to_owned();
-        let output_name = self.session.outputs()[0].name().to_owned();
+        let output_name = self.graph_decoder.as_ref().unwrap_or(&self.session).outputs()[0].name().to_owned();
         let mut total = 0usize;
         let mut pixels = 0usize;
         // 先验证全部输入；固定批量受现有max_elements约束。

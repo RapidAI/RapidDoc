@@ -1,4 +1,4 @@
-//! 有显式运行库、模型哈希与设备选择的 ONNX 会话；不隐式下载或降级设备。
+//! 显式运行库和模型哈希。仅 auto 模式允许设备回退。
 
 use ort::{environment::Environment, session::Session, value::Tensor};
 use rapiddoc_core::{Error, ErrorCode};
@@ -124,11 +124,19 @@ pub struct Orientation {
     pub margin: f32,
 }
 
-/// 设备请求，CUDA 必须显式启用编译特性并且运行库能够注册提供器。
+#[path = "runtime/calibration_cache.rs"]
+mod calibration_cache;
+#[path = "runtime/provider.rs"]
+mod provider;
+
+/// Only Auto may select another device when a provider is unavailable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Device {
+    Auto,
     Cpu,
     Cuda,
+    DirectML,
+    WebGPU,
 }
 
 /// 自有 FP32 输出，shape 和 values 可直接用于跨语言差分。
@@ -142,10 +150,11 @@ pub struct TensorOutput {
 pub struct Model {
     session: Session,
     pub device: Device,
+    calibration: provider::Calibration,
     max_elements: usize,
     ctc_alphabet: Option<std::sync::Arc<Vec<String>>>,
     formula_decoder: Option<formula::Decoder>,
-    table_decoder: Option<Session>,
+    graph_decoder: Option<Session>,
     // Fields drop in declaration order: Session must release its allocations
     // before the final arena lease unregisters the environment allocator.
     _shared_arena_lease: Option<shared_arena::Lease>,
@@ -322,7 +331,15 @@ impl Model {
         let dictionary = self.character_dictionary()?;
         let labels: Vec<_> = dictionary.lines().collect();
         let inputs = self.layout_inputs_rgb(rgb, width, height)?;
-        self.run_named_with(inputs, |outputs| {
+        let check = layout_v4::Check {
+            labels: &labels,
+            width,
+            height,
+            threshold,
+            mode,
+            geos,
+        };
+        self.run_named_checked(inputs, Some(check), |outputs| {
             layout_v4::decode(outputs, &labels, width, height, threshold, mode, geos)
         })
     }
@@ -577,12 +594,15 @@ impl Model {
         operator_libraries: &[std::path::PathBuf],
         optimization: Option<&onnx::Optimization>,
     ) -> Result<Self, Error> {
-        if device != Device::Cpu
-            && (cpu_spinning.is_some()
-                || cpu_dynamic_block_base.is_some()
-                || cpu_force_spinning_stop.is_some()
-                || cpu_shared_arena.is_some())
-        {
+        let cpu_options = cpu_dynamic_block_base.is_some()
+            || cpu_force_spinning_stop.is_some()
+            || cpu_shared_arena.is_some();
+        let device = if device == Device::Auto && cpu_options {
+            Device::Cpu
+        } else {
+            device
+        };
+        if device != Device::Cpu && (cpu_options || (device != Device::Auto && cpu_spinning.is_some())) {
             return Err(error(
                 ErrorCode::InvalidInput,
                 "CPU session options require CPU execution",
@@ -626,7 +646,7 @@ impl Model {
                     .with_telemetry(false)
                     .build()
                     .map_err(|e| error(ErrorCode::RuntimeUnavailable, e))?;
-                *slot = Some((runtime, environment, false));
+                *slot = Some((runtime.clone(), environment, false));
             }
             let lease = if cpu_shared_arena == Some(true) {
                 let state = slot
@@ -662,26 +682,10 @@ impl Model {
                 .with_intra_threads(threads)
                 .map_err(|e| error(ErrorCode::InvalidInput, e))?
         };
-        let builder = if let Some(spinning) = cpu_spinning {
-            builder
-                .with_intra_op_spinning(spinning)
-                .and_then(|b| b.with_inter_op_spinning(spinning))
-                .map_err(|e| error(ErrorCode::InvalidInput, e))?
-        } else {
-            builder
-        };
         let builder = if let Some(base) = cpu_dynamic_block_base {
             builder
                 .with_config_entry("session.dynamic_block_base", base.to_string())
                 .map_err(|e| error(ErrorCode::InvalidInput, e))?
-        } else {
-            builder
-        };
-        #[cfg(feature = "cuda")]
-        let builder = if device == Device::Cuda {
-            builder
-                .with_execution_providers([ort::ep::CUDA::default().build().error_on_failure()])
-                .map_err(|e| error(ErrorCode::DeviceUnavailable, e))?
         } else {
             builder
         };
@@ -692,27 +696,40 @@ impl Model {
         } else {
             builder
         };
-        let mut builder = builder;
-        for library in operator_libraries {
-            builder = builder
-                .with_operator_library(library)
-                .map_err(|e| error(ErrorCode::RuntimeUnavailable, e))?;
-        }
-        if optimization.is_some() && device != Device::Cuda {
+        let register = |mut builder: ort::session::builder::SessionBuilder| {
+            for library in operator_libraries {
+                builder = builder
+                    .with_operator_library(library)
+                    .map_err(|e| error(ErrorCode::RuntimeUnavailable, e))?;
+            }
+            Ok::<_, Error>(builder)
+        };
+        if optimization.is_some() && !matches!(device, Device::Cuda | Device::Auto) {
             return Err(error(
                 ErrorCode::InvalidInput,
                 "In-memory CUDA optimization requires CUDA execution",
             ));
         }
-        let (session, table_decoder) = if let Some(kind) = optimization {
-            optimize_runtime::load(builder, &env, model, kind, threads)?
+        let try_cuda = optimization.filter(|_| {
+            device == Device::Cuda || provider::detect(&runtime) == Device::Cuda
+        });
+        let (session, graph_decoder, device, calibration) = if let Some(kind) = try_cuda {
+            // Keep a clean builder for auto: even registering an optional
+            // custom-op library can fail before the CUDA session is created.
+            let optimized = register(builder.clone())
+                .and_then(|b| provider::configure(b, &env, &runtime, Device::Cuda))
+                .and_then(|b| optimize_runtime::load(b, &env, model, kind, threads));
+            match optimized {
+                Ok((session, decoder)) => (session, decoder, Device::Cuda, provider::Calibration::default()),
+                Err(e) if device == Device::Auto => {
+                    eprintln!("rapiddoc: CUDA optimization failed, retrying original graph: {}", e.message);
+                    provider::open(builder, &env, &runtime, model, device, sha256, threads, cpu_spinning.unwrap_or(false))?
+                }
+                Err(e) => return Err(e),
+            }
         } else {
-            (
-                builder
-                    .commit_from_file(model)
-                    .map_err(|e| error(ErrorCode::InvalidInput, e))?,
-                None,
-            )
+            let builder = if optimization.is_none() { register(builder)? } else { builder };
+            provider::open(builder, &env, &runtime, model, device, sha256, threads, cpu_spinning.unwrap_or(false))?
         };
         if session.inputs().is_empty() {
             return Err(error(ErrorCode::Unsupported, "当前会话不支持无输入模型"));
@@ -720,10 +737,11 @@ impl Model {
         Ok(Self {
             session,
             device,
+            calibration,
             max_elements,
             ctc_alphabet: None,
             formula_decoder: None,
-            table_decoder,
+            graph_decoder,
             _shared_arena_lease: shared_arena_lease,
         })
     }
@@ -1101,8 +1119,11 @@ impl Model {
             )?;
             return Ok(recognition_runtime::Pending::Compact { alphabet, outputs });
         }
+        self.calibration.ctc = true;
         Self::run_f32(
             &mut self.session,
+            &mut self.calibration,
+            &mut self.device,
             self.max_elements,
             shape,
             values,
@@ -1126,8 +1147,13 @@ impl Model {
         shape: Vec<usize>,
         values: Vec<f32>,
     ) -> Result<BTreeMap<String, TensorOutput>, Error> {
+        if self.graph_decoder.is_some() {
+            return self.run_partitioned_f32(shape, values);
+        }
         Self::run_f32(
             &mut self.session,
+            &mut self.calibration,
+            &mut self.device,
             self.max_elements,
             shape,
             values,
@@ -1154,6 +1180,8 @@ impl Model {
     // still returns owned copies; the CTC path only returns decoded text and scores.
     fn run_f32<T>(
         session: &mut Session,
+        calibration: &mut provider::Calibration,
+        device: &mut Device,
         max_elements: usize,
         shape: Vec<usize>,
         values: Vec<f32>,
@@ -1176,8 +1204,15 @@ impl Model {
         {
             return Err(error(ErrorCode::InvalidInput, "张量形状、数量或数值无效"));
         }
+        let width = shape.last().copied().unwrap_or_default();
         let input =
             Tensor::from_array((shape, values)).map_err(|e| error(ErrorCode::InvalidInput, e))?;
+        let session = if let Some(cpu) = calibration.wide_recognizer(*device, width) {
+            cpu
+        } else {
+            calibration.choose(session, device, |s| s.run(ort::inputs![&input]))?;
+            session
+        };
         let outputs = session
             .run(ort::inputs![input])
             .map_err(|e| error(ErrorCode::InvalidInput, e))?;

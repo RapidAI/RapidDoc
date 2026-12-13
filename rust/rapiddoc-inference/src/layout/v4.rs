@@ -182,7 +182,10 @@ fn has_two_column_children(
 ) -> bool {
     let (width, height) = (x1 - x0, y1 - y0);
     // Short lines can also contain disjoint detections on either side of a space.
-    if width < 0.55 * page_width as f64 || height < 0.35 * page_height as f64 || height < 0.6 * width {
+    if width < 0.55 * page_width as f64
+        || height < 0.35 * page_height as f64
+        || height < 0.6 * width
+    {
         return false;
     }
 
@@ -201,8 +204,20 @@ fn has_two_column_children(
 
     let covers_column = |column: &[[f64; 4]]| {
         let [left, top, right, bottom] = column.iter().fold(
-            [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY],
-            |[l, t, r, b], child| [l.min(child[0]), t.min(child[1]), r.max(child[2]), b.max(child[3])],
+            [
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+            ],
+            |[l, t, r, b], child| {
+                [
+                    l.min(child[0]),
+                    t.min(child[1]),
+                    r.max(child[2]),
+                    b.max(child[3]),
+                ]
+            },
         );
         let column_width = right - left;
         if column_width < 0.25 * width || top > y0 + 0.06 * height || bottom < y1 - 0.06 * height {
@@ -228,6 +243,64 @@ fn has_two_column_children(
         let left_edge = left.iter().map(|b| b[2]).fold(f64::NEG_INFINITY, f64::max);
         right[0][0] - left_edge >= 0.018 * width && covers_column(left) && covers_column(right)
     })
+}
+
+pub(crate) struct Check<'a> {
+    pub labels: &'a [&'a str],
+    pub width: usize,
+    pub height: usize,
+    pub threshold: f32,
+    pub mode: &'a str,
+    pub geos: Option<&'a Path>,
+}
+
+impl Check<'_> {
+    pub fn compare(
+        &self,
+        cpu: &ort::session::SessionOutputs<'_>,
+        gpu: &ort::session::SessionOutputs<'_>,
+        limit: usize,
+    ) -> Result<Option<bool>, Error> {
+        let decode_page = |out: &ort::session::SessionOutputs<'_>| {
+            decode(
+                crate::Model::output_views(out, limit)?,
+                self.labels,
+                self.width,
+                self.height,
+                self.threshold,
+                self.mode,
+                self.geos,
+            )
+        };
+        let (left, turns) = decode_page(cpu)?;
+        let (right, other) = decode_page(gpu)?;
+        if turns != other || left.len() != right.len() {
+            return Ok(Some(false));
+        }
+        if left.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(
+            left.iter().zip(&right).all(|(a, b)| same_region(a, b)),
+        ))
+    }
+}
+
+fn same_region(a: &Value, b: &Value) -> bool {
+    fn close(a: &Value, b: &Value, tol: f64) -> bool {
+        match (a, b) {
+            (Value::Array(xs), Value::Array(ys)) => {
+                xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| close(x, y, tol))
+            }
+            (Value::Null, Value::Null) => true,
+            _ => matches!((a.as_f64(),b.as_f64()),(Some(x),Some(y)) if (x-y).abs()<=tol),
+        }
+    }
+    ["cls_id", "label", "coordinate", "order"]
+        .iter()
+        .all(|&k| a[k] == b[k])
+        && close(&a["score"], &b["score"], 1e-3)
+        && close(&a["polygon_points"], &b["polygon_points"], 0.1)
 }
 
 pub(crate) fn decode(
@@ -392,7 +465,8 @@ pub(crate) fn decode(
                 || !has_two_column_children(
                     parent.bounds,
                     survivors.iter().copied().filter_map(|j| {
-                        (i != j && candidates[j].class == parent.class).then_some(candidates[j].bounds)
+                        (i != j && candidates[j].class == parent.class)
+                            .then_some(candidates[j].bounds)
                     }),
                     width,
                     height,
@@ -436,12 +510,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn calibration_checks_page_semantics() {
+        let region = json!({"cls_id": 1, "label": "text", "order": 0,
+            "coordinate":[1,2,3,4], "polygon_points":[[1.01,2.02]], "score":0.95});
+        let mut other = region.clone();
+        other["score"] = json!(0.9501);
+        other["polygon_points"][0][0] = json!(1.02);
+        assert!(same_region(&region, &other));
+        for (key, value) in [
+            ("order", json!(1)), ("label", json!("image")), ("cls_id", json!(2)),
+            ("coordinate", json!([1,2,3,5])), ("score", json!(0.98)),
+            ("polygon_points", json!([[1.2,2.02]])),
+        ] {
+            let mut changed = other.clone();
+            changed[key] = value;
+            assert!(!same_region(&region, &changed));
+        }
+    }
+
+    #[test]
     fn only_replaces_a_parent_when_both_columns_cover_its_height() {
         let parent = [50., 120., 750., 850.];
-        let mut children = [[57., 128., 381., 842.], [402., 129., 744., 460.], [421., 491., 734., 830.]];
-        assert!(has_two_column_children(parent, children.into_iter(), 800, 1000));
+        let mut children = [
+            [57., 128., 381., 842.],
+            [402., 129., 744., 460.],
+            [421., 491., 734., 830.],
+        ];
+        assert!(has_two_column_children(
+            parent,
+            children.into_iter(),
+            800,
+            1000
+        ));
         children[2][3] = 690.;
-        assert!(!has_two_column_children(parent, children.into_iter(), 800, 1000));
+        assert!(!has_two_column_children(
+            parent,
+            children.into_iter(),
+            800,
+            1000
+        ));
     }
 
     #[test]
@@ -467,5 +574,4 @@ mod tests {
             vec![2, 0, 1, 0],
         );
     }
-
 }

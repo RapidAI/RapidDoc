@@ -88,6 +88,15 @@ impl Model {
         inputs: BTreeMap<String, Input>,
         consume: impl FnOnce(BTreeMap<String, OutputRef<'_>>) -> Result<T, Error>,
     ) -> Result<T, Error> {
+        self.run_named_checked(inputs, None, consume)
+    }
+
+    pub(crate) fn run_named_checked<T>(
+        &mut self,
+        inputs: BTreeMap<String, Input>,
+        check: Option<crate::layout_v4::Check<'_>>,
+        consume: impl FnOnce(BTreeMap<String, OutputRef<'_>>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
         if inputs.len() != self.session.inputs().len()
             || self
                 .session
@@ -123,10 +132,52 @@ impl Model {
                 .map_err(|e| error(ErrorCode::InvalidInput, e))?;
             tensors.push((name, tensor.into()));
         }
+        self.calibration.choose_checked(
+            &mut self.session,
+            &mut self.device,
+            check.as_ref(),
+            self.max_elements,
+            |session| {
+                let views = tensors
+                    .iter()
+                    .map(|(name, value)| (name.as_str(), &**value))
+                    .collect::<Vec<_>>();
+                session.run(views)
+            },
+        )?;
         let outputs = self
             .session
             .run(tensors)
             .map_err(|e| error(ErrorCode::InvalidInput, e))?;
+        let decoded;
+        let outputs = if let Some(decoder) = self.graph_decoder.as_mut() {
+            let inputs = decoder
+                .inputs()
+                .iter()
+                .map(|input| {
+                    let value = outputs.get(input.name()).ok_or_else(|| {
+                        error(
+                            ErrorCode::InvalidInput,
+                            "Missing encoder output for CPU decoder",
+                        )
+                    })?;
+                    Ok((input.name().to_owned(), SessionInputValue::from(value)))
+                })
+                .collect::<Result<Vec<_>, Error>>()?;
+            decoded = decoder
+                .run(inputs)
+                .map_err(|e| error(ErrorCode::InvalidInput, e))?;
+            &decoded
+        } else {
+            &outputs
+        };
+        consume(Self::output_views(outputs, self.max_elements)?)
+    }
+
+    pub(crate) fn output_views<'a>(
+        outputs: &'a ort::session::SessionOutputs<'_>,
+        max_elements: usize,
+    ) -> Result<BTreeMap<String, OutputRef<'a>>, Error> {
         let mut result = BTreeMap::new();
         let mut total = 0usize;
         for (name, _) in outputs.iter() {
@@ -145,7 +196,7 @@ impl Model {
             total = total
                 .checked_add(count)
                 .ok_or_else(|| error(ErrorCode::ResourceLimit, "命名输出数量溢出"))?;
-            if total > self.max_elements {
+            if total > max_elements {
                 return Err(error(ErrorCode::ResourceLimit, "命名输出合计超过预算"));
             }
             let shape = &shape[..];
@@ -181,11 +232,11 @@ impl Model {
                     return Err(error(
                         ErrorCode::Unsupported,
                         "输出类型目前仅支持 float32/int32/int64/uint8",
-                    ))
+                    ));
                 }
             };
             result.insert(name.into(), output);
         }
-        consume(result)
+        Ok(result)
     }
 }

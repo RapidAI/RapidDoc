@@ -12,7 +12,7 @@ use crate::{
 };
 use ort::{
     memory::{AllocationDevice, AllocatorType, MemoryInfo, MemoryType},
-    session::{Session, SessionOutputs},
+    session::SessionOutputs,
     value::{DynValue, Tensor},
 };
 use rapiddoc_core::{Error, ErrorCode};
@@ -59,7 +59,7 @@ fn color_canvas(bgr: &[u8], w: usize, h: usize, cw: usize, ch: usize) -> Vec<u8>
 }
 
 fn merge(
-    session: &mut Session,
+    head: &mut Model,
     f0: &DynValue,
     f1: &DynValue,
     xe: &[f64],
@@ -74,6 +74,10 @@ fn merge(
         }
     }
     let boxes = Tensor::from_array(([nr, nc, 4], boxes)).map_err(invalid)?;
+    let session = &mut head.session;
+    head.calibration.choose(session, &mut head.device, |s| {
+        s.run(ort::inputs!["f0" => f0, "f1" => f1, "boxes" => &boxes])
+    })?;
     let mut binding;
     let out = if cuda {
         binding = session.create_binding().map_err(invalid)?;
@@ -118,6 +122,9 @@ pub(crate) fn recognize(
         .map_err(invalid)?;
     let (_, canvas) = input.extract_tensor();
     let text = columns::Text::new(canvas, cw, ch);
+    splitter.calibration.choose(&mut splitter.session, &mut splitter.device, |s| {
+        s.run(ort::inputs!["canvas" => &input])
+    })?;
     let cuda = splitter.device == Device::Cuda && head.device == Device::Cuda;
     let mut binding;
     let out = if cuda {
@@ -171,7 +178,7 @@ pub(crate) fn recognize(
             ));
         }
         merge(
-            &mut head.session,
+            head,
             select(&out, "fetch_name_3")?,
             select(&out, "fetch_name_4")?,
             &xe,

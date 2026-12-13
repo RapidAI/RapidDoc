@@ -75,11 +75,7 @@ pub fn cached(descriptor: &Descriptor) -> Result<Shared, Error> {
         .model
         .canonicalize()
         .map_err(|e| error(ErrorCode::ModelMissing, e))?;
-    let device = match descriptor.device.as_str() {
-        "cpu" => Device::Cpu,
-        "cuda" => Device::Cuda,
-        _ => return Err(error(ErrorCode::InvalidInput, "device must be cpu or cuda")),
-    };
+    let device = descriptor.device.parse::<Device>()?;
     let libraries = descriptor
         .operator_libraries
         .iter()
@@ -92,7 +88,7 @@ pub fn cached(descriptor: &Descriptor) -> Result<Shared, Error> {
         runtime.clone(),
         model.clone(),
         descriptor.sha256.to_ascii_lowercase(),
-        descriptor.device.clone(),
+        device.name().to_owned(),
         descriptor.threads,
         descriptor.max_elements,
         descriptor.cpu_spinning,

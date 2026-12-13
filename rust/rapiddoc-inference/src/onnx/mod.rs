@@ -1,6 +1,9 @@
 //! Process-local ONNX optimization. No generated model files or disk cache.
 mod partition;
+pub(crate) use partition::formula_split;
 mod proto;
+mod projection;
+pub(crate) use projection::{project_source, projection_enabled};
 use proto::{invalid, Field, Msg};
 use rapiddoc_core::Error;
 use serde::{Deserialize, Serialize};
@@ -603,6 +606,23 @@ pub fn before(source: Vec<u8>, kind: &Optimization) -> Result<Vec<u8>, Error> {
     };
     Ok(m.encode())
 }
+/// Finish a graph already validated and serialized by before().
+pub(crate) fn finish_rewrite(source: Vec<u8>, kind: &Optimization) -> Result<Prepared, Error> {
+    // Formula and layout are fully rewritten by before(). Keep its buffer
+    // instead of serializing all weights again (594 MB for FormulaNet M).
+    if matches!(kind, Optimization::Formula | Optimization::Layout) {
+        return Ok(Prepared {
+            encoder: source,
+            decoder: None,
+            report: Report {
+                layout_mask: *kind == Optimization::Layout,
+                ..Report::default()
+            },
+        });
+    }
+    after(source, kind)
+}
+
 /// Rewrite the resolved ORT graph; no second ONNX shape inference is necessary.
 pub fn after(source: Vec<u8>, kind: &Optimization) -> Result<Prepared, Error> {
     let mut m = Msg::decode(source)?;
@@ -625,6 +645,20 @@ pub fn after(source: Vec<u8>, kind: &Optimization) -> Result<Prepared, Error> {
         decoder: None,
         report,
     })
+}
+
+#[test]
+fn finished_graphs_reuse_the_encoded_weights() {
+    for kind in [Optimization::Formula, Optimization::Layout] {
+        let source = vec![0x08, 0x09, 0x3a, 0x00];
+        let original = source.as_ptr();
+        let expected = after(source.clone(), &kind).unwrap();
+        let result = finish_rewrite(source, &kind).unwrap();
+        assert_eq!(result.encoder.as_ptr(), original);
+        assert_eq!(result.encoder, expected.encoder);
+        assert_eq!(result.report.layout_mask, expected.report.layout_mask);
+        assert!(result.decoder.is_none());
+    }
 }
 
 pub fn slanet_split(source: Vec<u8>) -> Result<(Vec<u8>, Vec<u8>), Error> {
