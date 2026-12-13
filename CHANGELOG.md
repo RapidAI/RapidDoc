@@ -37,7 +37,7 @@
 - 恢复发布不含原生 CUDA 算子的通用 wheel（`py3-none-any`），保留 Windows 和 Linux x64 平台包。
 - Docker CPU 镜像支持构建 `linux/amd64` 和 `linux/arm64` 两种架构（[#57](https://github.com/RapidAI/RapidDoc/issues/57)）。
 
-## Native SDK 0.1.2（待发布）
+## Native SDK 0.1.2
 
 - Rust、Python 绑定、Java、Go 和 Node.js 新增 DirectML、WebGPU 支持。默认使用 CPU，设置 `device="auto"` 可自动选择设备，按模型校准并在加速初始化失败时回退到 CPU。
 - Rust、Java、Go 和 Node.js 的 Windows x64 平台包集成 DirectML，Linux x64/ARM64、Windows ARM64 和 macOS ARM64 平台包集成 WebGPU。macOS Intel 使用 CPU，CUDA 单独分发。

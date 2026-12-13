@@ -20,7 +20,7 @@ Rust、C、Java、Go、Node.js 共用 SDK 的 `device` 字段。未指定时依�
 
 选型结果默认保存到 `~/.cache/rapid_doc/calibration/`，可用 `RAPID_DOC_CALIBRATION_DIR` 指定目录。Rust 与 Python 使用独立的缓存文件，有效期 30 天。Rust 只保存 CPU 或 GPU 选择，不保存文档或模型输出。运行库、硬件、模型哈希和线程配置参与缓存键计算。目录不可写时继续在当前会话复用结果，缓存损坏或过期时重新校准。设置 `RAPID_DOC_CALIBRATION=0` 可跳过校准和缓存读写。
 
-### 原生 SDK 的默认运行库（下一版）
+### 原生 SDK 的默认运行库（0.1.2 起）
 
 普通用户直接引用对应语言依赖即可，不需要安装 Python 或执行下面的安装脚本。Windows x64 包含 DirectML 1.24.4，Linux x64/ARM64、Windows ARM64 和 macOS ARM64 包含 ORT 1.32.0 与 WebGPU 0.6.0，macOS Intel 保留 CPU。运行时设置 `device="auto"` 才启用自动选型。CUDA 仍单独分发。
 

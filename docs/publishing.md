@@ -6,10 +6,10 @@
 2. 将该次构建的 `native-lock` 产物按原目录放回仓库，提交两个 `native.sha256`，再打 SDK 标签。二者均记录这次构建六个普通平台 ZIP 的 SHA-256。不允许用另一轮构建覆盖已锁定的 ZIP。
 3. 发布 GitHub 产物时通过 `source_run_id` 复用上述构建。公开 SDK Release 后再发布 Rust crate 并验收 Go，草稿中的 ZIP 无法供普通用户下载。Java 和 npm 的平台包已包含运行库。
 
-SDK `0.1.1` 已完成六平台验证，并已发布 Python、Java、Go/GitHub 和 Rust 渠道。
+[SDK 0.1.2](https://github.com/RapidAI/RapidDoc/releases/tag/sdk-v0.1.2) 已于 2026-12-14 通过[六平台验证](https://github.com/RapidAI/RapidDoc/actions/runs/49140199924)，并已发布至 PyPI、Maven Central、npm、GitHub（Go）和 crates.io。
 原 Python `rapid-doc` 使用 [rapid_doc/version.py](../rapid_doc/version.py) 中的独立版本号，通过 `publish_whl.yml` 发布。
 
-## 当前发布状态（2026-11-06）
+## 0.1.1 发布记录（2026-11-06）
 
 | 渠道 | `0.1.1` 状态 | 使用入口 |
 | --- | --- | --- |
