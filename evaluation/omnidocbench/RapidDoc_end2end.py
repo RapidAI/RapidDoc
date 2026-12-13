@@ -1,9 +1,9 @@
 import os
 from pathlib import Path
 # # 使用默认 GPU（cuda:0）
-os.environ['MINERU_DEVICE_MODE'] = "cuda"
+os.environ['RAPID_DOC_DEVICE_MODE'] = "cuda"
 # # 或指定 GPU 编号，例如使用第二块 GPU（cuda:1）
-# os.environ['MINERU_DEVICE_MODE'] = "cuda:1"
+# os.environ['RAPID_DOC_DEVICE_MODE'] = "cuda:1"
 # # 模型文件存储目录
 os.environ['RAPID_MODELS_DIR'] = r'/web/hzkitty/models' #模型文件存储目录，如果不设置会默认下载到rapid_doc项目里面
 # os.environ['RAPID_MODELS_DIR'] = r'D:\CodeProjects\doc\RapidAI\models' #模型文件存储目录，如果不设置会默认下载到rapid_doc项目里面

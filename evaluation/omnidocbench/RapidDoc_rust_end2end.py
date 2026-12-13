@@ -12,7 +12,7 @@ OUTPUT_DIR = Path('/web/hzkitty/OmniDocBenchFiles/rust_v3_unet_slanet_tatr_fallb
 MODELS_DIR = '/web/hzkitty/models'
 DEVICE = 'cuda'  # 本机无 GPU 时改为 cpu。
 
-os.environ['MINERU_DEVICE_MODE'] = DEVICE
+os.environ['RAPID_DOC_DEVICE_MODE'] = DEVICE
 os.environ['RAPID_MODELS_DIR'] = MODELS_DIR
 os.environ['USE_DOC_ORIENTATION_CLASSIFY'] = 'false'
 

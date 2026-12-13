@@ -62,7 +62,7 @@ def main():
             dump(args.output / 'status.json', dict(groups=results, complete=len(results) == len(GROUPS)))
         return int(any(r['exit_code'] for r in results))
 
-    os.environ.update(MINERU_DEVICE_MODE='cuda', RAPID_MODELS_DIR=str(args.models),
+    os.environ.update(RAPID_DOC_DEVICE_MODE='cuda', RAPID_MODELS_DIR=str(args.models),
                       USE_DOC_ORIENTATION_CLASSIFY='false', PYTHONUNBUFFERED='1')
     from loguru import logger
     from rapid_doc_rust import RapidDoc

@@ -22,6 +22,10 @@ python evaluation/omnidocbench/generate_result_tables.py 'E:\Download\OmniDocBen
 
 ## V4 + LynxTSR 全量评测
 
+另见 [Python 设备对照](python_providers.md)，包含核显上的 665 个表格裁图和 CUDA 变尺寸回归。
+另见 [Rust 设备对照](rust_providers.md)，包含核显上的整页解析和公式批量测试。
+模型体积、无损压缩和半精度权重对照见[默认模型抽查](model_storage.md)。
+
 OmniDocBench v1.6 全量 1,651 页，各组均在同一张 RTX 4090 上完成解析，失败 0 页。CUDA 耗时仅统计解析。
 
 | 后端 | 总分 ↑ | 文字编辑距离 ↓ | 公式 CDM ↑ | 表格 TEDS ↑ | TEDS-S ↑ | 阅读顺序编辑距离 ↓ | CUDA 解析耗时 |
@@ -29,7 +33,10 @@ OmniDocBench v1.6 全量 1,651 页，各组均在同一张 RTX 4090 上完成解
 | [Rust（当前默认）](results/overall_full_v4_lynxtsr_rust_layout_policy_20261212.csv) | **93.362** | 0.046 | 94.865 | 89.820 | 94.995 | 0.127 | 2,636.6 s |
 | [Rust（像素裁图）](results/overall_full_v4_lynxtsr_rust_20261212.csv) | **93.362** | 0.046 | 94.865 | 89.820 | 94.995 | 0.127 | 2,656.2 s |
 | [Rust](results/overall_full_v4_lynxtsr_rust_20261211.csv) | **93.350** | 0.046 | 94.865 | 89.784 | 94.867 | 0.127 | 2,659.4 s |
+| [Python（auto 选中 CUDA）](results/overall_full_v4_lynxtsr_auto_cuda_20261213.csv) | **93.355** | 0.046 | 94.852 | 89.812 | 94.995 | 0.127 | 3,072.8 s |
 | [Python](results/overall_full_v4_lynxtsr_python_20261211.csv) | **93.341** | 0.046 | 94.852 | 89.770 | 94.867 | 0.127 | 3,101.3 s |
+
+12 月 13 日的 Python 评测使用 ORT GPU 1.23.0，启用 LynxTSR CUDA I/O 绑定，每张表重新绑定动态输出。1,651 份 Markdown 中有一份为空，该页仅标注页眉，与前次评测一致。两次评测之间表格后处理代码和文件写出方式也有变化，分数及耗时变化无法单独归因于 I/O 绑定。
 
 ### 自适应 DPI 子集对照
 

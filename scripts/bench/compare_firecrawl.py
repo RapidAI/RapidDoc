@@ -23,7 +23,7 @@ def main():
     args = parser.parse_args()
     if args.repeat < 1:
         parser.error("--repeat must be positive")
-    os.environ["MINERU_DEVICE_MODE"] = "cpu"
+    os.environ["RAPID_DOC_DEVICE_MODE"] = "cpu"
     office = args.engine in {"anydoc", "rapid-office"}
     suffixes = OFFICE if office else {".pdf"}
     candidates = sorted(p for p in args.inputs.rglob("*") if p.suffix.lower() in suffixes)
