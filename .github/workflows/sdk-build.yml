@@ -40,7 +40,7 @@ jobs:
         run: python scripts/release/common.py "$SDK_VERSION"
       - name: Offline release helper checks
         run: |
-          python -m pip install pytest
+          python -m pip install pytest Pillow onnx
           python -m pytest tests/release -q
       - id: matrix
         env:
