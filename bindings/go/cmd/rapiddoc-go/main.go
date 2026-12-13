@@ -12,13 +12,17 @@ import (
 func main() {
 	library := flag.String("library", "", "native SDK library (or RAPIDDOC_NATIVE_LIBRARY)")
 	output := flag.String("output", "output/rapiddoc-go", "output directory")
-	device := flag.String("device", "cpu", "cpu or cuda")
+	device := flag.String("device", "", "cpu, auto, cuda, dml or webgpu")
 	flag.Parse()
 	if flag.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, "Usage: rapiddoc-go [-library DLL/SO] [-output DIR] input.pdf")
 		os.Exit(2)
 	}
-	engine, err := rapiddoc.New(rapiddoc.Config{LibraryPath: *library, Options: rapiddoc.Options{"device": *device}})
+	options := rapiddoc.Options{}
+	if *device != "" {
+		options["device"] = *device
+	}
+	engine, err := rapiddoc.New(rapiddoc.Config{LibraryPath: *library, Options: options})
 	if err != nil {
 		log.Fatal(err)
 	}

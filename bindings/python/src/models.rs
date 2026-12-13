@@ -174,22 +174,16 @@ impl OnnxSession {
         cpu_shared_arena: Option<bool>,
         operator_libraries: Option<Vec<PathBuf>>,
     ) -> PyResult<Self> {
-        let device = match device {
-            "cpu" => rapiddoc_inference::Device::Cpu,
-            "cuda" => rapiddoc_inference::Device::Cuda,
-            _ => return Err(PyValueError::new_err("device must be cpu or cuda")),
-        };
+        let device = device
+            .parse::<rapiddoc_inference::Device>()
+            .map_err(|e| PyValueError::new_err(e.message))?;
         let model = py
             .detach(move || {
                 rapiddoc_inference::registry::cached(&rapiddoc_inference::registry::Descriptor {
                     runtime: PathBuf::from(runtime),
                     model: PathBuf::from(model),
                     sha256,
-                    device: if device == rapiddoc_inference::Device::Cpu {
-                        "cpu".into()
-                    } else {
-                        "cuda".into()
-                    },
+                    device: device.name().into(),
                     threads,
                     max_elements,
                     cpu_spinning,
@@ -202,6 +196,16 @@ impl OnnxSession {
             })
             .map_err(|error| python_error(py, error))?;
         Ok(Self { model })
+    }
+
+    #[getter]
+    fn device(&self, py: Python<'_>) -> PyResult<&'static str> {
+        py.detach(|| {
+            self.model
+                .lock()
+                .map(|model| model.device.name())
+                .map_err(|_| PyValueError::new_err("ONNX session lock poisoned"))
+        })
     }
 
     fn character_dictionary(&self, py: Python<'_>) -> PyResult<String> {

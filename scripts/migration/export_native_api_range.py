@@ -6,7 +6,7 @@ from common import ROOT,digest,write_json
 def main():
     target=ROOT/'build/migration/native-api-range.json'
     if target.exists():raise FileExistsError(target)
-    os.environ['MINERU_DEVICE_MODE']='cpu';os.environ['MINERU_DONOT_CLEAN_MEM']='1'
+    os.environ['RAPID_DOC_DEVICE_MODE'] = os.environ['MINERU_DEVICE_MODE']='cpu';os.environ['MINERU_DONOT_CLEAN_MEM']='1'
     from rapid_doc import RapidDoc
     from PIL import Image
     options=dict(layout_config=dict(model_type='docvortex_rule'),formula_enable=False)

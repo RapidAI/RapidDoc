@@ -138,6 +138,55 @@ def extract_ort(archive, destination):
                     (destination / Path(entry.name).name).write_bytes(package.extractfile(entry).read())
 
 
+def stage_accelerated_ort(platform, destination, cache):
+    """Extract only the native payload of checksum-pinned wheels, never Python."""
+    packages = json.loads(Path(__file__).with_name("ort-wheels.json").read_text())[platform]
+    windows = platform.startswith("windows-")
+    directml = platform == "windows-x86_64"
+    destination.mkdir(parents=True, exist_ok=False)
+    for package in packages:
+        url = package["url"]
+        archive = cache / url.rsplit("/", 1)[-1]
+        download(url, archive, package["sha256"])
+        with zipfile.ZipFile(archive) as wheel:
+            for entry in wheel.namelist():
+                path = Path(entry)
+                if entry in ("onnxruntime/LICENSE", "onnxruntime/ThirdPartyNotices.txt"):
+                    name = path.name
+                elif entry.startswith("onnxruntime/capi/") and is_shared_library(path):
+                    if not path.name.startswith(("onnxruntime", "libonnxruntime", "DirectML.")):
+                        continue
+                    if "pybind" in path.name:
+                        continue
+                    name = path.name
+                elif entry.startswith("onnxruntime_ep_webgpu/") and is_shared_library(path):
+                    if path.name == "d3d12SDKLayers.dll":
+                        continue
+                    name = "D3D12/D3D12Core.dll" if path.name == "D3D12Core.dll" else path.name
+                elif ".dist-info/licenses/" in entry and path.name in ("LICENSE", "ThirdPartyNotices.txt"):
+                    name = "webgpu-" + path.name
+                else:
+                    continue
+                target = destination / name
+                target.parent.mkdir(exist_ok=True)
+                with wheel.open(entry) as source, target.open("xb") as out:
+                    shutil.copyfileobj(source, out)
+    required = ["LICENSE", "ThirdPartyNotices.txt"]
+    if windows:
+        required += ["onnxruntime.dll", "DirectML.dll"] if directml else [
+            "onnxruntime.dll", "onnxruntime_providers_webgpu.dll", "dxcompiler.dll", "D3D12/D3D12Core.dll"
+        ]
+    elif platform.startswith("linux-"):
+        required += ["libonnxruntime.so.1.32.0", "libonnxruntime_providers_webgpu.so"]
+    else:
+        required += ["libonnxruntime.1.32.0.dylib", "libonnxruntime_providers_webgpu.dylib"]
+    if not directml:
+        required += ["webgpu-LICENSE", "webgpu-ThirdPartyNotices.txt"]
+    for name in required:
+        if not (destination / name).is_file():
+            raise ValueError(f"Missing {platform} runtime component: {name}")
+
+
 def stage(cuda=False):
     windows = os.name == "nt"
     platform = host_platform(cuda)
@@ -206,18 +255,20 @@ def stage(cuda=False):
     elif not windows:
         for p in dest.glob("libgeos_c*.so*"):
             run("patchelf", "--set-rpath", "$ORIGIN", p)
-    archive_name, digest = ORT[platform]
-    archive = OUT / "downloads" / archive_name
-    download(
-        f"https://github.com/microsoft/onnxruntime/releases/download/v{ORT_VERSION}/{archive_name}",
-        archive,
-        digest,
-        fallback_url=f"{ORT_MIRROR}/{ORT_VERSION}/{archive_name}",
-    )
     ort = OUT / platform / "ort"
-    ort.mkdir(parents=True)
-
-    extract_ort(archive, ort)
+    if not cuda and platform != "macos-x86_64":
+        stage_accelerated_ort(platform, ort, OUT / "downloads")
+    else:
+        archive_name, digest = ORT[platform]
+        archive = OUT / "downloads" / archive_name
+        download(
+            f"https://github.com/microsoft/onnxruntime/releases/download/v{ORT_VERSION}/{archive_name}",
+            archive,
+            digest,
+            fallback_url=f"{ORT_MIRROR}/{ORT_VERSION}/{archive_name}",
+        )
+        ort.mkdir(parents=True)
+        extract_ort(archive, ort)
     if sys.platform == "darwin":
         relocate_dylibs(ort)
     if cuda:

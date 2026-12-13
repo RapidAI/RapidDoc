@@ -22,10 +22,25 @@ function resolveAddon(
   const base = names[`${platform}-${arch}`];
   if (!base)
     throw new Error(`Unsupported RapidDoc platform: ${platform}-${arch}`);
-  const cuda = String(
-    options.config?.device || process.env.MINERU_DEVICE_MODE || "cpu",
-  ).startsWith("cuda");
-  const name = base + (cuda ? "-cuda" : "");
+  const device = String(
+    options.config?.device ||
+      process.env.RAPID_DOC_DEVICE_MODE?.trim() ||
+      process.env.MINERU_DEVICE_MODE?.trim() ||
+      "cpu",
+  ).trim().toLowerCase();
+  // Auto can reuse an installed CUDA package without making it a dependency.
+  // An external runtime must keep its normal addon and library precedence.
+  if (device === "auto" && arch === "x64" && platform !== "darwin" &&
+      !options.resources?.ort_library && !options.runtimeDirectory &&
+      !options.resources?.bundle_dirs?.length &&
+      !process.env.RAPIDDOC_ONNXRUNTIME_LIBRARY && !process.env.RAPIDDOC_RUNTIME_DIR) {
+    try {
+      return require.resolve(`${base}-cuda/runtime/rapid_doc_node.node`);
+    } catch (error) {
+      if (error.code !== "MODULE_NOT_FOUND") throw error;
+    }
+  }
+  const name = base + (device.startsWith("cuda") ? "-cuda" : "");
   try {
     return require.resolve(`${name}/runtime/rapid_doc_node.node`);
   } catch (error) {

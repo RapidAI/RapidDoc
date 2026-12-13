@@ -1,8 +1,9 @@
 """Build a verified Windows ORT private CRT bundle, never at application startup.
 
-Only the derived ORT copy is resource-edited; its Microsoft signature no longer
-applies. CRT binaries retain their signatures. Publishers may sign the derived
-DLL before packaging. Do not use System32 as a redistributable source.
+Only the derived ORT and optional WebGPU plugin copies are resource-edited.
+Their original signatures no longer apply. CRT binaries retain their signatures.
+Publishers may sign the derived DLLs before packaging. Do not use System32 as
+a redistributable source.
 """
 
 import ctypes
@@ -60,7 +61,7 @@ def remove_private_manifest(path):
     handle = kernel.BeginUpdateResourceW(str(path), False)
     if not handle:
         raise ctypes.WinError(ctypes.get_last_error())
-    # Verified ORT 1.23.0/1.23.2 resource ID/language, not a generic PE patcher.
+    # Only the verified Windows runtime builds below use this resource ID/language.
     if not kernel.UpdateResourceW(handle, ctypes.c_void_p(24), ctypes.c_void_p(2), 1033, None, 0):
         error = ctypes.get_last_error()
         kernel.EndUpdateResourceW(handle, True)
@@ -139,7 +140,7 @@ def find_crt(architecture):
     return max(candidates, key=lambda p: file_version(p / "msvcp140.dll"))
 
 
-def bundle_files(ort_directory, crt_directory=None, signer=None):
+def bundle_files(ort_directory, crt_directory=None, signer=None, *, accelerator=None):
     """Return complete relative-path/bytes payload for a Windows platform package.
 
     signer, when supplied, signs only the temporary derived DLL before hashing.
@@ -154,7 +155,11 @@ def bundle_files(ort_directory, crt_directory=None, signer=None):
     library.OrtGetApiBase.restype = ctypes.POINTER(ctypes.c_void_p)
     version_function = ctypes.WINFUNCTYPE(ctypes.c_char_p)(library.OrtGetApiBase()[1])
     version = version_function().decode("ascii")
-    if version not in {"1.23.0", "1.23.2"}:
+    if accelerator is not None:
+        expected = {"dml": "1.24.4", "webgpu": "1.32.0"}
+        if (architecture != "x86_64" and accelerator != "webgpu") or accelerator not in expected or version != expected[accelerator]:
+            raise RuntimeError(f"Unsupported private GPU bundle: {architecture} {accelerator} ORT {version}")
+    elif version not in {"1.23.0", "1.23.2"}:
         raise RuntimeError(f"Private CRT supports validated ORT 1.23.0/1.23.2 only, got {version}")
     crt = (crt_directory or find_crt(architecture)).resolve(strict=True)
     if "system32" in (part.lower() for part in crt.parts):
@@ -196,7 +201,34 @@ def bundle_files(ort_directory, crt_directory=None, signer=None):
         raise RuntimeError("Source ORT changed during packaging")
     # Providers stay beside the main ORT DLL, including CUDA's shared provider.
     for path in ort_directory.glob("onnxruntime_providers*.dll"):
+        if accelerator and path.name != "onnxruntime_providers_shared.dll":
+            continue
         files[path.name] = path.read_bytes()
+    plugin_receipt = None
+    if accelerator == "dml":
+        require_architecture(ort_directory / "DirectML.dll", architecture)
+        files["DirectML.dll"] = (ort_directory / "DirectML.dll").read_bytes()
+    elif accelerator == "webgpu":
+        plugin = ort_directory
+        if not (plugin / "onnxruntime_providers_webgpu.dll").is_file():
+            plugin = ort_directory.parent.parent / "onnxruntime_ep_webgpu"
+        for name in ("onnxruntime_providers_webgpu.dll", "dxcompiler.dll", "D3D12/D3D12Core.dll"):
+            require_architecture(plugin / name, architecture)
+            files[name] = (plugin / name).read_bytes()
+        # The plugin has its own activation context. Leaving it intact selects
+        # the JVM's old CRT even when the ORT core uses our private CRT.
+        name = "onnxruntime_providers_webgpu.dll"
+        with tempfile.TemporaryDirectory(prefix="rapiddoc-webgpu-") as temporary:
+            target = Path(temporary) / name
+            target.write_bytes(files[name])
+            remove_private_manifest(target)
+            if signer:
+                signer(target)
+            if text_hash(target) != text_hash(plugin / name):
+                raise RuntimeError("WebGPU code section changed")
+            plugin_receipt = dict(source_sha256=sha(plugin / name), derived_sha256=sha(target),
+                                  text_sha256=text_hash(target))
+            files[name] = target.read_bytes()
     manifest_arch = "arm64" if architecture == "aarch64" else "amd64"
     identity = (
         'type="win32" name="RapidDoc.Runtime.PrivateCRT" '
@@ -206,7 +238,7 @@ def bundle_files(ort_directory, crt_directory=None, signer=None):
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">\n'
     )
-    entries = "".join(f'<file name="{name}" />\n' for name in files)
+    entries = "".join(f'<file name="{name}" />\n' for name in files if "/" not in name)
     files[PRIVATE + ".manifest"] = (
         header + f"<assemblyIdentity {identity} />\n" + entries + "</assembly>\n"
     ).encode()
@@ -229,6 +261,8 @@ def bundle_files(ort_directory, crt_directory=None, signer=None):
         microsoft_signature_preserved=False,
         publisher_signing_requested=signer is not None,
     )
+    if plugin_receipt:
+        receipt["webgpu"] = plugin_receipt
     files["provenance.json"] = (json.dumps(receipt, indent=2) + "\n").encode()
     files["NOTICE.txt"] = (
         f"Microsoft Visual C++ {'.'.join(map(str, crt_version))} {architecture} runtime files are redistributed unchanged from "
@@ -238,4 +272,36 @@ def bundle_files(ort_directory, crt_directory=None, signer=None):
         "the executable .text section is unchanged. Microsoft's ORT signature does not "
         "apply to the derived DLL. See licenses/ort for ORT terms and notices.\n"
     ).encode()
+    if plugin_receipt:
+        files["NOTICE.txt"] += b"WebGPU plugin copy: embedded activation manifest removed. Original signature no longer applies.\n"
     return {PRIVATE + "/" + name: data for name, data in files.items()}
+
+
+def main():
+    """Stage an external GPU runtime for a local Windows x64 SDK installation."""
+    import argparse
+    from importlib.metadata import distributions
+
+    parser = argparse.ArgumentParser(description=main.__doc__)
+    parser.add_argument("--accelerator", choices=["dml", "webgpu"], required=True)
+    parser.add_argument("--ort-directory", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--crt-directory", type=Path)
+    args = parser.parse_args()
+    directory = args.ort_directory.resolve(strict=True)
+    if args.accelerator == "webgpu":
+        packages = {d.name.lower().replace("_", "-"): d.version
+                    for d in distributions(path=[str(directory.parent.parent)]) if d.name}
+        if packages.get("onnxruntime-ep-webgpu") != "0.6.0":
+            parser.error("Use onnxruntime-ep-webgpu==0.6.0 next to onnxruntime/capi")
+    files = bundle_files(directory, args.crt_directory, accelerator=args.accelerator)
+    args.output.mkdir(parents=True, exist_ok=False)
+    for name, data in files.items():
+        target = args.output / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    print("RAPIDDOC_RUNTIME_DIR=" + str(args.output.resolve()))
+
+
+if __name__ == "__main__":
+    main()

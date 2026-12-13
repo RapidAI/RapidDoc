@@ -98,6 +98,9 @@ def main():
     )
     args = parser.parse_args()
     check_version(version(), args.publish)
+    if args.publish:
+        from native_lock import check_pins
+        check_pins(version())
     if args.publish and args.allow_dirty:
         raise SystemExit("Publishing requires a clean checkout")
     issues = readiness()

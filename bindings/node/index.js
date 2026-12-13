@@ -145,6 +145,9 @@ class RapidDoc {
       ...(options.runtimeDirectory
         ? [path.resolve(options.runtimeDirectory)]
         : []),
+      ...(process.env.RAPIDDOC_RUNTIME_DIR
+        ? [path.resolve(process.env.RAPIDDOC_RUNTIME_DIR)]
+        : []),
       path.dirname(libraryPath),
     ];
     this._options = { ...options, libraryPath, config: structuredClone(options.config || {}), resources: structuredClone(resources) };

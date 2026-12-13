@@ -60,12 +60,12 @@ def main():
             prohibited.append('RAPIDDOC_GEOS_LIBRARY')
         assert not any(os.environ.get(key) for key in prohibited)
         if args.device=='cuda':
-            os.environ['MINERU_DEVICE_MODE']='cuda'
+            os.environ['RAPID_DOC_DEVICE_MODE'] = os.environ['MINERU_DEVICE_MODE']='cuda'
             report['operator_library']=str(operator_library())
             import onnxruntime
             assert 'CUDAExecutionProvider' in onnxruntime.get_available_providers()
         else:
-            os.environ['MINERU_DEVICE_MODE']='cpu'
+            os.environ['RAPID_DOC_DEVICE_MODE'] = os.environ['MINERU_DEVICE_MODE']='cpu'
         for filename,index in [('small_ocr.pdf',0),('示例1-论文模板.pdf',5),('49－长表格-密集型.pdf',0),('含印章.pdf',0)]:
             started=time.perf_counter()
             result=engine(args.sources/'pdfs'/filename,start_page_id=index,end_page_id=index)

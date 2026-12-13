@@ -28,7 +28,7 @@
   <properties>
     <maven.compiler.release>8</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <rapid-doc.ort.version>1.23.2-rapiddoc.1</rapid-doc.ort.version>
+    <rapid-doc.ort.version>1.32.0-rapiddoc.1</rapid-doc.ort.version>
   </properties>
   <dependencies>
     <dependency>

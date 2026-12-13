@@ -45,7 +45,7 @@ def main():
     if args.calls < 1 or args.settle_seconds < 0:
         parser.error('calls must be positive and settle-seconds nonnegative')
     args.output.mkdir(parents=True, exist_ok=False)
-    os.environ['MINERU_DEVICE_MODE'] = args.device
+    os.environ['RAPID_DOC_DEVICE_MODE'] = os.environ['MINERU_DEVICE_MODE'] = args.device
     report = dict(engine=args.engine, device=args.device, source=str(args.source),
                   input_sha256=hashlib.sha256(args.source.read_bytes()).hexdigest(),
                   start=args.start, end=args.end, success=False, rows=[], sessions=[])

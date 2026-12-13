@@ -28,6 +28,7 @@ export interface Config {
   libraryPath?: string;
   runtimeDirectory?: string;
   config?: Record<string, unknown> & {
+    device?: "auto" | "cpu" | "cuda" | "cuda:0" | "dml" | "dml:0" | "directml" | "directml:0" | "webgpu";
     image_config?: Record<string, unknown> & {
       /** Include text found in PDF images. Defaults to false. */
       ocr_enable?: boolean;

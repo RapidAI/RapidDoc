@@ -6,7 +6,7 @@ from common import ROOT,digest,write_json
 def main():
     target=ROOT/'build/migration/api-document.json'
     if target.exists():raise FileExistsError(target)
-    os.environ['MINERU_DEVICE_MODE']='cpu';os.environ['MINERU_DONOT_CLEAN_MEM']='1'
+    os.environ['RAPID_DOC_DEVICE_MODE'] = os.environ['MINERU_DEVICE_MODE']='cpu';os.environ['MINERU_DONOT_CLEAN_MEM']='1'
     from rapid_doc import RapidDoc
     from PIL import Image
     lm=json.loads((ROOT/'build/migration/legacy-model.json').read_text(encoding='utf-8'))

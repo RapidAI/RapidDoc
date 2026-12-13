@@ -8,7 +8,13 @@ Go and Node.js bindings without copying model policy or parsing algorithms.
 This guide covers SDK `0.1.1`. See the [publishing guide](../../docs/publishing.md) for registry availability and six-platform CPU acceptance status.
 After publication, use the crates.io dependency below and download native runtime bundles from the [SDK Release](https://github.com/RapidAI/RapidDoc/releases/tag/sdk-v0.1.1).
 
-## ORT installation
+## Bundled runtime in the next release
+
+Published crates with pinned SDK checksums enable `bundled-runtime` by default. Cargo downloads and verifies the platform ZIP containing ORT, PDFium and GEOS. For offline builds set `RAPIDDOC_NATIVE_ARCHIVE` to the matching local ZIP. Ship the extracted runtime in a `runtime` directory beside the deployed executable. Disable default features to manage libraries yourself. Source builds without release checksums skip the download.
+
+## Standalone ORT installation (0.1.1 compatible)
+
+The explicit `download-runtime` feature takes precedence over the complete native bundle.
 
 For a Rust application, enable `download-runtime` to download and verify the official ORT 1.23.2 archive during Cargo build (Windows MSVC x64/ARM64 / Linux glibc x64/ARM64 / macOS Intel and Apple Silicon CPU):
 

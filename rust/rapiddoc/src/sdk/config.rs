@@ -39,7 +39,12 @@ impl Default for Config {
             pdf_pages_batch: 64,
             cpu_spinning: None,
             cpu_dynamic_block_base: None,
-            device: std::env::var("MINERU_DEVICE_MODE").unwrap_or_else(|_| "cpu".into()),
+            device: ["RAPID_DOC_DEVICE_MODE", "MINERU_DEVICE_MODE"]
+                .into_iter()
+                .filter_map(|key| std::env::var(key).ok())
+                .map(|value| value.trim().to_owned())
+                .find(|value| !value.is_empty())
+                .unwrap_or_else(|| "cpu".into()),
             doc_orientation_classify: std::env::var("USE_DOC_ORIENTATION_CLASSIFY").is_ok_and(
                 |v| {
                     matches!(

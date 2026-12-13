@@ -18,6 +18,8 @@ Maven 根据系统自动引入 Windows/Linux x64/ARM64、macOS Intel/Apple Silic
 
 部分旧 Windows JDK 自带的 MSVC 运行库会遮蔽系统新版本，导致 ORT 报 `LoadLibraryExW failed`。Windows 平台包现在默认携带私有 CRT 14.51，由共享 Rust 加载层在 ORT 初始化和创建会话时自动隔离使用，不改动 JDK、不安装系统运行库，也不在运行时下载 CRT。该机制目前验证 ORT 1.23.0/1.23.2 CPU；Windows CUDA 尚需实际显卡环境验收。详见[运行库排查报告](../../docs/plans/2026-11-04-windows-ort-runtime-compatibility.md)。
 
+下一版仍只需引入主包。Maven 的平台依赖会携带对应的 DirectML、WebGPU 或 CPU 运行库，使用 `.device("auto")` 自动选型。仅在替换包内运行库时需要 `RAPIDDOC_RUNTIME_DIR`，详见[运行库配置](../../docs/rust-models.md)。
+
 ## 调用
 
 ```java

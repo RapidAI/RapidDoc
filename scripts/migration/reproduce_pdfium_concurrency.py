@@ -44,7 +44,7 @@ def load_rust():
 def child(args):
     faulthandler.enable(all_threads=True)
     os.environ["MINERU_PDF_CONCURRENCY_ENABLED"] = "false"
-    os.environ["MINERU_DEVICE_MODE"] = "cpu"
+    os.environ["RAPID_DOC_DEVICE_MODE"] = os.environ["MINERU_DEVICE_MODE"] = "cpu"
     os.environ["RAPIDDOC_RUNTIME_DIR"] = str(ROOT / "build/go-sdk/windows-x86_64-cgo")
     # Business cases import its installed Python implementation, not our cwd.
     if args.implementation == "workspace":

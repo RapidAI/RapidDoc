@@ -2,9 +2,17 @@
 #[cfg(feature = "download-runtime")]
 #[path = "build/runtime.rs"]
 mod runtime;
+#[cfg(all(feature = "bundled-runtime", not(feature = "download-runtime")))]
+#[path = "build/bundle.rs"]
+mod bundle;
 
 fn main() {
     println!("cargo:rerun-if-changed=build/runtime.rs");
+    println!("cargo:rerun-if-changed=build/bundle.rs");
+    println!("cargo:rerun-if-changed=build/native.sha256");
+    println!("cargo:rerun-if-env-changed=RAPIDDOC_NATIVE_ARCHIVE");
+    #[cfg(all(feature = "bundled-runtime", not(feature = "download-runtime")))]
+    bundle::install().unwrap_or_else(|e| panic!("Native SDK delivery failed: {e}"));
     println!("cargo:rerun-if-env-changed=RAPIDDOC_ORT_ARCHIVE");
     #[cfg(feature = "download-runtime")]
     runtime::install().unwrap_or_else(|e| panic!("ORT runtime delivery failed: {e}"));

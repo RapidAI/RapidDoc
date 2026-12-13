@@ -74,6 +74,8 @@ impl Resources {
         }
         let mut roots = vec![];
         for root in &self.bundle_dirs {
+            // Support extracted ONNX Runtime archives and site-packages roots.
+            // Only search these paths for ORT, never for unrelated libraries.
             for suffix in [
                 "RapidDoc.Runtime.PrivateCRT",
                 "runtime/RapidDoc.Runtime.PrivateCRT",
@@ -88,6 +90,14 @@ impl Resources {
                 let p = root.join(suffix);
                 if !roots.contains(&p) {
                     roots.push(p);
+                }
+            }
+            if matches!(kind, Resource::Ort) {
+                for suffix in ["lib", "onnxruntime/capi", "runtime/onnxruntime/capi"] {
+                    let p = root.join(suffix);
+                    if !roots.contains(&p) {
+                        roots.push(p);
+                    }
                 }
             }
         }

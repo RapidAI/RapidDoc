@@ -9,7 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from native_platform import shared_library, host_platform, rust_target, ort_library_files
+from native_platform import release_library, host_platform, rust_target, ort_library_files
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -115,7 +115,7 @@ def main():
             ["cargo", "build", "--release", "-p", "rapiddoc-node"], cwd=ROOT, env=env, check=True
         )
     windows = os.name == "nt"
-    native = ROOT / "target/release" / shared_library("rapid_doc_node")
+    native = release_library(ROOT, "rapid_doc_node")
     output.mkdir(parents=True)
     source = ROOT / "bindings/node"
     for name in ("index.js", "index.d.ts", "worker.js", "progress.js", "platform.js", "README.md", "package.json"):

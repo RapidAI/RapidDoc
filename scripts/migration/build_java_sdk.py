@@ -12,6 +12,7 @@ import subprocess
 import zipfile
 import xml.etree.ElementTree as ET
 from native_platform import host_platform, shared_library, is_shared_library, ort_library_files
+from native_platform import ort_backend, ort_notices, release_library
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -75,6 +76,7 @@ def main():
         help="Optional publisher signing argv as JSON; use {dll} for the derived ORT path",
     )
     parser.add_argument("--skip-build", action="store_true")
+    parser.add_argument("--bundle-only", action="store_true", help="Write JARs without installing into Maven")
     parser.add_argument("--skip-tests", action="store_true")
     parser.add_argument(
         "--maven-settings", type=Path, help="Optional Maven settings; does not modify user settings"
@@ -142,14 +144,11 @@ def main():
                     "Signing command must be a nonempty JSON argv array containing {dll}"
                 )
             signer = lambda path: run([v.replace("{dll}", str(path)) for v in signing])
-        ort_payload.update(bundle_files(ort, args.crt_dir, signer))
+        ort_payload.update(bundle_files(ort, args.crt_dir, signer, accelerator=ort_backend(ort)))
     else:
         for p in ort_files:
             ort_payload[p.name] = p.read_bytes()
-    for name in ("LICENSE", "ThirdPartyNotices.txt"):
-        if not (ort / name).is_file():
-            raise SystemExit("ORT attribution missing: " + str(ort / name))
-        ort_payload["licenses/ort/" + name] = (ort / name).read_bytes()
+    ort_payload.update(ort_notices(ort))
     if args.cuda:
         operators = runtime / "onnx_ops"
         expected_ops = "onnxruntime_ops.dll" if windows else "libonnxruntime_ops.so"
@@ -172,7 +171,7 @@ def main():
         ort_payload,
         "rapiddoc-ort",
         runtime_version=actual_version,
-        device="cuda" if args.cuda else "cpu",
+        device="cuda" if args.cuda else (ort_backend(ort) or "cpu"),
     )
     runtime_pom = output / f"rapid-doc-ort-{package_version}.pom"
     runtime_pom.write_text(
@@ -180,11 +179,13 @@ def main():
         encoding="utf-8",
     )
     mvn = shutil.which("mvn.cmd" if windows else "mvn")
-    if not mvn:
+    if not mvn and not args.bundle_only:
         raise SystemExit("Maven not found")
     maven = [mvn] + (["-s", str(args.maven_settings.resolve())] if args.maven_settings else [])
 
     def install(jar, pom):
+        if args.bundle_only:
+            return
         run(
             maven
             + [
@@ -198,9 +199,9 @@ def main():
 
     install(ort_jar, runtime_pom)
     if args.ort_only:
-        print("Installed independent ORT into local Maven:", ort_jar)
+        print("Prepared independent ORT:", ort_jar)
         return
-    files = {jni: (ROOT / "target/release" / jni).read_bytes()}
+    files = {jni: release_library(ROOT, "rapid_doc_jni").read_bytes()}
     for name in (shared_library("rapiddoc_pdfium"),):
         p = runtime / name
         if p.is_file():
@@ -285,6 +286,8 @@ def main():
     )
     jar = write_bundle(output, "rapid-doc-native", version, classifier, platform, files, "native")
     install(jar, ROOT / "bindings/java/native/pom.xml")
+    if args.bundle_only:
+        return
     command = maven + [
         "-f",
         "bindings/java/pom.xml",

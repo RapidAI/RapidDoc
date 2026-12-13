@@ -7,7 +7,13 @@
 本页对应 SDK `0.1.1`，各渠道上架和六平台 CPU 验收状态见[发布说明](../../docs/publishing.md)。
 发布后可通过 crates.io 使用下方版本依赖，并从 [SDK Release](https://github.com/RapidAI/RapidDoc/releases/tag/sdk-v0.1.1) 下载配套原生运行库。
 
-## 安装 ONNX Runtime
+## 下一版默认运行库
+
+带发布哈希的 crate 默认启用 `bundled-runtime`。直接引用 `rapiddoc` 即可在构建时获取当前目标平台的完整原生包，包含 ORT、PDFium 和 GEOS，不需要 Python。离线构建可将 `RAPIDDOC_NATIVE_ARCHIVE` 指向匹配发布版哈希的本地 ZIP。部署到其他机器时将解压后的原生包随可执行文件放入同级 `runtime` 目录。自行提供运行库可设置 `default-features = false`。未写入发布哈希的源码工作区不会下载未发布的文件。
+
+## 仅安装 ONNX Runtime（兼容 0.1.1）
+
+显式启用 `download-runtime` 会优先使用下述旧版 ORT 单独下载流程。
 
 Rust 应用可开启 `download-runtime` 功能，在 Cargo 构建时下载并校验官方 ORT 1.23.2 归档，覆盖 Windows MSVC x64/ARM64、Linux glibc x64/ARM64、macOS Intel 和 Apple Silicon CPU：
 

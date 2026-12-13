@@ -237,7 +237,9 @@ def model_config(layout_config, ocr_config, formula_config, table_config, **opti
             ocr_config=ocr_config,
             formula_config=formula_config,
             table_config=table_config,
-            device=os.environ.get("MINERU_DEVICE_MODE", "cpu"),
+            device=(os.getenv("RAPID_DOC_DEVICE_MODE", "").strip()
+                    or os.getenv("MINERU_DEVICE_MODE", "").strip()
+                    or "cpu"),
             **options,
         ),
         default=_json_value,

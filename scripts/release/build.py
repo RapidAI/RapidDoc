@@ -1,4 +1,4 @@
-"""Build CPU or CUDA artifacts on a clean Windows, Linux, or macOS runner."""
+"""Build platform-default or CUDA artifacts on a clean SDK runner."""
 
 import argparse
 import json
@@ -7,7 +7,8 @@ import shutil
 import sys
 import venv
 
-from common import ROOT, OUT, check_version, run, sha, shared_library
+from common import ROOT, OUT, check_version, run, sha, shared_library, ort_package_version
+from native_platform import ort_backend
 from runtime import stage
 
 
@@ -97,6 +98,10 @@ def main():
     run(
         sys.executable,
         migration / "build_java_sdk.py",
+        "--ort-version",
+        {"dml": "1.24.4", "webgpu": "1.32.0", None: "1.23.2"}[ort_backend(ort)],
+        "--ort-package-version",
+        ort_package_version(),
         "--skip-build",
         "--skip-tests",
         "--ort-dir",
@@ -211,7 +216,7 @@ def smoke(output, native, standalone, mvn):
     os.environ["RAPIDDOC_RUNTIME_DIR"] = str(native)
     # Hosted builds validate CPU execution even when packaging GPU libraries.
     # Actual CUDA inference belongs on the explicit GPU acceptance runner.
-    os.environ["MINERU_DEVICE_MODE"] = "cpu"
+    os.environ["RAPID_DOC_DEVICE_MODE"] = "cpu"
     reports = output / "reports"
     reports.mkdir()
     consumer = output / "consumer"
@@ -226,6 +231,10 @@ def smoke(output, native, standalone, mvn):
     os.environ["RAPIDDOC_SMOKE_REPORT"] = str(reports / "python.json")
     run(python, "-I", ROOT / "scripts/release/smoke_python.py", cwd=consumer)
     run(python, "-I", ROOT / "bindings/python/tests/lifecycle_install.py", ROOT, cwd=consumer)
+    # Verify the actual embedded dependencies, without the Python test override.
+    for key in ("RAPIDDOC_RUNTIME_DIR", "RAPIDDOC_ONNXRUNTIME_LIBRARY",
+                "RAPIDDOC_PDFIUM_LIBRARY", "RAPIDDOC_GEOS_LIBRARY", "RAPIDDOC_NODE_LIBRARY"):
+        os.environ.pop(key, None)
     os.environ["RAPIDDOC_NATIVE_LIBRARY"] = str(
         native / shared_library("rapid_doc_c")
     )
@@ -234,6 +243,7 @@ def smoke(output, native, standalone, mvn):
         "go", "run", ROOT / "scripts/release/smoke_go/main.go", cwd=ROOT / "bindings/go",
         env=go_environment(),
     )
+    os.environ.pop("RAPIDDOC_NATIVE_LIBRARY", None)
     npm = "npm.cmd" if os.name == "nt" else "npm"
     node = consumer / "node"
     node.mkdir()

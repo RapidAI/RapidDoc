@@ -196,3 +196,23 @@ jobs:
             build/release/${{ matrix.platform }}/reports/
             bindings/java/target/surefire-reports/
 
+  native-lock:
+    needs: packages
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sdk-*
+          path: artifacts
+      - env:
+          VERSION: ${{ inputs.version }}
+        run: python scripts/release/native_lock.py artifacts "$VERSION" --output locks
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-lock
+          path: locks/
+

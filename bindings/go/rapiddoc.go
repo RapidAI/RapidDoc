@@ -152,7 +152,12 @@ func New(config Config) (*Engine, error) {
 		path = os.Getenv("RAPIDDOC_NATIVE_LIBRARY")
 	}
 	if path == "" {
-		return nil, errors.New("set Config.LibraryPath or RAPIDDOC_NATIVE_LIBRARY to the native SDK library")
+		download := config.Resources.AllowDownload
+		var err error
+		path, err = nativeLibrary(download == nil || *download)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if strings.IndexByte(path, 0) >= 0 {
 		return nil, errors.New("native library path contains NUL")
@@ -167,6 +172,9 @@ func New(config Config) (*Engine, error) {
 	api, err := openLibrary(path)
 	if err != nil {
 		return nil, err
+	}
+	if root := os.Getenv("RAPIDDOC_RUNTIME_DIR"); root != "" {
+		config.Resources.BundleDirs = append(config.Resources.BundleDirs, root)
 	}
 	config.Resources.BundleDirs = append(config.Resources.BundleDirs, filepath.Dir(path))
 	input, err := json.Marshal(config.Options)

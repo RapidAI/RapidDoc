@@ -68,8 +68,8 @@ jobs:
               raise ValueError('Source must be a successful SDK build workflow')
             changes = subprocess.check_output(
               ['git', 'diff', '--name-only', build['head_sha'], 'HEAD'], text=True).splitlines()
-            if set(changes) - {'.github/workflows/publish-sdk.yml'}:
-              raise ValueError('Source build must contain exactly the release code; only publisher workflow changes are allowed')
+            if set(changes) - {'.github/workflows/publish-sdk.yml', 'bindings/go/native.sha256', 'rust/rapiddoc/build/native.sha256'}:
+              raise ValueError('Source build may differ only in the publisher workflow and generated native hashes')
             artifacts = get('/actions/runs/' + source + '/artifacts?per_page=100')['artifacts']
             names = {a['name'] for a in artifacts if not a['expired']}
             expected = {'sdk-windows-x86_64', 'sdk-linux-x86_64', 'sdk-macos-x86_64', 'sdk-macos-aarch64', 'sdk-linux-aarch64', 'sdk-windows-aarch64'}
@@ -219,6 +219,9 @@ jobs:
           path: artifacts
           github-token: ${{ github.token }}
           run-id: ${{ inputs.source_run_id || github.run_id }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
       - name: Create/update draft release and publish the Go submodule tag
         env:
           GH_TOKEN: ${{ github.token }}
@@ -226,6 +229,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python3 scripts/release/native_lock.py artifacts "$VERSION"
           tag="sdk-v$VERSION"
           go_tag="bindings/go/v$VERSION"
           commit="$(git rev-parse HEAD)"

@@ -113,7 +113,7 @@ def main():
                     packages={name: importlib.metadata.version(name) for name in
                         ['onnxruntime-gpu', 'onnx', 'numpy', 'rapidocr', 'pypdfium2', 'pdftext']},
                     environment={key: os.environ.get(key) for key in
-                        ['RAPID_MODELS_DIR', 'PYTHONPATH', 'MINERU_DEVICE_MODE',
+                        ['RAPID_MODELS_DIR', 'PYTHONPATH', 'RAPID_DOC_DEVICE_MODE', 'MINERU_DEVICE_MODE',
                          'RAPIDDOC_GEOS_LIBRARY', 'RAPIDDOC_PDFIUM_LIBRARY', 'XDG_CACHE_HOME']},
                     policy='full documents; auto; original production defaults; sequential isolated processes; cold plus two warm calls; 50ms process RSS/GPU sampling')
     if args.resume:

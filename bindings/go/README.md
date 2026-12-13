@@ -12,7 +12,9 @@ Go 调用共享 Rust SDK，支持 PDF、DOC、DOCX、XLS、XLSX、PPT、PPTX，�
 go get github.com/RapidAI/RapidDoc/bindings/go@v0.1.1
 ```
 
-从上述 Release 下载对应平台的 `rapiddoc-native-0.1.1-<platform>.zip`，解压到应用的 `runtime` 目录，并保留所有子目录。Go 模块不会自动下载原生库。
+已发布的 0.1.1 需要手动下载对应的原生包。下一版带发布哈希的 Go 模块在首次 `New` 时自动获取并校验对应平台的 ZIP，解压到用户缓存目录。无需 Python。离线部署可把 ZIP 解压到可执行文件旁的 `runtime` 目录，保留子目录。显式 `Config.LibraryPath` 和 `RAPIDDOC_NATIVE_LIBRARY` 优先。设置 `Resources.AllowDownload` 为指向 false 的指针可禁用下载，已有缓存仍可使用。
+
+源码版支持用 `RAPIDDOC_RUNTIME_DIR` 选择外部运行库，`Options{"device": "auto"}` 启用自动选择。详见[运行库配置](../../docs/rust-models.md)。
 
 ## 编译准备
 
@@ -33,11 +35,11 @@ $env:CGO_ENABLED = "1"
 
 输出目录必须是新目录；工具不自动删除旧构建。Python 仅用于源码构建脚本，Go 应用运行时不需要 Python。
 
-使用 Release ZIP 或自行构建的 ZIP，解压整个目录并保留子目录结构，用 `Config.LibraryPath` 或 `RAPIDDOC_NATIVE_LIBRARY` 指定其中 `rapid_doc_c.dll`（Linux 为 `librapid_doc_c.so`，macOS 为 `librapid_doc_c.dylib`）。ORT、PDFium、GEOS 和私有 CRT 从同一运行库目录自动发现；显式 `Resources` 路径仍优先。不会自动下载原生运行库。
+手动部署时，解压整个目录并保留子目录结构。可用 `Config.LibraryPath` 或 `RAPIDDOC_NATIVE_LIBRARY` 指定其中 `rapid_doc_c.dll`（Linux 为 `librapid_doc_c.so`，macOS 为 `librapid_doc_c.dylib`）。ORT、PDFium、GEOS 和私有 CRT 从同一运行库目录自动发现，显式 `Resources` 路径仍优先。
 
 ## 调用
 
-使用已发布的模块和解压后的原生库，例如 Windows：
+下一版包含发布哈希的模块可直接调用。使用 0.1.1 时还需填写 `LibraryPath`。
 
 ```go
 package main
@@ -50,7 +52,7 @@ import (
 
 func main() {
     engine, err := rapiddoc.New(rapiddoc.Config{
-        LibraryPath: "runtime/rapid_doc_c.dll",
+        Options: rapiddoc.Options{"device": "auto"},
     })
     if err != nil { log.Fatal(err) }
     defer engine.Close()

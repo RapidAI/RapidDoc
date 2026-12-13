@@ -2,6 +2,36 @@ use rapiddoc::{ParseOptions, RapidDoc, RapidDocConfig, RuntimeResources};
 use serde_json::json;
 
 #[test]
+fn runtime_roots_support_extracted_ort_packages() {
+    use rapiddoc::sdk::Resource;
+    let root = std::env::temp_dir().join(format!("rapiddoc-ort-test-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let name = if cfg!(windows) {
+        "onnxruntime.dll"
+    } else if cfg!(target_os = "macos") {
+        "libonnxruntime.1.32.0.dylib"
+    } else {
+        "libonnxruntime.so.1.32.0"
+    };
+    let mut resources = RuntimeResources {
+        bundle_dirs: vec![root.clone()],
+        ort_library: None,
+        ..Default::default()
+    };
+    for dir in ["lib", "onnxruntime/capi", "runtime/onnxruntime/capi"] {
+        let path = root.join(dir).join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"fixture").unwrap();
+        assert_eq!(resources.locate(Resource::Ort).unwrap(), path);
+        resources.ort_library = Some(root.join("missing"));
+        assert!(resources.locate(Resource::Ort).is_err());
+        resources.ort_library = None;
+        std::fs::remove_file(path).unwrap();
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn one_engine_parses_office_on_independent_threads_without_runtime_resources() {
     let engine = RapidDoc::new(
         RapidDocConfig::default(),
@@ -299,4 +329,29 @@ fn downloaded_runtime_loads_real_cpu_sessions() {
             .values,
         vec![4.]
     );
+}
+
+#[test]
+fn device_selection_is_shared_across_model_roles() {
+    for (requested, expected) in [
+        ("auto", "auto"), ("dml:0", "dml"), ("directml", "dml"),
+        ("webgpu", "webgpu"), ("cuda:0", "cuda"), ("cpu", "cpu"),
+    ] {
+        let config = RapidDocConfig { device: requested.into(), ..Default::default() };
+        let plan = config.model_plan().unwrap();
+        for model in plan.models.values() {
+            assert_eq!(model.device, expected, "{}", model.role);
+        }
+    }
+    let mut config = RapidDocConfig { device: "bad-device".into(), ..Default::default() };
+    assert!(config.model_plan().is_err());
+    config.device = "auto".into();
+    config.ocr_config = json!({"EngineConfig.onnxruntime.use_cuda": false});
+    config.table_config = json!({"engine_cfg":{"use_dml":true}});
+    let plan = config.model_plan().unwrap();
+    assert_eq!(plan.models["recognizer"].device, "cpu");
+    assert_eq!(plan.models["table_model"].device, "dml");
+    assert_eq!(plan.models["layout_model"].device, "auto");
+    config.table_config = json!({"engine_cfg":{"use_dml":true, "use_cuda":true}});
+    assert!(config.model_plan().is_err());
 }

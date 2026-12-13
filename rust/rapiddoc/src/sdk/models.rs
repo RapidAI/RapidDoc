@@ -217,6 +217,7 @@ impl ModelPlan {
         if c.device.starts_with("cuda:") && c.device != "cuda:0" {
             return Err(unsupported("CUDA device 0 only"));
         }
+        c.device.parse::<rapiddoc_inference::Device>()?;
         for v in [l, o, f, t] {
             if v.get("engine_type")
                 .is_some_and(|value| !value.is_null() && value.as_str() != Some("onnxruntime"))
@@ -224,11 +225,11 @@ impl ModelPlan {
                 return Err(unsupported("ONNX Runtime is required"));
             }
             let cfg = &v["engine_cfg"];
-            if ["use_dml", "use_cann", "use_npu"]
+            if ["use_cann", "use_npu"]
                 .iter()
                 .any(|k| truth(cfg.get(k), false))
             {
-                return Err(unsupported("DML/NPU is not supported"));
+                return Err(unsupported("NPU is not supported"));
             }
         }
         let mut models = BTreeMap::new();
@@ -409,12 +410,9 @@ fn selection(c: &Config, config: &Value, name: &str, role: &str) -> Result<Model
     if cfg.get("use_cuda").is_some_and(|v| !v.is_boolean()) {
         return Err(invalid("use_cuda must be bool"));
     }
-    let mut cuda = bool_option(
-        cfg,
-        "use_cuda",
-        Some(matches!(c.device.as_str(), "cuda" | "cuda:0")),
-    )?
-    .unwrap_or(false);
+    let requested = c.device.parse::<rapiddoc_inference::Device>()?;
+    let dml = bool_option(cfg, "use_dml", None)?.unwrap_or(false);
+    let mut cuda = bool_option(cfg, "use_cuda", None)?;
     let mut device_id = integer(cfg, "gpu_id", 0)?;
     if cfg.get("cuda_ep_cfg.device_id").is_some() {
         device_id = integer(cfg, "cuda_ep_cfg.device_id", 0)?;
@@ -426,8 +424,7 @@ fn selection(c: &Config, config: &Value, name: &str, role: &str) -> Result<Model
         {
             return Err(invalid("use_cuda must be bool"));
         }
-        cuda =
-            bool_option(config, "EngineConfig.onnxruntime.use_cuda", Some(cuda))?.unwrap_or(false);
+        cuda = bool_option(config, "EngineConfig.onnxruntime.use_cuda", cuda)?;
         if config.get("EngineConfig.onnxruntime.gpu_id").is_some() {
             device_id = integer(config, "EngineConfig.onnxruntime.gpu_id", 0)?;
         }
@@ -441,7 +438,14 @@ fn selection(c: &Config, config: &Value, name: &str, role: &str) -> Result<Model
     if device_id < 0 {
         return Err(invalid("CUDA device_id must be a nonnegative integer"));
     }
-    if cuda && device_id != 0 {
+    let selected = match (cuda, dml) {
+        (Some(true), true) => return Err(invalid("use_cuda and use_dml conflict")),
+        (_, true) => "dml",
+        (Some(true), false) => "cuda",
+        (Some(false), false) if matches!(requested.name(), "cuda" | "auto") => "cpu",
+        _ => requested.name(),
+    };
+    if selected == "cuda" && device_id != 0 {
         return Err(unsupported("CUDA device 0 only"));
     }
     let mut optimize = true;
@@ -462,7 +466,7 @@ fn selection(c: &Config, config: &Value, name: &str, role: &str) -> Result<Model
         model_id: role.into(),
         path: None,
         threads: raw_threads.max(0) as usize,
-        device: if cuda { "cuda" } else { "cpu" }.into(),
+        device: selected.into(),
         cpu_spinning: bool_option(cfg, "cpu_spinning", c.cpu_spinning)?,
         cpu_dynamic_block_base: dynamic(cfg, "cpu_dynamic_block_base", c.cpu_dynamic_block_base)?,
         cpu_force_spinning_stop: bool_option(cfg, "cpu_force_spinning_stop", None)?,
@@ -509,7 +513,19 @@ impl ModelSelection {
             return Err(error);
         }
         let resolved = resolved.map_err(store_error)?;
-        let optimization = self.optimization(&resolved.sha256)?;
+        // Auto may use the same verified CUDA graphs as explicit CUDA. The
+        // inference layer checks the actual provider before loading any ops.
+        let optional_cuda = cfg!(feature = "cuda")
+            && self.device == "auto"
+            && matches!(self.role.as_str(), "formula" | "det" | "seal_det" | "rec")
+            && self.cpu_dynamic_block_base.is_none()
+            && self.cpu_force_spinning_stop.is_none()
+            && self.cpu_shared_arena.is_none();
+        let mut optimization = if optional_cuda {
+            self.cuda_optimization(&resolved.sha256)?
+        } else {
+            self.optimization(&resolved.sha256)?
+        };
         let operator_libraries = if matches!(
             optimization,
             Some(
@@ -519,7 +535,14 @@ impl ModelSelection {
                     | rapiddoc_inference::onnx::Optimization::Formula
             )
         ) {
-            vec![resources.locate(Resource::Operators)?]
+            match resources.locate(Resource::Operators) {
+                Ok(path) => vec![path],
+                Err(_) if optional_cuda => {
+                    optimization = None;
+                    vec![]
+                }
+                Err(e) => return Err(e),
+            }
         } else {
             vec![]
         };
@@ -545,16 +568,23 @@ impl ModelSelection {
         &self,
         sha: &str,
     ) -> Result<Option<rapiddoc_inference::onnx::Optimization>, Error> {
-        if self.device != "cuda"
-            || !self.optimize
-            || (self.role == "table" && !self.partition_table)
-        {
+        if self.device != "cuda" {
+            return Ok(None);
+        }
+        self.cuda_optimization(sha)
+    }
+
+    fn cuda_optimization(
+        &self,
+        sha: &str,
+    ) -> Result<Option<rapiddoc_inference::onnx::Optimization>, Error> {
+        if !self.optimize || (self.role == "table" && !self.partition_table) {
             return Ok(None);
         }
         let catalog = Catalog::bundled().map_err(store_error)?;
         let original_id = if self.role == "layout" { "pp_doclayoutv3" } else { &self.role };
-        let (_, original) = catalog.model(original_id).map_err(store_error)?;
-        if sha != original.sha256 {
+        let (canonical, original) = catalog.model(original_id).map_err(store_error)?;
+        if sha != original.sha256 && catalog.graph_id(sha) != Some(canonical) {
             return Ok(None);
         }
         use rapiddoc_inference::onnx::Optimization as O;

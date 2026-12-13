@@ -141,9 +141,21 @@ engine = RapidDoc(
 
 ## 模型与设备
 
+源码构建新增 `rapid-doc-rust[auto]`、`[directml]` 和 `[webgpu]`。Python 3.11+ 的 `[auto]` 在 Windows x64 安装 DirectML，在 Linux x64/ARM64、Apple Silicon 和 Windows ARM64 安装标准 ORT 和 WebGPU 插件。其余平台按 wheel 可用性安装标准 ORT。已有 GPU ORT 时请沿用原环境，避免混装。安装选项和运行时的设备选择独立。
+
+```python
+import os
+os.environ["RAPID_DOC_DEVICE_MODE"] = "auto"
+from rapid_doc_rust import RapidDoc
+
+engine = RapidDoc()
+```
+
+可改用 `dml`、`webgpu`、`cuda` 或 `cpu` 指定设备。详见 [Rust 设备选择和校准](../../docs/rust-models.md)。
+
 PDF 模型按需加载、下载并校验；默认模型目录为 `~/.cache/rapid_doc/models`。可在创建实例前用环境变量 `RAPID_MODELS_DIR` 指定已有模型目录。Office 解析不加载 PDF 识别模型。
 
-默认使用 CPU。使用 GPU 构建时，可在创建实例前设置 `os.environ["MINERU_DEVICE_MODE"] = "cuda"`。
+优先读取 `RAPID_DOC_DEVICE_MODE`，未设置或为空时读取 `MINERU_DEVICE_MODE`，默认使用 CPU。使用 GPU 构建时，可在创建实例前设置 `os.environ["RAPID_DOC_DEVICE_MODE"] = "cuda"`。
 
 整页方向矫正默认关闭，需要时启用：
 

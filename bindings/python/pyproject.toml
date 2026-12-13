@@ -22,6 +22,14 @@ Changelog = "https://github.com/RapidAI/RapidDoc/blob/main/CHANGELOG.md"
 # These are compatibility lower bounds, not a claim that every later release is validated.
 cpu = ["onnxruntime>=1.23.0"]
 gpu = ["onnxruntime-gpu>=1.23.0"]
+auto = [
+    "onnxruntime-directml>=1.24.4,<2 ; python_version >= '3.11' and sys_platform == 'win32' and (platform_machine == 'AMD64' or platform_machine == 'amd64' or platform_machine == 'x86_64')",
+    "onnxruntime>=1.23.0 ; python_version < '3.11' or sys_platform != 'win32' or (platform_machine != 'AMD64' and platform_machine != 'amd64' and platform_machine != 'x86_64')",
+    "onnxruntime==1.32.0 ; python_version >= '3.11' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and (platform_machine == 'ARM64' or platform_machine == 'arm64')))",
+    "onnxruntime-ep-webgpu==0.6.0 ; python_version >= '3.11' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and (platform_machine == 'ARM64' or platform_machine == 'arm64')))",
+]
+directml = ["onnxruntime-directml>=1.24.4,<2"]
+webgpu = ["onnxruntime==1.32.0", "onnxruntime-ep-webgpu==0.6.0"]
 
 [project.scripts]
 rapid-doc-rust = "rapid_doc_rust.__main__:main"

@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import zipfile
 from native_platform import host_platform, shared_library, is_shared_library, ort_library_files
+from native_platform import ort_backend, ort_notices, release_library
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -38,7 +39,7 @@ def main():
             ["cargo", "build", "--release", "-p", "rapiddoc-c"], cwd=ROOT, env=env, check=True
         )
     name = shared_library("rapid_doc_c")
-    files = {name: (ROOT / "target/release" / name).read_bytes()}
+    files = {name: release_library(ROOT, "rapid_doc_c").read_bytes()}
     ort = args.ort_dir.resolve(strict=True)
     shared = is_shared_library
     gpu = any("providers_cuda" in p.name for p in ort.iterdir())
@@ -47,12 +48,11 @@ def main():
     if windows and not args.external_ort:
         from windows_ort_bundle import bundle_files
 
-        files.update(bundle_files(ort))
+        files.update(bundle_files(ort, accelerator=ort_backend(ort)))
     else:
         for path in ort_library_files(ort):
             files[path.name] = path.read_bytes()
-    for notice in ("LICENSE", "ThirdPartyNotices.txt"):
-        files["licenses/ort/" + notice] = (ort / notice).read_bytes()
+    files.update(ort_notices(ort))
     runtime = args.runtime_dir.resolve(strict=True)
     pdfium = shared_library("rapiddoc_pdfium")
     files[pdfium] = (runtime / pdfium).read_bytes()

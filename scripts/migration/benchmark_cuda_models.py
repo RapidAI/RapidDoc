@@ -26,7 +26,7 @@ def capture(args):
     import numpy as np
     import onnx
     import onnxruntime as ort
-    os.environ['MINERU_DEVICE_MODE'] = 'cuda'
+    os.environ['RAPID_DOC_DEVICE_MODE'] = os.environ['MINERU_DEVICE_MODE'] = 'cuda'
     ort.preload_dlls(directory='')
     args.output.mkdir(parents=True, exist_ok=True)
     initialize, run = ort.InferenceSession.__init__, ort.InferenceSession.run

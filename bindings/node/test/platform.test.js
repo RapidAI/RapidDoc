@@ -28,11 +28,22 @@ test("Windows x64 resolves an installed scoped platform package", () => {
     const addon = path.join(packageRoot, "runtime", "rapid_doc_node.node");
     fs.writeFileSync(addon, "resolution fixture");
     const sandbox = {
-      module: { exports: {} }, process, __dirname: root,
+      module: { exports: {} }, process: { env: {} }, __dirname: root,
       require: createRequire(path.join(root, "platform.js")),
     };
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../platform.js"), "utf8"), sandbox);
     assert.equal(sandbox.module.exports.resolveAddon({ config: { device: "cpu" } }, "win32", "x64"), fs.realpathSync(addon));
+    const auto = { config: { device: "auto" } };
+    const resolve = options => sandbox.module.exports.resolveAddon(options, "win32", "x64");
+    assert.equal(resolve(auto), fs.realpathSync(addon));
+    const cuda = path.join(packageRoot + "-cuda", "runtime", "rapid_doc_node.node");
+    fs.mkdirSync(path.dirname(cuda), { recursive: true });
+    fs.writeFileSync(cuda, "resolution fixture");
+    assert.equal(resolve(auto), fs.realpathSync(cuda));
+    assert.equal(resolve({ ...auto, runtimeDirectory: root }), fs.realpathSync(addon));
+    sandbox.process.env.RAPIDDOC_RUNTIME_DIR = root;
+    assert.equal(resolve(auto), fs.realpathSync(addon));
+    assert.equal(resolve({ config: { device: "cuda:0" } }), fs.realpathSync(cuda));
   } finally {
     if (previous !== undefined) process.env.RAPIDDOC_NODE_LIBRARY = previous;
     fs.rmSync(root, { recursive: true, force: true });

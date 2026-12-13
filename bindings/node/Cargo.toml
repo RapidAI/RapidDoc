@@ -15,7 +15,7 @@ cuda = ["rapiddoc/cuda"]
 [dependencies]
 napi = { version = "=3.16.1", default-features = false, features = ["napi8"] }
 napi-derive = "=3.7.0"
-rapiddoc = { path = "../../rust/rapiddoc" }
+rapiddoc = { path = "../../rust/rapiddoc", default-features = false }
 rapiddoc-core = { path = "../../rust/rapiddoc-core" }
 serde_json.workspace = true
 

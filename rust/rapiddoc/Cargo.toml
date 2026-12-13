@@ -21,6 +21,8 @@ edition.workspace = true
 license.workspace = true
 
 [features]
+default = ["bundled-runtime"]
+bundled-runtime = ["dep:ureq", "dep:zip", "dep:sha2"]
 cuda = ["rapiddoc-inference/cuda"]
 # Keep dynamic loading: ort's own download feature is skipped in this mode.
 download-runtime = ["dep:ureq", "dep:zip", "dep:tar", "dep:flate2", "dep:sha2"]

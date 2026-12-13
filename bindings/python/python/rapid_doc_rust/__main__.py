@@ -3,6 +3,7 @@
 import argparse
 from dataclasses import asdict
 import json
+import os
 import sys
 from . import (
     RapidDocError,
@@ -20,6 +21,11 @@ from . import (
 def main():
     """业务输出写 stdout，稳定错误码写 stderr，失败退出码为 2。"""
     parser = argparse.ArgumentParser(prog="rapid-doc-rust")
+    device_options = {
+        "choices": ("cpu", "cuda", "cuda:0", "auto", "dml", "dml:0", "directml", "webgpu"),
+        "default": (os.getenv("RAPID_DOC_DEVICE_MODE", "").strip()
+                    or os.getenv("MINERU_DEVICE_MODE", "").strip() or "cpu"),
+    }
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("capabilities")
     text = commands.add_parser("extract-text")
@@ -43,7 +49,7 @@ def main():
         command.add_argument("--det-sha256", required=True)
         command.add_argument("--rec-model", required=True)
         command.add_argument("--rec-sha256", required=True)
-        command.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+        command.add_argument("--device", **device_options)
         command.add_argument("--threads", type=int, default=1)
         command.add_argument("--min-confidence", type=float, default=0.0)
         if name in ("recognize-table-png", "recognize-wired-table-png"):
@@ -68,7 +74,7 @@ def main():
     classifier.add_argument("--sha256", required=True)
     classifier.add_argument("--output-type", choices=("probabilities", "logits"))
     classifier.add_argument("--variant", choices=("paddle", "qanything"), default="paddle")
-    classifier.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    classifier.add_argument("--device", **device_options)
     classifier.add_argument("--threads", type=int, default=1)
     layout = commands.add_parser("layout-png")
     layout.add_argument("input")
@@ -76,7 +82,7 @@ def main():
     layout.add_argument("--model", required=True)
     layout.add_argument("--sha256", required=True)
     layout.add_argument("--threshold", type=float, default=0.5)
-    layout.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    layout.add_argument("--device", **device_options)
     layout.add_argument("--threads", type=int, default=1)
     structure = commands.add_parser("table-structure-png")
     structure.add_argument("input")
@@ -84,7 +90,7 @@ def main():
     structure.add_argument("--model", required=True)
     structure.add_argument("--sha256", required=True)
     structure.add_argument("--variant", choices=("slanet-plus",), default="slanet-plus")
-    structure.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    structure.add_argument("--device", **device_options)
     structure.add_argument("--threads", type=int, default=1)
     args = parser.parse_args()
     try:

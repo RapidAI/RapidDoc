@@ -2,6 +2,7 @@
 
 import platform
 import hashlib
+import os
 import re
 from pathlib import Path
 import subprocess
@@ -25,6 +26,10 @@ def rust_target():
     arch = host_architecture()
     return arch + {"win32": "-pc-windows-msvc", "linux": "-unknown-linux-gnu",
                    "darwin": "-apple-darwin"}[sys.platform]
+
+
+def release_library(root, stem):
+    return root / os.environ.get("CARGO_TARGET_DIR", "target") / "release" / shared_library(stem)
 
 
 def shared_library(stem):
@@ -63,6 +68,21 @@ def ort_library_files(directory):
 
     expected = digest(real[0])
     return [p for p in files if p.name not in aliases or digest(p) != expected]
+
+
+def ort_backend(directory):
+    if (directory / "DirectML.dll").is_file():
+        return "dml"
+    if any(directory.glob("*onnxruntime_providers_webgpu.*")):
+        return "webgpu"
+    return None
+
+
+def ort_notices(directory):
+    names = ["LICENSE", "ThirdPartyNotices.txt"]
+    if ort_backend(directory) == "webgpu":
+        names.extend(["webgpu-LICENSE", "webgpu-ThirdPartyNotices.txt"])
+    return {"licenses/ort/" + name: (directory / name).read_bytes() for name in names}
 
 
 def relocate_dylibs(directory):

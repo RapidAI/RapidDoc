@@ -47,6 +47,10 @@ public final class RapidDoc implements AutoCloseable {
   private RapidDoc(Builder builder) {
     Path bundle = NativeLoader.load();
     ObjectNode resources = builder.resources.deepCopy();
+    String runtime = System.getenv("RAPIDDOC_RUNTIME_DIR");
+    if (runtime != null && !runtime.isEmpty()) {
+      resources.withArray("bundle_dirs").add(runtime);
+    }
     if (!resources.hasNonNull("ort_library")
         && System.getenv("RAPIDDOC_ONNXRUNTIME_LIBRARY") == null) {
       Path ort = NativeLoader.ortDirectory();

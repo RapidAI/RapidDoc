@@ -50,6 +50,11 @@ class OnnxSession:
             operator_libraries,
         )
 
+    @property
+    def device(self):
+        """当前会话设备。auto 校准后可能改变。"""
+        return self._native.device
+
     def run(self, shape, values):
         """执行一次推理，返回按输出名称组织的 shape/values 字典。"""
         return json.loads(self._native.run_json(shape, values))
