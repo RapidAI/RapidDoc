@@ -70,7 +70,7 @@ class RapidTableModel(object):
         if isinstance(loss, bool) or not isinstance(loss, (int, float)) or not 0 <= loss <= 1:
             raise ValueError('fallback_text_loss_threshold must be between 0 and 1')
         supported = ('unet_slanet_plus', 'unet_tatr', 'slanet_plus', 'slanet-plus', 'unet',
-                     'table_transformer', 'lynxtsr', 'img2table')
+                     'table_transformer', 'lynxtsr')
         if self.fallback_model_type is not None and self.fallback_model_type not in supported:
             raise ValueError(f'Unsupported fallback_model_type: {self.fallback_model_type}')
         self._fallback_config = dict(table_config)
@@ -83,10 +83,7 @@ class RapidTableModel(object):
         # if device.startswith('cpu') and check_openvino() and not self.engine_type:
         #     self.engine_type = EngineType.OPENVINO
 
-        if self.model_type == ModelType.IMG2TABLE:
-            from .img2table_backend import Img2TableBackend
-            self.img2table_model = Img2TableBackend(table_config.get('img2table', {}))
-        elif self.model_type in _COMBINED_WIRELESS_MODELS:
+        if self.model_type in _COMBINED_WIRELESS_MODELS:
             cls_input_args = RapidTableInput(
                 model_type=table_config.get("cls.model_type", ModelType.PADDLE_Q_CLS),
                 engine_type=self.engine_type,
@@ -169,7 +166,7 @@ class RapidTableModel(object):
 
     def predict(self, image, ocr_result=None, fill_image_res=None, mfd_res=None, skip_text_in_image=True, skip_table_orientation=None, table_class=None, table_class_score=1.0, *, vector_lines=(), _allow_table_split=True):
         bgr_image = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
-        if (self.model_type in (ModelType.TABLE_TRANSFORMER, ModelType.LYNXTSR, ModelType.IMG2TABLE)
+        if (self.model_type in (ModelType.TABLE_TRANSFORMER, ModelType.LYNXTSR)
                 or self.fallback_model_type is not None or self.fallback_to_text) and ocr_result is not None:
             # Formula/image placeholders must not mutate externally supplied OCR.
             ocr_result = deepcopy(ocr_result)
@@ -523,8 +520,6 @@ class RapidTableModel(object):
 
         """使用 rapid_table_self 识别"""
         try:
-            if self.model_type == ModelType.IMG2TABLE:
-                return normalize_table_html_cell_text(self.img2table_model.predict(bgr_image, ocr_result))
             if self.model_type in (ModelType.TABLE_TRANSFORMER, ModelType.LYNXTSR):
                 # The PDF/OCR pipeline escapes text once. XML serialization will
                 # escape it again, so restore raw text only at this boundary.

@@ -19,7 +19,7 @@ engine = RapidDoc(table_config=table_config)
 
 | 参数 | 默认值 | 含义 |
 | --- | --- | --- |
-| `fallback_model_type` | `None` | 备用模型：`table_transformer`、`unet_slanet_plus`、`unet`、`slanet_plus`、`img2table`；相同主备模型不会重复执行 |
+| `fallback_model_type` | `None` | 可选 `lynxtsr`、`table_transformer`、`unet_slanet_plus`、`unet_tatr`、`unet`、`slanet_plus`。相同主备模型不会重复执行 |
 | `fallback_to_text` | `False` | 候选仍不可靠时，把当前表格区域已有 OCR 输出为普通文字 |
 | `fallback_text_loss_threshold` | `0.2` | 可靠 OCR 文字缺失比例严格超过此值时触发；范围 `[0, 1]`；空表始终触发 |
 | `fallback_model_dir_or_path` | `None` | 单一备用模型的自定义路径；组合模型沿用 `unet.model_dir_or_path` 和 `slanet_plus.model_dir_or_path` |

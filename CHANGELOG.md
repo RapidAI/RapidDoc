@@ -4,7 +4,7 @@
 
 ### 升级注意事项
 
-- 默认版面模型由 PP-DocLayoutV3 更新为 PP-DocLayoutV4，默认表格模型由 UNet + SLANet Plus 更新为 LynxTSR。离线部署请提前准备新权重。需要继续使用原模型组合时，指定 `layout_config={"model_type": "pp_doclayoutv3"}` 和 `table_config={"model_type": "unet_slanet_plus"}`。
+- 默认版面模型改为 PP-DocLayoutV4，默认表格模型改为 LynxTSR。
 - 移除 SLANet-1M。原配置中的 `slanet_1m`、`unet_slanet_1m` 可分别改用 `slanet_plus`、`unet_slanet_plus`，也可移除配置使用默认模型。
 
 ### 文档解析
@@ -16,7 +16,7 @@
 
 ### 表格、OCR 与公式
 
-- 新增 LynxTSR、UNet + Table Transformer 组合和可选的 `rapid-doc[img2table]` 后端。改进表格裁图边界、缺失行恢复、跨单元格文字重识别和备选模型选择。
+- 改进表格裁图边界、缺失行恢复、跨单元格文字重识别和备选模型选择。
 - 对竖向文字框集中的表格放宽 OCR 复核门槛，减少裁图边界微小变化造成的方向漏判。
 - 减少相邻文字行被误合并和公式编号丢失，改进裁切不完整的公式恢复及重复解码重试。
 - 支持 PaddleOCR-VL 1.8，可通过 `PADDLEOCRVL_VERSION=v1.8` 匹配服务版本。

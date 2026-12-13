@@ -318,28 +318,6 @@ image_config = {
 }
 middle_json = pipeline_result_to_middle_json(model_list, images_list, pdf_dict, image_writer, _lang, _ocr_enable, p_formula_enable, ocr_config=ocr_config, image_config=image_config)
 ```
-### img2table 表格后端（仅原生 Python）
-
-可选安装 `pip install "rapid-doc[img2table]"`，使用 img2table 2.x（接入验证版本为 2.0.0）。
-
-```python
-table_config = {
-    "model_type": "img2table",  # 也支持 TableModelType.IMG2TABLE
-    "use_rule_table": False,  # 直接比较 img2table 时关闭优先的 DocVortex 规则路径
-    "img2table": {
-        "implicit_rows": False,
-        "implicit_columns": False,
-        "borderless_tables": True,
-        "min_confidence": 50,
-    },
-    # "fallback_model_type": "table_transformer",
-}
-```
-
-也可保持现有主模型，设置 `fallback_model_type="img2table"`，沿用现有文字丢失/HTML 无效的回退触发条件，不会自动判断所有结构错误。
-此后端复用当前表格裁图及 PDF/OCR 文字、公式和图片占位符，不另外加载 OCR 引擎。保留现有方向处理，禁用 img2table 自身旋转以避免坐标错位。
-一个版面表格裁图若检测出多个表格，取面积最大的一个；未检出返回空结果，可由显式配置的备用模型处理。
-`min_confidence` 为文字置信度过滤阈值（0–99），不是结构准确率；上述选项不会改变已有默认表格后端。
 
 ### Office 原生解析
 

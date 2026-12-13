@@ -42,7 +42,6 @@
 ### 参考实现
 
 - DocVortex 优先复用矢量线裁切、方向归并和局部分隔线覆盖度。入口见 [规则表线段](../../rapid_doc/model/table/rule_table.py#L82) 和 [分隔线覆盖度](../../rapid_doc/_vendor/docvortex_core/analyzers/native/pdf/_table_recovery/vector.py#L823)。
-- img2table 参考栅格横竖线提取、无线表文本对齐与空白区域分析。仓库已有 [适配层](../../rapid_doc/model/table/img2table_backend.py)。候选评分独立实现，img2table 推出的完整网格可以作为额外候选参与评测。
 - 候选边界按覆盖区段比较。长边可分段匹配，保留合并单元格中有依据的局部断开。候选分隔穿字或与稳定空带冲突时才形成明确负证据。
 
 ## 决策流程
@@ -78,7 +77,7 @@
 以现有 Python 作为基线，报告逐表输赢与整批差值。候选择优先在双跑条件下验收，随后单独报告触发策略造成的遗漏和节省的推理。全量泛化结论以未参与设计和调参的数据为准。
 
 ```powershell
-.venv/Scripts/python.exe -m pytest -q tests/test_table_fallback.py tests/test_table_transformer.py tests/test_table_orientation.py tests/test_table_joined_cells.py tests/test_img2table_backend.py
+.venv/Scripts/python.exe -m pytest -q tests/test_table_fallback.py tests/test_table_transformer.py tests/test_table_orientation.py tests/test_table_joined_cells.py
 ```
 
 本机历史回放数据曾保存于 `%TEMP%/rapiddoc-table-audit-20261113`，其中有原难例的 `geo-*.json`、后续难例的 `new-*.json` 和逐表评分日志。临时文件缺失时，以同一 PDF、配置和标注重新生成，并记录模型版本、OCR 设置及原生规则路径。
