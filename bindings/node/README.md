@@ -6,9 +6,9 @@ Node.js / TypeScript 绑定调用共享 Rust 解析引擎，支持 PDF、DOC、D
 
 ## 安装与发布状态
 
-平台包包含原生扩展和运行库，使用者不需要安装 Python、Java、Rust 或 C 编译器。下一版平台包随系统携带 DirectML、WebGPU 或 CPU，正常安装主包即可。请保留 npm 可选依赖。模型由共享 Rust SDK 自动定位或下载。
+平台包包含原生扩展和运行库，使用者不需要安装 Python、Java、Rust 或 C 编译器。平台包随系统携带 DirectML、WebGPU 或 CPU，正常安装主包即可。请保留 npm 可选依赖。模型由共享 Rust SDK 自动定位或下载。
 
-本页对应 SDK `0.1.1`，各渠道上架状态见[发布说明](../../docs/publishing.md)。主包继续使用 `rapid-doc`，可直接从 npm 安装，也可按下文从源码构建 standalone 包。
+本页对应 SDK `0.1.2`，各渠道上架状态见[发布说明](../../docs/publishing.md)。主包继续使用 `rapid-doc`，可直接从 npm 安装，也可按下文从源码构建 standalone 包。
 
 Windows x64 平台包为 `@hzkitty/rapid-doc-win32-x64`，对应 CUDA 包为 `@hzkitty/rapid-doc-win32-x64-cuda`。其他平台包保持原名，由主包自动选择，用户调用方式不变。
 发布 Token 需具有对应包的写入权限；使用 scope 不保证免于 npm 反垃圾审核。

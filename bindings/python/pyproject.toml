@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "rapid-doc-rust"
-version = "0.1.1"
+version = "0.1.2"
 requires-python = ">=3.10"
 description = "RapidDoc Rust document parser with Python bindings for PDF, DOC, DOCX, XLS, XLSX, PPT and PPTX"
 readme = "README.md"

@@ -5,7 +5,7 @@ on:
     inputs:
       version:
         description: Run on matching sdk-vVERSION tag; original Python uses separate vVERSION tags
-        default: '0.1.1'
+        default: '0.1.2'
         required: true
         type: string
       source_run_id:

@@ -5,10 +5,10 @@
 Use the shared `rapiddoc` crate directly. The same SDK backs the Python, Java,
 Go and Node.js bindings without copying model policy or parsing algorithms.
 
-This guide covers SDK `0.1.1`. See the [publishing guide](../../docs/publishing.md) for registry availability and six-platform CPU acceptance status.
-After publication, use the crates.io dependency below and download native runtime bundles from the [SDK Release](https://github.com/RapidAI/RapidDoc/releases/tag/sdk-v0.1.1).
+This guide covers SDK `0.1.2`. See the [publishing guide](../../docs/publishing.md) for registry availability and six-platform CPU acceptance status.
+After publication, use the crates.io dependency below and download native runtime bundles from the [SDK Release](https://github.com/RapidAI/RapidDoc/releases/tag/sdk-v0.1.2).
 
-## Bundled runtime in the next release
+## Bundled runtime
 
 Published crates with pinned SDK checksums enable `bundled-runtime` by default. Cargo downloads and verifies the platform ZIP containing ORT, PDFium and GEOS. For offline builds set `RAPIDDOC_NATIVE_ARCHIVE` to the matching local ZIP. Ship the extracted runtime in a `runtime` directory beside the deployed executable. Disable default features to manage libraries yourself. Source builds without release checksums skip the download.
 
@@ -20,11 +20,11 @@ For a Rust application, enable `download-runtime` to download and verify the off
 
 ```toml
 [dependencies]
-rapiddoc = { version = "0.1.1", features = ["download-runtime"] }
+rapiddoc = { version = "0.1.2", features = ["download-runtime"] }
 # For GPU use features = ["download-runtime", "cuda"] instead.
 ```
 
-You can also run `cargo add rapiddoc@0.1.1 --features download-runtime`. For source development, replace the version with `path = "../RapidDoc/rust/rapiddoc"`. The feature remains opt-in: language bindings provide their own runtime distribution and do not trigger this download. No Python installation is needed. GPU downloads contain GPU ORT, but NVIDIA drivers and compatible CUDA/cuDNN must already be available.
+You can also run `cargo add rapiddoc@0.1.2 --features download-runtime`. For source development, replace the version with `path = "../RapidDoc/rust/rapiddoc"`. The feature remains opt-in: language bindings provide their own runtime distribution and do not trigger this download. No Python installation is needed. GPU downloads contain GPU ORT, but NVIDIA drivers and compatible CUDA/cuDNN must already be available.
 
 Downloads are cached in Cargo build output and verified against pinned upstream SHA-256 digests. For offline builds, set `RAPIDDOC_ORT_ARCHIVE` to the same official release archive; its checksum is still verified. Explicit external library paths override bundled discovery. The installed bundle, including provider libraries and required notices, is copied to `target/<profile>/runtime` (also next to examples/tests). Ship that `runtime` directory alongside the executable; a build-machine absolute path is not a deployment substitute. Cleaning Cargo output removes this cache. This feature installs ORT only; PDFium/GEOS and optional CUDA custom operators still come from RapidDoc's platform runtime bundle.
 

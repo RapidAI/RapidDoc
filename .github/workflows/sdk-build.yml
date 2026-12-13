@@ -6,7 +6,7 @@ on:
       version:
         description: SDK version already present in manifests
         required: true
-        default: '0.1.1'
+        default: '0.1.2'
         type: string
       include_cuda:
         description: Also use configured self-hosted CUDA packaging runners

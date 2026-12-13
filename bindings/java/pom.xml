@@ -3,7 +3,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.github.rapidai</groupId>
   <artifactId>rapid-doc</artifactId>
-  <version>0.1.1</version>
+  <version>0.1.2</version>
   <name>RapidDoc Java SDK</name>
   <description>Native Rust document parsing with Java 8 bytecode compatibility</description>
   <url>https://github.com/RapidAI/RapidDoc</url>

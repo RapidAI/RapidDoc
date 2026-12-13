@@ -4,13 +4,13 @@ Java 8 语法、API 和字节码兼容，直接调用共享 Rust 引擎，支持
 
 ## 安装
 
-本页对应 SDK `0.1.1`。上架状态见[发布说明](../../docs/publishing.md)；发布后可直接从 Maven Central 引入：
+本页对应 SDK `0.1.2`。上架状态见[发布说明](../../docs/publishing.md)；发布后可直接从 Maven Central 引入：
 
 ```xml
 <dependency>
   <groupId>io.github.rapidai</groupId>
   <artifactId>rapid-doc</artifactId>
-  <version>0.1.1</version>
+  <version>0.1.2</version>
 </dependency>
 ```
 
@@ -18,7 +18,7 @@ Maven 根据系统自动引入 Windows/Linux x64/ARM64、macOS Intel/Apple Silic
 
 部分旧 Windows JDK 自带的 MSVC 运行库会遮蔽系统新版本，导致 ORT 报 `LoadLibraryExW failed`。Windows 平台包现在默认携带私有 CRT 14.51，由共享 Rust 加载层在 ORT 初始化和创建会话时自动隔离使用，不改动 JDK、不安装系统运行库，也不在运行时下载 CRT。该机制目前验证 ORT 1.23.0/1.23.2 CPU；Windows CUDA 尚需实际显卡环境验收。详见[运行库排查报告](../../docs/plans/2026-11-04-windows-ort-runtime-compatibility.md)。
 
-下一版仍只需引入主包。Maven 的平台依赖会携带对应的 DirectML、WebGPU 或 CPU 运行库，使用 `.device("auto")` 自动选型。仅在替换包内运行库时需要 `RAPIDDOC_RUNTIME_DIR`，详见[运行库配置](../../docs/rust-models.md)。
+只需引入主包。Maven 的平台依赖会携带对应的 DirectML、WebGPU 或 CPU 运行库，使用 `.device("auto")` 自动选型。仅在替换包内运行库时需要 `RAPIDDOC_RUNTIME_DIR`，详见[运行库配置](../../docs/rust-models.md)。
 
 ## 调用
 
@@ -145,7 +145,7 @@ List<DocumentResult> documents = engine.parse(Arrays.asList(
 
 当前默认构建下载的 CPU/GPU 原生 ORT 基线为 **1.23.2**。共享 Rust 引擎使用 C API 23，外部 ORT 最低为 **1.23.0**；最低版本不等于全部后续版本都经过验证。构建脚本的 `--ort-dir` 可以传入其他兼容版本，因此自行构建时实际版本以提供的动态库为准。Rust `ort` crate 的 `2.0.0-rc.15` 是绑定版本，与 ORT 运行库版本不同。
 
-SDK `0.1.1` 的 ORT 去重包使用 Maven 打包版本 `1.23.2-rapiddoc.1`，原生 ORT 版本仍是 `1.23.2`。
+SDK `0.1.2` 的 ORT 平台包使用 Maven 版本 `1.32.0-rapiddoc.1`，实际 ORT 版本见对应 JAR 的清单。
 自行构建可用 `--ort-package-version` 指定 Maven 打包版本，`--ort-version` 继续用于校验原生库版本，两者独立。
 
 只有自行构建发布包的人需要准备 ORT。使用默认官方 1.23.2 CPU 运行库时，可先执行：
@@ -176,7 +176,7 @@ cargo build --release -p rapiddoc --features download-runtime
   <dependency>
     <groupId>io.github.rapidai</groupId>
     <artifactId>rapid-doc</artifactId>
-    <version>0.1.1</version>
+    <version>0.1.2</version>
     <exclusions>
       <exclusion>
         <groupId>io.github.rapidai</groupId>

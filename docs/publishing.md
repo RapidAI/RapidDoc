@@ -1,6 +1,6 @@
 # 原生 SDK 发布
 
-## 下一版原生依赖打包
+## 0.1.2 原生依赖打包
 
 1. 更新 SDK 版本后先运行 `sdk-build.yml`。五个平台从 `scripts/release/ort-wheels.json` 固定的二进制 wheel 提取动态库和许可文件，macOS Intel 和 CUDA 沿用原归档。用户环境无需 Python。Maven 的 ORT 包版本统一管理，实际 ORT 版本记录在每个平台 JAR 的清单中。
 2. 将该次构建的 `native-lock` 产物按原目录放回仓库，提交两个 `native.sha256`，再打 SDK 标签。二者均记录这次构建六个普通平台 ZIP 的 SHA-256。不允许用另一轮构建覆盖已锁定的 ZIP。
@@ -57,7 +57,7 @@ CUDA、Alpine/musl 和浏览器 WASM 不包含在本次六平台 CPU 发布中�
 不同包仓库不支持跨仓库原子发布，某个平台成功不会因另一平台失败而撤销。
 
 `publish-sdk.yml` 的 `source_run_id` 可复用成功的 `sdk-build.yml` 产物；留空才重新构建。
-所选任务必须包含完整、未过期的平台产物，发布源码必须与构建源码一致（仅允许发布工作流自身不同）。
+所选任务必须包含完整、未过期的平台产物，发布源码必须与构建源码一致（仅允许发布工作流自身和两份生成的 native.sha256 不同）。
 本次六平台 CPU 产物对应任务 `42180244292`；过期后需重新构建。
 
 `publish-crates.yml` 始终检出所选版本的 `sdk-vVERSION` 标签，工作流自身可从 `main` 运行。
@@ -147,8 +147,7 @@ Windows 对应 DLL 名为 `onnxruntime_ops.dll`。本工作流校验、复制算
   生成 sources/javadoc、签名及校验文件后，按 Maven 仓库目录结构一次提交 Central。
   如果超时，先查看 receipt 中的 deployment ID，避免重复提交相同版本。
 - **Go / C ABI**：工作流创建 GitHub draft prerelease，携带平台原生 SDK ZIP，并创建
-  `bindings/go/v0.1.1` 标签。Go 源码版本可被模块代理读取；使用者仍需按 Go README
-  提供对应原生库。确认资产和说明后发布该草稿；`0.1.1` 已完成此步骤。Go 包不会自动下载原生库。
+  `bindings/go/v0.1.2` 标签。核对并公开草稿后，再验证 Go 首次调用时自动下载并校验对应平台的 ZIP。
 - **Rust crates**：11 个包按依赖顺序发布，包括独立命名的
   `rapiddoc-docvortex-core`、`rapiddoc-docvortex-pdfium-paths`、`rapiddoc-lopdf`。
   本地修改仍保留，不替换成未修改的上游实现。内部依赖同时声明路径和精确版本，

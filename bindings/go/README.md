@@ -2,17 +2,17 @@
 
 Go 调用共享 Rust SDK，支持 PDF、DOC、DOCX、XLS、XLSX、PPT、PPTX，不需要 Python、Java 或 PyTorch。Windows/Linux x64/ARM64、macOS Intel/Apple Silicon（CPU）统一使用 **C ABI + cgo**，模块没有第三方 Go 依赖。
 
-本页对应 SDK `0.1.1`，提供六个平台的 CPU 原生运行库；上架和验收状态见[发布说明](../../docs/publishing.md)。发布后的下载入口是 [SDK Release](https://github.com/RapidAI/RapidDoc/releases/tag/sdk-v0.1.1)，GPU 仍需单独实机验收。
+本页对应 SDK `0.1.2`，提供六个平台的原生运行库；上架和验收状态见[发布说明](../../docs/publishing.md)。发布后的下载入口是 [SDK Release](https://github.com/RapidAI/RapidDoc/releases/tag/sdk-v0.1.2)，GPU 仍需单独实机验收。
 
 ## 安装
 
 在自己的 Go 项目中执行：
 
 ```bash
-go get github.com/RapidAI/RapidDoc/bindings/go@v0.1.1
+go get github.com/RapidAI/RapidDoc/bindings/go@v0.1.2
 ```
 
-已发布的 0.1.1 需要手动下载对应的原生包。下一版带发布哈希的 Go 模块在首次 `New` 时自动获取并校验对应平台的 ZIP，解压到用户缓存目录。无需 Python。离线部署可把 ZIP 解压到可执行文件旁的 `runtime` 目录，保留子目录。显式 `Config.LibraryPath` 和 `RAPIDDOC_NATIVE_LIBRARY` 优先。设置 `Resources.AllowDownload` 为指向 false 的指针可禁用下载，已有缓存仍可使用。
+已发布的 0.1.1 需要手动下载对应的原生包。带发布哈希的 Go 模块在首次 `New` 时自动获取并校验对应平台的 ZIP，解压到用户缓存目录。无需 Python。离线部署可把 ZIP 解压到可执行文件旁的 `runtime` 目录，保留子目录。显式 `Config.LibraryPath` 和 `RAPIDDOC_NATIVE_LIBRARY` 优先。设置 `Resources.AllowDownload` 为指向 false 的指针可禁用下载，已有缓存仍可使用。
 
 源码版支持用 `RAPIDDOC_RUNTIME_DIR` 选择外部运行库，`Options{"device": "auto"}` 启用自动选择。详见[运行库配置](../../docs/rust-models.md)。
 
@@ -39,7 +39,7 @@ $env:CGO_ENABLED = "1"
 
 ## 调用
 
-下一版包含发布哈希的模块可直接调用。使用 0.1.1 时还需填写 `LibraryPath`。
+包含发布哈希的模块可直接调用。使用 0.1.1 时还需填写 `LibraryPath`。
 
 ```go
 package main

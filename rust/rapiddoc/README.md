@@ -4,10 +4,10 @@
 
 直接使用共享 `rapiddoc` crate。Python、Java、Go、Node.js 绑定均调用这套 SDK，共享模型策略和解析算法。
 
-本页对应 SDK `0.1.1`，各渠道上架和六平台 CPU 验收状态见[发布说明](../../docs/publishing.md)。
-发布后可通过 crates.io 使用下方版本依赖，并从 [SDK Release](https://github.com/RapidAI/RapidDoc/releases/tag/sdk-v0.1.1) 下载配套原生运行库。
+本页对应 SDK `0.1.2`，各渠道上架和六平台 CPU 验收状态见[发布说明](../../docs/publishing.md)。
+发布后可通过 crates.io 使用下方版本依赖，并从 [SDK Release](https://github.com/RapidAI/RapidDoc/releases/tag/sdk-v0.1.2) 下载配套原生运行库。
 
-## 下一版默认运行库
+## 默认运行库
 
 带发布哈希的 crate 默认启用 `bundled-runtime`。直接引用 `rapiddoc` 即可在构建时获取当前目标平台的完整原生包，包含 ORT、PDFium 和 GEOS，不需要 Python。离线构建可将 `RAPIDDOC_NATIVE_ARCHIVE` 指向匹配发布版哈希的本地 ZIP。部署到其他机器时将解压后的原生包随可执行文件放入同级 `runtime` 目录。自行提供运行库可设置 `default-features = false`。未写入发布哈希的源码工作区不会下载未发布的文件。
 
@@ -19,11 +19,11 @@ Rust 应用可开启 `download-runtime` 功能，在 Cargo 构建时下载并校
 
 ```toml
 [dependencies]
-rapiddoc = { version = "0.1.1", features = ["download-runtime"] }
+rapiddoc = { version = "0.1.2", features = ["download-runtime"] }
 # For GPU use features = ["download-runtime", "cuda"] instead.
 ```
 
-也可执行 `cargo add rapiddoc@0.1.1 --features download-runtime`。源码开发时可将版本依赖换成 `path = "../RapidDoc/rust/rapiddoc"`。该功能需要显式启用；各语言绑定自行提供运行库，不会触发此下载。运行时不需要 Python。
+也可执行 `cargo add rapiddoc@0.1.2 --features download-runtime`。源码开发时可将版本依赖换成 `path = "../RapidDoc/rust/rapiddoc"`。该功能需要显式启用；各语言绑定自行提供运行库，不会触发此下载。运行时不需要 Python。
 
 启用 `download-runtime` 和 `cuda` 时会下载 GPU ORT，但机器仍需提前安装 NVIDIA 驱动及匹配的 CUDA/cuDNN。默认构建使用 CPU，明确请求 CUDA 时不会静默回退为 CPU。
 

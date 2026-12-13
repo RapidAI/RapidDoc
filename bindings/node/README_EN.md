@@ -25,7 +25,7 @@ The platform package contains the native addon and CPU runtime libraries.
 Users do not need Python, Java, Rust or a C compiler. Models are automatically
 resolved/downloaded by the shared Rust SDK.
 
-This guide covers SDK `0.1.1`. See the [publishing guide](../../docs/publishing.md) for registry availability. The entry point remains `rapid-doc`; before publication, build and install the standalone package as described below.
+This guide covers SDK `0.1.2`. See the [publishing guide](../../docs/publishing.md) for registry availability. The entry point remains `rapid-doc`; before publication, build and install the standalone package as described below.
 
 The Windows x64 platform package is `@hzkitty/rapid-doc-win32-x64`, with `@hzkitty/rapid-doc-win32-x64-cuda` for CUDA. Other platform names stay the same, and the loader selects the package automatically. The publishing token needs write access to the scoped packages; using a scope does not guarantee exemption from npm spam detection.
 
