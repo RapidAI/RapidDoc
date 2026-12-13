@@ -38,21 +38,22 @@ class _CudaFeatureBindings:
         for name, value in zip(_SPLITTER_OUTPUTS, self.scores + self.features):
             self.split_binding.bind_ortvalue_output(name, value)
 
-        self.merge_binding = merger.io_binding()
-        for name, value in zip(("f0", "f1"), self.features):
-            self.merge_binding.bind_ortvalue_input(name, value)
-        for name in ("cell", "row"):
-            self.merge_binding.bind_output(name, "cpu")
-
     def split(self, canvas):
         self.canvas.update_inplace(canvas)
         self.splitter.run_with_iobinding(self.split_binding)
         return [scores.numpy() for scores in self.scores]
 
     def merge(self, boxes):
-        self.merge_binding.bind_cpu_input("boxes", boxes)
-        self.merger.run_with_iobinding(self.merge_binding)
-        return self.merge_binding.copy_outputs_to_cpu()
+        # ORT reuses bound output buffers across runs. The head's output
+        # dimensions change with every grid, so only share the fixed features.
+        binding = self.merger.io_binding()
+        for name, value in zip(("f0", "f1"), self.features):
+            binding.bind_ortvalue_input(name, value)
+        binding.bind_cpu_input("boxes", boxes)
+        for name in ("cell", "row"):
+            binding.bind_output(name, "cpu")
+        self.merger.run_with_iobinding(binding)
+        return binding.copy_outputs_to_cpu()
 
 
 class LynxTSRRecognition:

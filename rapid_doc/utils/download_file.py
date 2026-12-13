@@ -9,6 +9,8 @@ import requests
 from tqdm import tqdm
 from loguru import logger
 
+from rapid_doc.utils.device_env import device_from_env
+
 
 @dataclass
 class DownloadFileInput:
@@ -42,7 +44,7 @@ GPU_MODEL = [
     "pp_doclayoutv2.onnx",
     # formula
     "pp_formulanet_plus_m.pth",
-    "pp_formulanet_plus_m_inference.yml"
+    "pp_formulanet_plus_m_inference.yml",
     # ocr
     "ch_PP-OCRv5_rec_mobile.pth",
     "ch_PP-OCRv5_det_mobile.pth",
@@ -63,7 +65,7 @@ NPU_MODEL = [
     "doclayout_yolo_docstructbench_imgsz1024.onnx",
     # formula
     "pp_formulanet_plus_m.pth",
-    "pp_formulanet_plus_m_inference.yml"
+    "pp_formulanet_plus_m_inference.yml",
     # ocr
     "ch_PP-OCRv5_rec_mobile.pth",
     "ch_PP-OCRv5_det_mobile.pth",
@@ -78,7 +80,6 @@ NPU_MODEL = [
     "slanet-plus.onnx",
 ]
 
-device_mode = os.getenv("MINERU_DEVICE_MODE", "cpu")
 
 class DownloadFile:
     BLOCK_SIZE = 1024  # 1 KiB
@@ -86,9 +87,10 @@ class DownloadFile:
 
     @classmethod
     def run(cls, input_params: DownloadFileInput):
+        device_mode = device_from_env() or "cpu"
         if device_mode.startswith('cuda'):
-            default_model = GPU_MODEL
-        elif device_mode == 'npu':
+            default_model = GPU_MODEL + CPU_MODEL
+        elif device_mode.startswith('npu'):
             default_model = NPU_MODEL
         elif device_mode == 'all':
             default_model = set(GPU_MODEL + CPU_MODEL)

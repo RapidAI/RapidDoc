@@ -11,6 +11,38 @@ def page_quarter_turns(warp):
     return -round(float(roll) / 90) % 4
 
 
+class LayoutCalibration:
+    """Compare the actual page decisions, including reading order, after NMS."""
+
+    def __init__(self, threshold, shape_mode):
+        self.threshold = threshold
+        self.shape_mode = shape_mode
+        self.cache_key = ("layout-v4-decoded-1", threshold, shape_mode)
+
+    def __call__(self, session, feed, cpu, gpu):
+        if len(cpu) != 6 or len(gpu) != 6:
+            return False
+        for a, b in zip(cpu, gpu):
+            if (a.shape != b.shape or a.dtype != b.dtype
+                    or not np.isfinite(a).all() or not np.isfinite(b).all()):
+                return False
+        if any(page_quarter_turns(a) != page_quarter_turns(b) for a, b in zip(cpu[5], gpu[5])):
+            return False
+        labels = session.get_modelmeta().custom_metadata_map["character"].splitlines()
+        # Only the original page dimensions are needed by the decoder.
+        sizes = np.rint(feed["im_shape"] / feed["scale_factor"]).astype(int)
+        images = [np.broadcast_to(np.uint8(0), (h, w)) for h, w in sizes]
+        left, right = (decode_v4(out, images, labels, self.threshold, self.shape_mode)
+                       for out in (cpu, gpu))
+        for a, b in zip(left, right):
+            if (a.boxes != b.boxes or a.class_names != b.class_names
+                    or not np.allclose(a.scores, b.scores, rtol=0, atol=1e-3)
+                    or not np.allclose(a.polygon_points or [], b.polygon_points or [],
+                                       rtol=0, atol=0.1)):
+                return False
+        return True if any(page.boxes for page in left) else None
+
+
 def _remove_cycles(edges):
     # Remove the weakest successor edge from each cycle, as in PaddleX.
     while True:

@@ -3,46 +3,20 @@
 # @Contact: liekkaskono@163.com
 import importlib
 from pathlib import Path
-import warnings
+from rapid_doc.backend.ort_runtime import create_model_session
 
 import cv2
 import numpy as np
-from onnxruntime import (GraphOptimizationLevel, InferenceSession,
-                         SessionOptions, get_available_providers, get_device)
 
 
 class OrtInferSession():
     def __init__(self, config):
-        sess_opt = SessionOptions()
-        sess_opt.log_severity_level = 4
-        sess_opt.enable_cpu_mem_arena = False
-        sess_opt.graph_optimization_level = GraphOptimizationLevel.ORT_ENABLE_ALL
-
-        cuda_ep = 'CUDAExecutionProvider'
-        cpu_ep = 'CPUExecutionProvider'
-        cpu_provider_options = {"arena_extend_strategy": "kSameAsRequested", }
-
-        EP_list = []
-        if config['use_cuda'] and get_device() == 'GPU' \
-                and cuda_ep in get_available_providers():
-            EP_list = [(cuda_ep, config[cuda_ep])]
-        EP_list.append((cpu_ep, cpu_provider_options))
-
-        self._verify_model(config['model_path'])
-        self.session = InferenceSession(config['model_path'],
-                                        sess_options=sess_opt,
-                                        providers=EP_list)
-
-        has_cuda_ep = cuda_ep not in self.session.get_providers()
-        if config['use_cuda'] and has_cuda_ep:
-            warnings.warn(f'{cuda_ep} is not avaiable for current env,'
-                          f'the inference part is automatically shifted to '
-                          f'be executed under {cpu_ep}. '
-                          f'Please ensure the installed onnxruntime-gpu '
-                          f' version matches your cuda and cudnn version, '
-                          f'you can check their relations from the offical web site: '
-                          f'https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html',
-                          RuntimeWarning)
+        self._verify_model(config["model_path"])
+        self.session = create_model_session(config["model_path"], cfg={
+            "use_cuda": config["use_cuda"],
+            "cuda_ep_cfg": config.get("CUDAExecutionProvider", {}),
+            "cpu_ep_cfg": {"arena_extend_strategy": "kSameAsRequested"},
+        })
 
     def __call__(self, input_content: np.ndarray) -> np.ndarray:
         input_dict = dict(zip(self.get_input_names(), [input_content]))

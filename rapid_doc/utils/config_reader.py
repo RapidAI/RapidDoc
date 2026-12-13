@@ -4,6 +4,7 @@ import os
 
 from loguru import logger
 
+from rapid_doc.utils.device_env import device_from_env
 from rapid_doc.utils.model_utils import import_package
 
 try:
@@ -76,7 +77,7 @@ def parse_bucket_key(s3_full_path: str):
 
 
 def get_device():
-    device_mode = os.getenv('MINERU_DEVICE_MODE', None)
+    device_mode = device_from_env()
     if device_mode is not None:
         return device_mode
     else:

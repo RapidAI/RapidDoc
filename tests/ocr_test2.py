@@ -3,7 +3,7 @@ import time
 
 import cv2
 import numpy as np
-os.environ["MINERU_DEVICE_MODE"] = "cuda" # cpu、cuda、npu、all（all只是用来下载）
+os.environ["RAPID_DOC_DEVICE_MODE"] = "cuda" # cpu、cuda、npu、all（all只是用来下载）
 from rapid_doc.model.ocr.rapid_ocr import RapidOcrModel
 from rapid_doc.utils.ocr_utils import get_rotate_crop_image
 from rapidocr import EngineType as OCREngineType, OCRVersion, ModelType as OCRModelType

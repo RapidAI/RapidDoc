@@ -93,9 +93,27 @@ Python 的 `prepare_image_pdf` 对至少 400 万像素、满足长图比例的�
 长图仅在贯穿全宽的近白色空带切分。`source_y_ranges_px` 记录转正后图片的像素行区间，切片保留归一化后的 RGB 像素。找不到安全切点时保留整图为一页，`reason` 为 `no_safe_cut`。
 
 #### 0、环境变量
+
+推理和模型下载优先读取 `RAPID_DOC_DEVICE_MODE`。未设置、空字符串或仅含空白时，兼容读取 `MINERU_DEVICE_MODE`。两者都没有值时沿用原有默认逻辑。
+
+RapidDoc 创建的 CPU 推理会话默认关闭线程忙等，减少等待任务时的 CPU 占用。Python 版可在模型的 `engine_cfg` 中设置 `cpu_spinning=True` 重新开启。外部传入的会话和 RapidOCR 已有的会话沿用原配置。Rust Python 绑定可传入 `RapidDoc(cpu_spinning=True)`。在 `auto` 模式下，该选项只作用于 CPU 会话，不改变 GPU 选择。升级后旧的自动校准缓存会失效，首次使用会重新校准。
+
 ```bash
-# 用于指定推理设备。支持cpu/cuda/cuda:0/npu等设备类型
-os.environ['MINERU_DEVICE_MODE'] = "cpu"
+# auto 按运行库选择 GPU，初始化失败回退 CPU。也可指定 cpu、cuda:0、dml:0、webgpu、npu:0。
+os.environ['RAPID_DOC_DEVICE_MODE'] = "cpu"
+
+# auto 选中 DirectML 或 WebGPU 时，首次输入各预热一次，再各计时一次。
+# 任一耗时低于 5 ms，或 GPU 耗时在 CPU 的 65% 到 125% 之间时，再各测两次取中位数。
+# 输出不一致、GPU 探测失败或节省时间不超过 10% 时使用 CPU。
+# PP-DocLayoutV4 比较解码后的框、类别、阅读顺序、方向、置信度和多边形。遇到空白页时推迟校准。
+# PP-FormulaNet 在 DirectML 和 WebGPU 下只校准编码器，循环解码由 CPU 执行。
+# 校准只反映首次输入和当时的负载。输入尺寸变化大时，可显式指定设备。
+# DirectML 自动校准时，超过识别模型标准宽度的 OCR 输入直接用 CPU，避免逐宽度编译。
+# 为避免 DirectML 释放一个会话导致其他会话崩溃，首次校准淘汰的 DirectML 会话会随模型保留。
+# 后续进程命中 CPU 决策时不会创建对应 GPU 会话。
+# os.environ['RAPID_DOC_CALIBRATION'] = "0"  # 禁用校准和缓存读取
+# 缓存只写入决策、计时或不一致原因，不保存输入和输出。换目录后可重新校准。
+# os.environ['RAPID_DOC_CALIBRATION_DIR'] = r'D:\rapid_doc\calibration'
 
 # 模型文件存储目录。如果不设置会默认下载到rapid_doc项目里面
 os.environ['RAPID_MODELS_DIR'] = r'D:\CodeProjects\doc\RapidAI\models'
@@ -114,9 +132,9 @@ pip install "rapid-doc[gpu]"
 # 在 Python 中指定 GPU（必须在导入 rapid_doc 之前设置）
 import os
 # 使用默认 GPU（cuda:0）
-os.environ['MINERU_DEVICE_MODE'] = "cuda"
+os.environ['RAPID_DOC_DEVICE_MODE'] = "cuda"
 # 或指定 GPU 编号，例如使用第二块 GPU（cuda:1）
-os.environ['MINERU_DEVICE_MODE'] = "cuda:1"
+os.environ['RAPID_DOC_DEVICE_MODE'] = "cuda:1"
 
 # paddleocr-vl模型配置
 os.environ['PADDLEOCRVL_VERSION'] = "v1.8"  # 支持 v1、v1.5、v1.6、v1.8，须与服务版本一致

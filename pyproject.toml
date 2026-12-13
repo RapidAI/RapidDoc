@@ -61,6 +61,18 @@ cpu = [
     #"openvino>=2024.6.0,<=2026.1.0",
 ]
 
+# DirectML supplies its own CPU EP. Never install two ORT distributions together.
+auto = [
+    "onnxruntime-directml>=1.24.4,<2 ; python_version >= '3.11' and sys_platform == 'win32' and (platform_machine == 'AMD64' or platform_machine == 'amd64' or platform_machine == 'x86_64')",
+    "onnxruntime>=1.18.0 ; python_version < '3.11' or sys_platform != 'win32' or (platform_machine != 'AMD64' and platform_machine != 'amd64' and platform_machine != 'x86_64')",
+    "onnxruntime==1.32.0 ; python_version >= '3.11' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and (platform_machine == 'ARM64' or platform_machine == 'arm64')))",
+    "onnxruntime-ep-webgpu==0.6.0 ; python_version >= '3.11' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and (platform_machine == 'ARM64' or platform_machine == 'arm64')))",
+]
+
+directml = ["onnxruntime-directml>=1.24.4,<2"]
+# Keep core and plugin contrib-op schemas aligned (ORT 1.32 release notes).
+webgpu = ["onnxruntime==1.32.0", "onnxruntime-ep-webgpu==0.6.0"]
+
 gpu = [
     "onnxruntime-gpu<=1.23.0",
     #"torch>=2.6.0,<3",
@@ -96,8 +108,8 @@ npu = [
 
 [project.urls]
 homepage = "https://github.com/RapidAI"
-repository = "https://github.com/RapidAI/RapidOCR"
-issues = "https://github.com/RapidAI/RapidOCR/issues"
+repository = "https://github.com/RapidAI/RapidDoc"
+issues = "https://github.com/RapidAI/RapidDoc/issues"
 
 [tool.setuptools.dynamic]
 version = { attr = "rapid_doc.version.__version__" }

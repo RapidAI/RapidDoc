@@ -1,18 +1,16 @@
-import os
 from copy import deepcopy
 import traceback
 from pathlib import Path
 from typing import Any, List
 
 import numpy as np
-from omegaconf import DictConfig
-from onnxruntime import GraphOptimizationLevel, InferenceSession, SessionOptions
+from onnxruntime import InferenceSession
 
 from ...model_handler.utils import ModelProcessor
 from ...utils.logger import Logger
 from ...utils.typings import RapidLayoutInput, ModelType
 from ..base import InferSession
-from .provider_config import ProviderConfig
+from rapid_doc.backend.ort_runtime import create_model_session
 
 
 class OrtInferSession(InferSession):
@@ -31,63 +29,52 @@ class OrtInferSession(InferSession):
             deepcopy(self.engine_cfg[cfg.engine_type.value]), cfg.engine_cfg
         )
 
-        sess_opt = self._init_sess_opts(engine_cfg)
-
-        provider_cfg = ProviderConfig(engine_cfg=engine_cfg)
-        providers = provider_cfg.get_ep_list()
-        cuda_requested = any((p[0] if isinstance(p, tuple) else p) == "CUDAExecutionProvider"
-                             for p in providers)
-        source = model_path
         self.mask_uint8 = False
-        if cuda_requested and cfg.model_type == ModelType.PP_DOCLAYOUTV3 and engine_cfg.get("mask_uint8", True):
-            try:
-                import onnx
-                from .optimization import compact_binary_mask
 
-                model = compact_binary_mask(onnx.load(model_path))
-                if model is not None:
-                    onnx.external_data_helper.convert_model_from_external_data(model)
-                    source = model.SerializeToString()
-                    self.mask_uint8 = True
-                else:
-                    self.logger.info("Layout binary mask compression skipped: unsupported graph")
-            except Exception as error:
-                self.logger.warning("Layout mask compression disabled: %s", error)
-        try:
-            self.session = InferenceSession(source, sess_options=sess_opt, providers=providers)
-        except Exception:
-            if not self.mask_uint8:
-                raise
-            self.logger.warning("Layout compact session failed; loading original model", exc_info=True)
+        def open_cuda(sess_opt, providers):
+            source = model_path
+            if cfg.model_type == ModelType.PP_DOCLAYOUTV3 and engine_cfg.get("mask_uint8", True):
+                try:
+                    import onnx
+                    from .optimization import compact_binary_mask
+
+                    model = compact_binary_mask(onnx.load(model_path))
+                    if model is not None:
+                        onnx.external_data_helper.convert_model_from_external_data(model)
+                        source = model.SerializeToString()
+                        self.mask_uint8 = True
+                    else:
+                        self.logger.info("Layout binary mask compression skipped: unsupported graph")
+                except Exception as error:
+                    self.logger.warning("Layout mask compression disabled: %s", error)
+            try:
+                session = InferenceSession(source, sess_options=sess_opt, providers=providers)
+            except Exception:
+                if not self.mask_uint8:
+                    raise
+                self.logger.warning("Layout compact session failed; loading original model", exc_info=True)
+                self.mask_uint8 = False
+                session = InferenceSession(model_path, sess_options=sess_opt, providers=providers)
+            if self.mask_uint8 and "CUDAExecutionProvider" not in session.get_providers():
+                self.mask_uint8 = False
+                session = InferenceSession(model_path, sess_options=sess_opt, providers=providers)
+            return session
+
+        check = None
+        if cfg.model_type == ModelType.PP_DOCLAYOUTV4:
+            from ...model_handler.pp_doclayout.v4 import LayoutCalibration
+
+            check = LayoutCalibration(cfg.conf_thresh, cfg.layout_shape_mode)
+        self.session = create_model_session(
+            model_path, cfg=engine_cfg, cuda_factory=open_cuda, calibration_check=check,
+        )
+        if "CUDAExecutionProvider" not in self.session.get_providers():
             self.mask_uint8 = False
-            self.session = InferenceSession(model_path, sess_options=sess_opt, providers=providers)
-        if self.mask_uint8 and "CUDAExecutionProvider" not in self.session.get_providers():
-            self.mask_uint8 = False
-            self.session = InferenceSession(model_path, sess_options=sess_opt, providers=providers)
-        provider_cfg.verify_providers(self.session.get_providers())
-        self.io_binding = (cuda_requested and "CUDAExecutionProvider" in self.session.get_providers()
+        self.io_binding = ("CUDAExecutionProvider" in self.session.get_providers()
                            and cfg.model_type in (ModelType.PP_DOCLAYOUTV2, ModelType.PP_DOCLAYOUTV3)
                            and engine_cfg.get("io_binding", True))
         self.cuda_device_id = int(self.session.get_provider_options().get("CUDAExecutionProvider", {}).get("device_id", 0))
         self.logger.info("Layout ONNX optimization: mask_uint8=%s, io_binding=%s", self.mask_uint8, self.io_binding)
-
-    @staticmethod
-    def _init_sess_opts(cfg: DictConfig) -> SessionOptions:
-        sess_opt = SessionOptions()
-        sess_opt.log_severity_level = 4
-        sess_opt.enable_cpu_mem_arena = cfg.enable_cpu_mem_arena
-        sess_opt.graph_optimization_level = GraphOptimizationLevel.ORT_ENABLE_ALL
-
-        cpu_nums = os.cpu_count()
-        intra_op_num_threads = cfg.get("intra_op_num_threads", -1)
-        if intra_op_num_threads != -1 and 1 <= intra_op_num_threads <= cpu_nums:
-            sess_opt.intra_op_num_threads = intra_op_num_threads
-
-        inter_op_num_threads = cfg.get("inter_op_num_threads", -1)
-        if inter_op_num_threads != -1 and 1 <= inter_op_num_threads <= cpu_nums:
-            sess_opt.inter_op_num_threads = inter_op_num_threads
-
-        return sess_opt
 
     def __call__(self, input_content: np.ndarray, scale_factor: np.ndarray = None) -> Any:
         if scale_factor is not None:

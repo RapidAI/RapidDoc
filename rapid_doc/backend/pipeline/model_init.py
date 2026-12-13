@@ -10,6 +10,7 @@ from ...model.ocr.rapid_ocr import RapidOcrModel
 from ...model.orientation.rapid_orientation_model import RapidOrientationModel
 from ...model.table.rapid_table import RapidTableModel
 from ...model.docvortex_adapter import use_docvortex_table_rules, use_docvortex_ocr_table_rules
+from ...utils.device_env import device_from_env
 from ...utils.hash_utils import make_hashable
 
 def table_model_init(lang=None, ocr_config=None, table_config=None):
@@ -84,6 +85,7 @@ class AtomModelSingleton:
         else:
             key = atom_model_name
 
+        key = (device_from_env(), key)
         if key not in self._models:
             self._models[key] = atom_model_init(model_name=atom_model_name, **kwargs)
         return self._models[key]

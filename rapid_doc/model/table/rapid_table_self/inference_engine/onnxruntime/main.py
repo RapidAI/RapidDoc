@@ -1,19 +1,17 @@
 # -*- encoding: utf-8 -*-
 # @Author: SWHL
 # @Contact: liekkaskono@163.com
-import os
 import traceback
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import numpy as np
-from omegaconf import DictConfig
-from onnxruntime import GraphOptimizationLevel, InferenceSession, SessionOptions
+from onnxruntime import InferenceSession
 
 from ...utils.logger import Logger
 from ..base import InferSession
-from .provider_config import ProviderConfig
+from rapid_doc.backend.ort_runtime import auto_device, create_model_session, requested_device
 from ...utils.typings import ModelType
 
 
@@ -43,52 +41,43 @@ class OrtInferSession(InferSession):
             deepcopy(self.engine_cfg[cfg["engine_type"].value]), cfg["engine_cfg"]
         )
 
-        sess_opt = self._init_sess_opts(engine_cfg)
-        provider_cfg = ProviderConfig(engine_cfg=engine_cfg)
-        providers = provider_cfg.get_ep_list()
-        cuda = bool(providers) and providers[0][0] == "CUDAExecutionProvider"
         model_type = cfg.get("model_type")
-        self.session = None
-        if cuda and model_type == ModelType.SLANETPLUS and engine_cfg.get("slanet_partition", True):
+        requested = requested_device(engine_cfg)
+        mode = auto_device() if requested == "auto" else requested
+        # DirectML fails inside the SLANet Loop even when session creation succeeds.
+        if (model_type == ModelType.SLANETPLUS and engine_cfg.get("slanet_partition", True)
+                and mode.split(":")[0] in ("cuda", "dml", "directml", "webgpu")):
             try:
                 from .optimization import partition_slanet
+
                 encoder, decoder = partition_slanet(model_path)
-                gpu_session = InferenceSession(encoder, sess_options=sess_opt, providers=providers)
-                if "CUDAExecutionProvider" not in gpu_session.get_providers():
-                    raise RuntimeError("CUDA encoder failed to load")
-                cpu_session = InferenceSession(decoder, sess_options=sess_opt, providers=["CPUExecutionProvider"])
-                self.session, self.decoder_session = gpu_session, cpu_session
-                self.logger.info("SLANet: CUDA encoder and CPU decoder")
+                self.session = create_model_session(encoder, cfg=engine_cfg, device=requested)
+                self.decoder_session = create_model_session(decoder, cfg=engine_cfg, device="cpu")
+                return
             except Exception as exc:
-                self.logger.warning("SLANet partition unavailable, using standard ORT: %s", exc)
-        if self.session is None and cuda and model_type == ModelType.UNET and engine_cfg.get("unet_conv_cache", True):
-            try:
-                from rapid_doc.backend.onnx_ops import create_session
-                self.session = create_session(model_path, providers=providers, sess_options=sess_opt,
-                                              conv_api="classic", reductions=False)
-            except (ImportError, OSError, ValueError, RuntimeError) as exc:
-                self.logger.warning("UNet convolution cache unavailable: %s", exc)
-        if self.session is None:
-            self.session = InferenceSession(model_path, sess_options=sess_opt, providers=providers)
-        provider_cfg.verify_providers(self.session.get_providers())
+                self.logger.warning("SLANet partition unavailable: %s", exc)
+                if mode.startswith(("dml", "directml")):
+                    if requested != "auto":
+                        raise
+                    self.session = create_model_session(model_path, cfg=engine_cfg, device="cpu")
+                    return
 
-    @staticmethod
-    def _init_sess_opts(cfg: DictConfig) -> SessionOptions:
-        sess_opt = SessionOptions()
-        sess_opt.log_severity_level = 4
-        sess_opt.enable_cpu_mem_arena = cfg.get("enable_cpu_mem_arena", False)
-        sess_opt.graph_optimization_level = GraphOptimizationLevel.ORT_ENABLE_ALL
+        def open_cuda(sess_opt, providers):
+            session = None
+            if model_type == ModelType.UNET and engine_cfg.get("unet_conv_cache", True):
+                try:
+                    from rapid_doc.backend.onnx_ops import create_session
+                    session = create_session(model_path, providers=providers, sess_options=sess_opt,
+                                                  conv_api="classic", reductions=False)
+                except (ImportError, OSError, ValueError, RuntimeError) as exc:
+                    self.logger.warning("UNet convolution cache unavailable: %s", exc)
+            if session is None:
+                session = InferenceSession(model_path, sess_options=sess_opt, providers=providers)
+            return session
 
-        cpu_nums = os.cpu_count()
-        intra_op_num_threads = cfg.get("intra_op_num_threads", -1)
-        if intra_op_num_threads != -1 and 1 <= intra_op_num_threads <= cpu_nums:
-            sess_opt.intra_op_num_threads = intra_op_num_threads
-
-        inter_op_num_threads = cfg.get("inter_op_num_threads", -1)
-        if inter_op_num_threads != -1 and 1 <= inter_op_num_threads <= cpu_nums:
-            sess_opt.inter_op_num_threads = inter_op_num_threads
-
-        return sess_opt
+        self.session = create_model_session(
+            model_path, cfg=engine_cfg, cuda_factory=open_cuda,
+        )
 
     def __call__(self, input_content: np.ndarray) -> np.ndarray:
         input_dict = dict(zip(self.get_input_names(), [input_content]))

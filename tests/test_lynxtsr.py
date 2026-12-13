@@ -1,7 +1,9 @@
+import os
 from unittest.mock import Mock
 
 import numpy as np
 import onnxruntime as ort
+import pytest
 
 from rapid_doc.model.table.rapid_table_self import ModelType, RapidTable, RapidTableInput
 from rapid_doc.model.table.rapid_table_self.table_structure.lynxtsr.grid import build_cells, order_text
@@ -72,12 +74,41 @@ def test_cuda_binding_passes_the_same_features_to_the_head(monkeypatch):
     splitter, head = Mock(), Mock()
     allocator = Mock(side_effect=lambda *args: Mock())
     monkeypatch.setattr(ort, "OrtValue", Mock(ortvalue_from_shape_and_type=allocator))
+    outputs = [Mock(), Mock()]
+    head.io_binding.side_effect = outputs
     bindings = _CudaFeatureBindings(splitter, head, 2)
     split_outputs = splitter.io_binding.return_value.bind_ortvalue_output.call_args_list
-    head_inputs = head.io_binding.return_value.bind_ortvalue_input.call_args_list
-    assert [call.args[0] for call in head_inputs] == ["f0", "f1"]
-    assert [call.args[1] for call in head_inputs] == [call.args[1] for call in split_outputs[-2:]]
+    for binding, shape in zip(outputs, [(5, 6), (4, 3)]):
+        boxes = np.empty((*shape, 4), dtype=np.float32)
+        assert bindings.merge(boxes) is binding.copy_outputs_to_cpu.return_value
+        head.run_with_iobinding.assert_called_with(binding)
+        binding.bind_cpu_input.assert_called_once_with("boxes", boxes)
+        head_inputs = binding.bind_ortvalue_input.call_args_list
+        assert [call.args[0] for call in head_inputs] == ["f0", "f1"]
+        assert [call.args[1] for call in head_inputs] == [call.args[1] for call in split_outputs[-2:]]
     assert all(call.args[2:] == ("cuda", 2) for call in allocator.call_args_list)
+
+
+@pytest.mark.skipif(not os.getenv("LYNXTSR_CUDA_MODELS"), reason="requires CUDA and LynxTSR weights")
+def test_cuda_binding_matches_regular_run_across_grid_sizes(monkeypatch):
+    from rapid_doc.model.table.rapid_table import RapidTableModel
+    from rapid_doc.model.table.rapid_table_self.table_structure.lynxtsr import glue
+
+    monkeypatch.setenv("RAPID_DOC_DEVICE_MODE", "cuda")
+    cfg = {"model_type": "lynxtsr", "model_dir_or_path": os.environ["LYNXTSR_CUDA_MODELS"]}
+    impl = RapidTableModel(None, cfg).table_model.table_structure
+    assert impl.cuda is not None
+    rng = np.random.default_rng(42)
+    size = int(glue.CANVAS)
+    for rows, cols in [(5, 6), (4, 3), (9, 8), (1, 1), (6, 3), (5, 6)]:
+        canvas = rng.integers(0, 256, (1, size, size, 3), dtype=np.uint8)
+        *scores, f0, f1 = impl.splitter.run(None, {"canvas": canvas})
+        for actual, expected in zip(impl.cuda.split(canvas), scores, strict=True):
+            np.testing.assert_allclose(actual, expected, rtol=1e-5, atol=1e-6)
+        boxes = glue.cell_boxes(np.linspace(0, size, cols + 1), np.linspace(0, size, rows + 1))
+        reference = impl.merger.run(None, {"f0": f0, "f1": f1, "boxes": boxes})
+        for actual, expected in zip(impl.cuda.merge(boxes), reference, strict=True):
+            np.testing.assert_allclose(actual, expected, rtol=1e-5, atol=1e-6)
 
 
 def test_cell_boundaries_across_rows_and_columns():

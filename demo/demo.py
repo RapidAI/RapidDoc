@@ -8,9 +8,9 @@ from dotenv import load_dotenv
 load_dotenv()
 # ============== 设备配置 ==============
 # 使用默认 GPU（cuda:0）
-# os.environ['MINERU_DEVICE_MODE'] = "cuda"
+# os.environ['RAPID_DOC_DEVICE_MODE'] = "cuda"
 # # 或指定 GPU 编号，例如使用第二块 GPU（cuda:1）
-# os.environ['MINERU_DEVICE_MODE'] = "cuda:1"
+# os.environ['RAPID_DOC_DEVICE_MODE'] = "cuda:1"
 # os.environ['MINERU_LAYOUT_ORIGINAL_IMAGE'] = "true"
 # 是否启用图片方向矫正，开启后，可以自动识别并矫正 90°、270°的图片
 # os.environ['USE_DOC_ORIENTATION_CLASSIFY'] = "true"

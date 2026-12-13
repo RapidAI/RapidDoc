@@ -46,6 +46,7 @@ DEFAULT_SEAL_DEBUG_DIR = os.path.join(
 class RapidOcrModel(object):
     def __init__(self, det_db_box_thresh=0.5, lang=None, ocr_config=None, use_dilation=False, det_db_unclip_ratio=1.8, enable_merge_det_boxes=True, is_seal=False):
         ocr_config = dict(ocr_config or {})
+        implicit_ops = "onnx_ops" not in ocr_config
         onnx_ops_settings = ops_settings(ocr_config.pop("onnx_ops", True))
         self.drop_score = 0.5
         self.enable_merge_det_boxes = enable_merge_det_boxes
@@ -171,6 +172,20 @@ class RapidOcrModel(object):
             load_model = getattr(self.ocr_engine, f"_load_{task}_model", None)
             if callable(load_model) and getattr(self.ocr_engine, f"text_{task}", None) is None:
                 load_model()
+        if device.split(":")[0] in ("auto", "cuda", "dml", "directml", "webgpu"):
+            from rapid_doc.model.ocr.gpu_session import install_gpu_sessions
+
+            install_gpu_sessions(self.ocr_engine, device)
+        if (device.startswith("cuda") or device == "auto") and implicit_ops and not os.getenv("ONNXRUNTIME_OPS_LIBRARY"):
+            # A portable wheel has no bundled plugin. Keep RapidOCR's CUDA sessions.
+            from rapid_doc.backend.onnx_ops.native import library_path
+
+            try:
+                library_path()
+            except FileNotFoundError:
+                onnx_ops_settings = None
+        if device == "auto" and implicit_ops and onnx_ops_settings:
+            onnx_ops_settings["fallback"] = True
         self.onnx_ops_reports = install_onnx_ops(self.ocr_engine, onnx_ops_settings)
         if self.onnx_ops_reports:
             for task, report in self.onnx_ops_reports.items():

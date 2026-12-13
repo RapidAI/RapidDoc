@@ -39,7 +39,7 @@ class ModelSingleton:
         formula_config=None,
         table_config=None,
     ):
-        key = (lang, formula_enable, table_enable, make_hashable(layout_config), make_hashable(ocr_config), make_hashable(formula_config), make_hashable(table_config))
+        key = (get_device(), lang, formula_enable, table_enable, make_hashable(layout_config), make_hashable(ocr_config), make_hashable(formula_config), make_hashable(table_config))
         if key not in self._models:
             self._models[key] = custom_model_init(
                 lang=lang,
