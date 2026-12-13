@@ -1,4 +1,3 @@
-import hashlib
 import json
 import sys
 from pathlib import Path
@@ -6,49 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-pytest.importorskip("zstandard")
-from scripts.bench import onnx_storage as storage, rust_providers
-
-
-@pytest.mark.parametrize("adaptive,level", [(False, 3), (True, 9), (True, 16)])
-def test_archive_roundtrip_and_integrity(tmp_path, monkeypatch, adaptive, level):
-    data = bytes(range(256)) * (storage.BLOCK // 256) + b"123"
-    name = Path("lynxtsr/head.onnx")
-    digest = hashlib.sha256(data).hexdigest()
-    monkeypatch.setattr(storage, "bundle_models", lambda: [(name, digest)])
-    # The source can be flat. The restored table models live in lynxtsr/.
-    (tmp_path / name.name).write_bytes(data)
-    archive = tmp_path / "bundle.zip"
-    output = tmp_path / "models"
-    storage.bundle(tmp_path, archive, adaptive=adaptive, level=level)
-    storage.bundle(archive, output, unpack=True)
-    assert (output / name).read_bytes() == data
-    with pytest.raises(FileExistsError):
-        storage.bundle(archive, output, unpack=True)
-
-    monkeypatch.setattr(storage, "bundle_models", lambda: [(name, "0" * 64)])
-    for source, target, unpack in (
-        (tmp_path, tmp_path / "bad.zip", False),
-        (archive, tmp_path / "bad", True),
-    ):
-        with pytest.raises(ValueError, match="checksum mismatch"):
-            storage.bundle(source, target, unpack=unpack)
-        assert not target.exists()
-
-
-def test_adaptive_block_tags():
-    raw = b"abcdefghi"
-    assert storage.decode_block(b"\x00" + raw, True) == raw
-    assert storage.decode_block(b"\x01" + storage.shuffle(raw), True) == raw
-    for block in (b"", b"\x01", b"\x02bad"):
-        with pytest.raises(ValueError, match="Invalid adaptive"):
-            storage.decode_block(block, True)
-
-
-def test_default_bundle_has_eight_distinct_models():
-    entries = list(storage.bundle_models())
-    assert len(entries) == len(dict(entries)) == 8
-    assert all(len(sha) == 64 and not path.is_absolute() for path, sha in entries)
+from scripts.bench import rust_providers
 
 
 def test_tune_requires_clear_gain_and_rejects_failed_trials(tmp_path, monkeypatch):

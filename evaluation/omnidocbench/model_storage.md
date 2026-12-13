@@ -16,7 +16,7 @@
 
 ## 精度边界
 
-按 4 MiB 分块，Zstd 级别 3，普通压缩合计 621.83 MB。每块按字节位置模 4 重排后再压缩为 596.87 MB，节省 27.1%。8 个文件还原后 SHA-256 全部一致。本机 Python 解压与反重排合计约 2.04 秒，不含读写和哈希。适合分发时压缩、首次下载后还原并校验、后续复用原文件。此处仅测数据帧，尚未接入下载器。还原后的磁盘占用和推理计算量不变。
+按 4 MiB 分块，Zstd 级别 3，普通压缩合计 621.83 MB。每块按字节位置模 4 重排后再压缩为 596.87 MB，节省 27.1%。8 个文件还原后 SHA-256 全部一致。本机 Python 解压与反重排合计约 2.04 秒，不含读写和哈希。未采用压缩包分发。还原后的磁盘占用和推理计算量不变。
 
 参考 [Strange Lab 的 Table Transformer](https://huggingface.co/strangelab/table-transformer-structure-recognition-v1.1-all-fp16-onnx)，对至少 4096 字节的 FP32 权重尝试 FP16 存储，并插入 Cast 转回 FP32，保持计算接口。舍入误差无法恢复。当前默认表格模型为 LynxTSR。
 
@@ -54,30 +54,6 @@
 
 当前继续使用原始 ONNX 文件。只有整套权重的实际磁盘体积至少减少 40% 才考虑换模，按本页八个文件计算，目标为不超过 491,215,590 字节。压缩包大小和单个模型的减幅不计入这一门槛。
 
-### 在内存中移出公式投影
-
-可在创建引擎前设置以下开关，默认关闭。原生 Python 和 Rust 引擎均支持。无需下载、转换或保存任何新模型文件。
-
-```python
-import os
-
-os.environ["RAPID_DOC_FORMULA_PROJECTION"] = "1"
-from rapid_doc_rust import RapidDoc
-
-engine = RapidDoc(formula_enable=True, formula_config={"batch_num": 1})
-```
-
-仅对 SHA-256 匹配原版 PP-FormulaNet Plus M 的模型生效。CPU 将图像特征的固定矩阵乘法和偏置加法移到解码循环外。WebGPU 和 DirectML 在拆分后使用 CPU 解码器。图改写或解码器初始化失败时重试原图。CUDA 保留现有优化路径。设置为 0 或删除变量并重建引擎即可关闭。建议复用会话，初始化期间读取和改写完整模型会增加瞬时内存需求。
-
-本机 185H、ORT 1.32.0，使用原始权重、4 线程、公式批量 1。Rust Python 绑定每种设置各建一个进程，首轮预热，再测两轮取平均。三页包含 9 个公式和 8 张表，所有轮次 Markdown 的 SHA-256 与基准逐页一致。另在 Python 直接调用路径上用 4 张公式裁图检查 CPU 和 WebGPU，输出 token 哈希也一致。
-
-| 后端 | 公式阶段关闭 / 开启（秒） | 三页总耗时关闭 / 开启（秒） |
-| --- | ---: | ---: |
-| CPU | 6.126 / 5.776 | 14.022 / 14.669 |
-| WebGPU | 6.771 / 6.081 | 14.445 / 13.872 |
-
-CPU 的表格阶段在开启时有一轮波动，整页未见收益。WebGPU 首次对照和另一项基准重叠，表内仅采用串行复测。WebGPU 约节省 4% 的整页时间，样本较少，开关默认关闭。未对本次内存改写进行 DirectML 实机测试。
-
 ### 比较原始权重的线程数
 
 通过 `--thread-grid` 指定可比较的线程数，自动加入运行库默认设置作为基准。每个候选在独立进程内运行，公式批量保持 1。建议使用常见业务页和易出错的回归页。输出配置仅适用于测试设备和模型路径。
@@ -86,7 +62,7 @@ CPU 的表格阶段在开启时有一轮波动，整页未见收益。WebGPU 首
 python scripts/bench/rust_providers.py cpu a.pdf b.pdf --models "$models" --thread-grid 2 4 6 8 --check-pdfs regression.pdf --tune build/threads
 ```
 
-本机关闭投影开关后，使用原始模型和上述三页串行对比。各配置分别预热一次，计时一次。默认、4、6、8 线程热跑依次为 19.602、14.251、13.030、16.878 秒。6 线程耗时最低，较默认减少 33.5%。预热和计时轮的所有输出都通过逐页 Markdown 哈希比对。此结果仅用于本机选参，不改变其他机器的默认线程数。
+本机使用原始模型和三页样本串行对比。各配置分别预热一次，计时一次。默认、4、6、8 线程热跑依次为 19.602、14.251、13.030、16.878 秒。6 线程耗时最低，较默认减少 33.5%。预热和计时轮的所有输出都通过逐页 Markdown 哈希比对。此结果仅用于本机选参，不改变其他机器的默认线程数。
 
 ### 比较线程忙等策略
 
@@ -98,7 +74,7 @@ python scripts/bench/rust_providers.py cpu a.pdf b.pdf --models "$models" --thre
 
 当前 CPU 会话默认关闭忙等。单独复测旧策略可用 `--threads 6 --cpu-spinning`，对应 Rust Python 绑定的 `cpu_spinning=True`。
 
-本机用原始模型、关闭公式投影，固定 CPU 6 线程，按默认、关闭、关闭、默认的顺序各起独立进程。每进程先预热一次，再计时两次。三页合计的热跑耗时如下。
+本机用原始模型，固定 CPU 6 线程，按默认、关闭、关闭、默认的顺序各起独立进程。每进程先预热一次，再计时两次。三页合计的热跑耗时如下。
 
 | 策略 | 四次热跑（秒） | 中位数（秒） |
 | --- | --- | ---: |
@@ -128,119 +104,19 @@ python scripts/bench/ocr_replay.py "$ort" "$models/PP-OCRv6_rec_small.onnx" "$tr
 
 各后端的识别结果均与各自基线一致。候选在 CPU 和 WebGPU 上各跑两轮三页，Markdown 哈希均与原版 CPU 基线一致。三组耗时都未改善，因此撤回候选代码，保留原版推理路径。
 
-## 直接加载的稀疏 ONNX
+## 已结束的实验
 
-以下文件保留标准 ONNX 接口，单文件可直接传给 ORT，不依赖外部权重、下载器、解压脚本或新增的自定义算子。原版目录和模型下载清单不变。下表统计磁盘上的 ONNX 字节数。
+稀疏存储将八个模型的合计体积从 818.69 MB 降至 721.07 MB，仅减少 11.9%。单独裁剪 OCR 检测模型也不足以达到整套模型减少 40% 的目标。保留原始权重。
 
-| 模型 | 原版 | 精简版 | 减少 |
-| --- | ---: | ---: | ---: |
-| PP-FormulaNet Plus M | 593,908,338 | 498,160,060 | 16.1% |
-| PP-OCRv6 Small 检测 | 9,880,512 | 8,005,290 | 19.0% |
-| 其余六个模型 | 214,903,800 | 214,903,800 | 0% |
-| 合计 | 818,692,650 | 721,069,150 | 11.9% |
+将公式投影移到循环外后，三页热跑平均耗时在 CPU 上由 14.022 秒增至 14.669 秒，在 WebGPU 上由 14.445 秒降至 13.872 秒。进一步预计算交叉注意力的键和值后，4090 上十页热跑中位耗时由 9.759 秒增至 9.994 秒。整页收益不稳定，已移除这两种改写。
 
-仅编码至少 64 KiB 且零值占比达到 10% 的顶层 FP32 常量。非零值保留原始位模式。正零、负零和非零各占一种标记，每五个标记存为一个字节。标准 ONNX 的 Gather、CumSum、Where 等操作恢复张量。生成阶段用 ORT 的 BASIC 图优化检查独立的常量子图，确认不再包含计算节点，并核对所有还原张量的形状和字节哈希。公式 104 个、检测 4 个张量全部通过。运行时需保留图优化以避免每次推理重复还原。不要据磁盘节省量推算内存或显存节省。
+## 公式算子耗时分析
 
-### 生成和使用
-
-以下是维护者的生成命令。直接使用生成好的模型时，用户只需要传入两个文件路径。构建时使用 numpy、onnx 和 onnxruntime，输出路径需尚未创建。公式的中间文件只在构建时使用。
-
-```bash
-python -m scripts.bench.formula_invariant "$models/pp_formulanet_plus_m.onnx" build/projected-m.onnx
-python -m scripts.bench.onnx_sparse_weights build/projected-m.onnx build/standalone/pp_formulanet_plus_m.onnx
-python -m scripts.bench.onnx_sparse_weights "$models/PP-OCRv6_det_small.onnx" build/standalone/PP-OCRv6_det_small.onnx
-```
-
-```python
-from pathlib import Path
-from rapid_doc_rust import RapidDoc
-
-root = Path("build/standalone").resolve()
-engine = RapidDoc(
-    formula_enable=True,
-    formula_config={"model_dir_or_path": str(root / "pp_formulanet_plus_m.onnx"), "batch_num": 1},
-    ocr_config={"Det.model_path": str(root / "PP-OCRv6_det_small.onnx")},
-)
-```
-
-在当前版本的 Rust 绑定中按实际哈希识别两份变体，继续使用 CUDA 图优化和 WebGPU 公式拆分。公式模型包含下文的循环外投影优化。CPU 的 64 张表格抽查中，精简检测模型与原始模型的检测框完全相同。另有移除两个卷积层中未使用通道的实验版本（7,770,376 字节），同一组检测框也一致，但改变了卷积维度，未纳入上述组合。
-
-### 两个精简模型一起替换的回归结果
-
-公式批量 1，Rust Python 绑定。CPU 与 WebGPU 使用 4 线程，4090 使用自动线程。以下仅列出精简版的热跑时间，不同后端使用的样本和硬件不同，不能据此排名。
-
-| 后端 | 页数 | 第二轮总耗时 | 两轮逐页 Markdown |
-| --- | ---: | ---: | --- |
-| CPU | 3 | 12.79 秒 | 全部一致 |
-| WebGPU | 3 | 16.41 秒 | 全部一致 |
-| CUDA 4090 | 10 | 37.62 秒 | 全部一致 |
-
-CPU 单独对比原版和精简版公式模型（ORT 1.32.0，4 线程）。同一批 12 张裁图，第一张预热，其余 11 张按原版、精简版、精简版、原版顺序分别耗时 19.957、18.484、17.828、19.831 秒。平均从 19.894 秒降到 18.156 秒，降低 8.7%，所有轮次的 12 张 token 均一致。这是包含循环外投影的整体效果，不能单独归因于稀疏存储。精简版初始化时需要做常量折叠，短任务应考虑会话创建成本，长任务建议复用同一个引擎。
-
-另在同一块磁盘按相同顺序单测会话创建，分别为 10.816、3.301、3.292、1.506 秒。首次文件读取波动较大。两者各自第二次创建时，精简版比原版多用约 1.79 秒。没有测量常驻内存，也未跑完整 OmniDocBench。
-
-## 可还原的分发包
-
-依赖 `zstandard`。在仓库根目录运行以下命令，输出路径需要尚未创建。
-
-```bash
-python -m scripts.bench.onnx_storage "$models" --pack build/rapid-doc-lossless.zip
-python -m scripts.bench.onnx_storage build/rapid-doc-lossless.zip --unpack build/restored
-```
-
-ZIP 里是每 4 MiB 做字节重排后独立压缩的 Zstd 帧。需使用上面的还原命令，普通解压软件只能取出中间文件。打包和还原都对照当前版本的 `rust/rapiddoc-inference/models.json` 逐文件校验 SHA-256，校验通过后才移到目标路径。实测归档 596,869,901 字节，还原后 818,692,650 字节，8/8 哈希一致。只含表中权重，未改动默认下载流程。
-
-### 逐块选择编码
-
-加入 `--adaptive` 后，每个 4 MiB 块分别尝试直接压缩和按字节位置重排后压缩。保留较小的帧，编码标记也受 Zstd 校验和保护。高压缩等级使用最多三个工作线程。还原命令自动检测两种归档，保留对原格式的支持。
-
-| 设置 | 归档字节数 | 相对原始体积减少 | 还原 SHA-256 |
-| --- | ---: | ---: | ---: |
-| 固定重排，等级 3 | 596,869,901 | 27.1% | 8/8 |
-| 逐块选择，等级 9 | 576,517,276 | 29.6% | 8/8 |
-| 逐块选择，等级 16 | 565,273,000 | 31.0% | 8/8 |
-
-等级 16 的归档比原方案再少 31,596,901 字节，代价是打包耗时增加。以上是实测最小值，尚未确定无损压缩上限。解包后仍需要 818.69 MB。以下命令使用新路径以免覆盖原有文件。
-
-```bash
-python -m scripts.bench.onnx_storage "$models" --pack build/adaptive16.zip --adaptive --level 16
-python -m scripts.bench.onnx_storage build/adaptive16.zip --unpack build/restored16
-```
-
-## 公式投影优化
-
-原始 PP-FormulaNet Plus M 的 Loop 内有一个 MatMul 和紧随其后的 Add，输入是本次推理固定的编码器特征、权重和偏置。将这两步移到 Loop 之前后，每个输入批次只投影一次。权重精度、解码顺序和批量保持原样。模型仍是 593,908,338 字节。生成脚本校验原始模型和输出 SHA-256，不覆盖已有文件。
-
-```bash
-python -m scripts.bench.formula_invariant build/restored16/pp_formulanet_plus_m.onnx build/projected/pp_formulanet_plus_m.onnx
-```
-
-使用包含本次修改的 SDK，传入 `formula_config={"model_dir_or_path": "build/projected/pp_formulanet_plus_m.onnx", "batch_num": 1}`。WebGPU 的编码器在 GPU 上，投影和循环在 CPU 上。Python 与 Rust 的图拆分保留了循环隐式引用的投影结果。CUDA 保留已有公式图优化。下载清单和默认权重未变。
-
-### 算子与 token 回归
-
-准备文本文件 crops.txt，每行一个相对于清单文件的裁图路径，第一张预热。普通模式先独立计时，再使用另一会话记录前两个输入的 ORT 节点事件。`--compare-hoist` 使用原始、优化、优化、原始的顺序各建一次会话，核对全部输出 token 的哈希。以下示例使用 CPU，设备也可替换为 cuda 或 webgpu。
+准备文本文件 crops.txt，每行一个相对于清单文件的裁图路径，第一张用于预热。脚本先独立计时，再使用另一个会话记录前两个输入的 ORT 节点事件并核对输出。设备可选 cpu、cuda 或 webgpu。
 
 ```bash
 python -m scripts.bench.formula_profile cpu "$models/pp_formulanet_plus_m.onnx" crops.txt --output build/cpu-profile.json
-python -m scripts.bench.formula_profile cpu "$models/pp_formulanet_plus_m.onnx" crops.txt --compare-hoist --output build/cpu-abba.json
 ```
-
-四张裁图依次为 unimer_23726、unimer_06911、omni_general_007、omni_hard_000。CPU 和 WebGPU 使用 ORT 1.32.0，CUDA 使用 ORT 1.23.0。四张裁图的 12、66、124、57 个 token 在各设备优化前后均一致。CPU 的 MatMul.85 和 MatMul.0 是两项耗时高的单节点，WebGPU 编码器以卷积为主，CPU 解码器也有这两项矩阵乘法。CUDA 记录中卷积、矩阵乘法和 CPU 上的 Unsqueeze、Concat 都有明显开销。事件耗时包括调度开销，GPU 事件也可能异步执行，不能当成设备内核的精确耗时。汇总时排除 Loop、If、Scan 容器，避免与内部事件重复计数。
-
-### 投影移出循环后的实测结果
-
-只改投影位置，公式批量固定为 1。A 为原始模型，B 为投影移出循环的模型，按 A、B、B、A 顺序在相同设备运行。单位为秒。两次 A 和两次 B 分别取算术平均。
-
-| 测试 | A1 | B1 | B2 | A2 | 原始均值 | 优化均值 | 耗时降低 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| CPU 公式裁图 | 20.078 | 18.194 | 18.051 | 18.972 | 19.525 | 18.122 | 7.2% |
-| WebGPU 公式裁图 | 22.701 | 18.281 | 18.126 | 22.315 | 22.508 | 18.203 | 19.1% |
-| 4090 整页流水线 | 38.220 | 37.823 | 37.889 | 38.066 | 38.143 | 37.856 | 0.75% |
-
-本机使用前述 12 张 UniMER 和 OmniDocBench 混合裁图，4 线程，第一张预热，只统计后 11 张推理。两种设备所有轮次的 12 张输出 token 哈希均一致。另用 Rust Python 绑定抽查前述 3 页，两种设备首轮和热跑均与原版 Markdown 一致。裁图收益不能直接推算整页收益。
-
-4090 使用下文独立抽查的 10 页，Rust Python 绑定每次启动一个新进程，表中为第二轮的整页总耗时。四次进程的首轮和热跑均 10/10 Markdown 一致。CUDA 收益很小，尚不能证明不同文档上都能稳定提速。当前保留可选模型路径，未替换默认模型，未重跑全量标注评测。
 
 ## Rust Python 绑定全页抽查
 
@@ -323,10 +199,9 @@ python -m scripts.bench.onnx_storage_candidate --mixed "$models" build/mixed
 
 ## 复测示例
 
-在仓库根目录使用安装了项目依赖、onnx 和 zstandard 的环境。候选应放到独立目录，禁止覆盖正式模型。包含实际裁图的路径按参数顺序传入。
+在仓库根目录使用安装了项目依赖和 onnx 的环境。候选应放到独立目录，禁止覆盖正式模型。包含实际裁图的路径按参数顺序传入。
 
 ```bash
-python -m scripts.bench.onnx_storage "$models/pp_formulanet_plus_m.onnx"
 python -m scripts.bench.onnx_storage_candidate "$models/pp_formulanet_plus_m.onnx" build/candidate/formula.onnx
 python -m scripts.bench.formula_abba "$models/pp_formulanet_plus_m.onnx" warmup.png sample.png --threads 0 8
 python -m scripts.bench.formula_abba "$models/pp_formulanet_plus_m.onnx" warmup.png sample.png --threads 4 4 --candidate build/candidate/formula.onnx

@@ -1,6 +1,6 @@
 //! Original SLANet loop boundary and constant transfer, all in memory.
 use super::*;
-fn extract(model: &Msg, graph: &Msg, inputs: &[Msg], outputs: &[Msg], captures: &[&str]) -> Result<Msg, Error> {
+fn extract(model: &Msg, graph: &Msg, inputs: &[Msg], outputs: &[Msg]) -> Result<Msg, Error> {
     let nodes = messages(graph, 1)?;
     let mut producers = BTreeMap::new();
     for (i, n) in nodes.iter().enumerate() {
@@ -17,7 +17,6 @@ fn extract(model: &Msg, graph: &Msg, inputs: &[Msg], outputs: &[Msg], captures: 
         .iter()
         .map(|v| v.text(1))
         .collect::<Result<_, _>>()?;
-    need.extend(captures.iter().map(|s| s.to_string()));
     let mut pending: Vec<_> = need.iter().cloned().collect();
     let mut indices = BTreeSet::new();
     let mut weights = BTreeSet::new();
@@ -69,11 +68,8 @@ fn extract(model: &Msg, graph: &Msg, inputs: &[Msg], outputs: &[Msg], captures: 
 }
 // PP-FormulaNet's decoder Loop captures one Transpose result implicitly.
 // Supply it as the decoder graph input so WebGPU never enters the Loop.
-pub(crate) fn formula_split(source: Vec<u8>, project: bool) -> Result<(Vec<u8>, Vec<u8>), Error> {
+pub(crate) fn formula_split(source: Vec<u8>) -> Result<(Vec<u8>, Vec<u8>), Error> {
     let mut model = Msg::decode(source)?;
-    if project {
-        projection::project(&mut model)?;
-    }
     normalize_metadata(&mut model)?;
     let graph = model.sub(7)?;
     external(&graph)?;
@@ -101,16 +97,6 @@ pub(crate) fn formula_split(source: Vec<u8>, project: bool) -> Result<(Vec<u8>, 
         used.extend(n.texts(1)?);
     }
     used.retain(|v| !v.is_empty() && !local.contains(v));
-    // The verified hoisted M graph computes Add.21 once in the CPU decoder.
-    // Loop captures are implicit and would be missed by output traversal.
-    let extra: &[&str] = if used.len() == 2
-        && used.contains("p2o.pd_op.transpose.0.0")
-        && used.remove("Add.21")
-    {
-        &["Add.21"]
-    } else {
-        &[]
-    };
     if used.len() != 1 {
         return Err(invalid("Expected one captured FormulaNet feature"));
     }
@@ -129,8 +115,8 @@ pub(crate) fn formula_split(source: Vec<u8>, project: bool) -> Result<(Vec<u8>, 
     {
         return Err(invalid("Unknown FormulaNet feature boundary"));
     }
-    let encoder = extract(&model, &graph, &messages(&graph, 11)?, &cut, &[])?;
-    let decoder = extract(&model, &graph, &cut, &messages(&graph, 12)?, extra)?;
+    let encoder = extract(&model, &graph, &messages(&graph, 11)?, &cut)?;
+    let decoder = extract(&model, &graph, &cut, &messages(&graph, 12)?)?;
     Ok((encoder.encode(), decoder.encode()))
 }
 
@@ -202,8 +188,8 @@ pub(super) fn split(source: Vec<u8>) -> Result<(Vec<u8>, Vec<u8>), Error> {
         return Err(invalid("SLANet single-image input required"));
     }
     input[0] = value_info(&input[0].text(1)?, 1, &[1, 3, 488, 488]);
-    let encoder = extract(&model, &graph, &input, &cuts, &[])?;
-    let decoder = extract(&model, &graph, &cuts, &messages(&graph, 12)?, &[])?;
+    let encoder = extract(&model, &graph, &input, &cuts)?;
+    let decoder = extract(&model, &graph, &cuts, &messages(&graph, 12)?)?;
     if messages(&decoder.sub(7)?, 1)?
         .iter()
         .any(|n| matches!(n.text(4).ok().as_deref(), Some("Conv" | "ConvTranspose")))

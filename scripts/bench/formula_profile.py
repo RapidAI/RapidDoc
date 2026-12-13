@@ -64,7 +64,7 @@ def session(model, device, threads, prefix):
     return engine
 
 
-def run(args, images, directory=None, move=False):
+def run(args, images, directory=None):
     models = [(args.model, args.device)]
     if args.device == "webgpu":
         from rapid_doc.model.formula.rapid_formula_self.inference_engine.onnxruntime.partition import (
@@ -72,15 +72,6 @@ def run(args, images, directory=None, move=False):
         )
         encoder, decoder = partition_formula(args.model)
         models = [(encoder, "webgpu"), (decoder, "cpu")]
-    if move:
-        import onnx
-        from scripts.bench.formula_invariant import SOURCE, hoist
-        if hashlib.sha256(args.model.read_bytes()).hexdigest() != SOURCE:
-            raise ValueError("Unexpected source model")
-        data, device = models[-1]
-        model = onnx.load_from_string(data) if isinstance(data, bytes) else onnx.load(data)
-        models[-1] = (hoist(model).SerializeToString(), device)
-        del model, data
     engines = [
         session(m, device, args.threads, directory / str(i) if directory else None)
         for i, (m, device) in enumerate(models)
@@ -107,22 +98,10 @@ def main():
     parser.add_argument("inputs", type=Path, help="NPY batches or a text list of crop paths, first is warmup")
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--compare-hoist", action="store_true", help="ABBA test the invariant projection")
     args = parser.parse_args()
     images = load_inputs(args.inputs)
     if len(images) < 2 or args.threads < 1:
         parser.error("Need at least two inputs and a positive thread count")
-    if args.compare_hoist:
-        trials = []
-        for move in (False, True, True, False):
-            rows, _ = run(args, images, move=move)
-            ms = sum(sum(row["stage_ms"]) for row in rows[1:])
-            trials.append(dict(hoisted=move, rows=rows, warm_ms=ms))
-            print(move, round(ms, 2), flush=True)
-        args.output.write_text(json.dumps(trials, indent=2), encoding="utf-8")
-        if len({tuple(r["sha256"] for r in t["rows"]) for t in trials}) != 1:
-            raise SystemExit("Token mismatch")
-        return
     rows, _ = run(args, images)
     with tempfile.TemporaryDirectory() as tmp:
         traced, profiles = run(args, images[:2], Path(tmp))

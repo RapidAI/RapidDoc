@@ -163,33 +163,26 @@ def test_formula_acceleration_keeps_loop_on_cpu(device, monkeypatch, tmp_path):
     decoder.run.assert_called_once_with(None, {"features": "encoded"})
 
 
-@pytest.mark.parametrize("device", ["cpu", "webgpu"])
-def test_formula_projection_retry_original(device, monkeypatch, tmp_path):
-    from rapid_doc.backend import formula_projection
+@pytest.mark.parametrize("requested, fallback", [("auto", "cpu"), ("dml", "dml"), ("webgpu", None)])
+def test_formula_split_failure_respects_device(requested, fallback, monkeypatch, tmp_path):
     from rapid_doc.model.formula.rapid_formula_self.inference_engine.onnxruntime import main, partition
     from rapid_doc.model.formula.rapid_formula_self.utils.typings import RapidFormulaInput
 
-    path = tmp_path / "formula.onnx"
-    path.write_bytes(b"custom")
-    assert formula_projection.load_original(path) is None
-    monkeypatch.setenv("RAPID_DOC_DEVICE_MODE", device)
-    monkeypatch.setenv("RAPID_DOC_FORMULA_PROJECTION", "1")
-    monkeypatch.setattr(formula_projection, "load_original", lambda _: object())
-    model = Mock()
-    model.SerializeToString.return_value = b"projected"
-    monkeypatch.setattr(formula_projection, "hoist", lambda _: model)
-    monkeypatch.setattr(partition, "partition_formula",
-                        lambda _, project=False: (b"encoder", b"projected" if project else b"original"))
-    opened = []
-
-    def create(source, *, cfg, **kwargs):
-        opened.append(source)
-        if source == b"projected":
-            raise RuntimeError("projected session failed")
-        return Mock()
-
+    path = tmp_path / "custom.onnx"
+    path.touch()
+    monkeypatch.setenv("RAPID_DOC_DEVICE_MODE", requested)
+    monkeypatch.setattr(main, "auto_device", lambda: "webgpu")
+    monkeypatch.setattr(partition, "partition_formula", Mock(side_effect=ValueError("unknown graph")))
+    create = Mock()
     monkeypatch.setattr(main, "create_model_session", create)
-    main.OrtInferSession(RapidFormulaInput(model_dir_or_path=path))
-    assert opened == ([b"projected", path] if device == "cpu"
-                      else [b"projected", b"original", b"encoder"])
-    assert path.read_bytes() == b"custom"
+    cfg = RapidFormulaInput(model_dir_or_path=path)
+    if fallback is None:
+        with pytest.raises(ValueError, match="unknown graph"):
+            main.OrtInferSession(cfg)
+        create.assert_not_called()
+    else:
+        engine = main.OrtInferSession(cfg)
+        assert engine.decoder_session is None
+        create.assert_called_once()
+        assert create.call_args.args == (path,)
+        assert create.call_args.kwargs["device"] == fallback

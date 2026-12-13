@@ -205,7 +205,6 @@ def main():
         print(args.device, len(runs), round(sum(p["seconds"] for p in pages[:len(args.pdfs)]), 3))
     report = {
         "requested_device": args.device, "runs": runs,
-        "projection_requested": os.getenv("RAPID_DOC_FORMULA_PROJECTION") == "1",
         "timed_count": len(args.pdfs),
         "config": json.loads(config_json),
         "weights": str(weights), "threads": args.threads, "formula_batch": args.formula_batch,

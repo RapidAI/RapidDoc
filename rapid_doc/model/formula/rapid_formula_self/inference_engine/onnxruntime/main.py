@@ -1,5 +1,4 @@
 import json
-import os
 from copy import deepcopy
 import traceback
 from pathlib import Path
@@ -33,37 +32,14 @@ class OrtInferSession(InferSession):
         self.decoder_session = None
         requested = requested_device(engine_cfg)
         mode = auto_device() if requested == "auto" else requested
-        project = os.getenv("RAPID_DOC_FORMULA_PROJECTION") == "1"
-        if project and mode == "cpu":
-            try:
-                from rapid_doc.backend.formula_projection import hoist, load_original
-
-                model = load_original(model_path)
-                if model is not None:
-                    source = hoist(model).SerializeToString()
-                    del model
-                    self.session = create_model_session(source, cfg=engine_cfg, device="cpu")
-                    return
-            except Exception as exc:
-                self.logger.warning("Formula projection failed, retrying original model: %s", exc)
         if mode.partition(":")[0] in ("webgpu", "dml", "directml"):
             # Keep the recurrent loop on CPU. DirectML otherwise synchronizes
             # with the host per token, and WebGPU cannot consume Loop captures.
             try:
                 from .partition import partition_formula
 
-                try:
-                    if project:
-                        encoder, decoder = partition_formula(model_path, project=True)
-                    else:
-                        encoder, decoder = partition_formula(model_path)
-                    decoder_session = create_model_session(decoder, cfg=engine_cfg, device="cpu")
-                except Exception as exc:
-                    if not project:
-                        raise
-                    self.logger.warning("Formula projection failed, retrying original split: %s", exc)
-                    encoder, decoder = partition_formula(model_path)
-                    decoder_session = create_model_session(decoder, cfg=engine_cfg, device="cpu")
+                encoder, decoder = partition_formula(model_path)
+                decoder_session = create_model_session(decoder, cfg=engine_cfg, device="cpu")
                 self.session = create_model_session(encoder, cfg=engine_cfg, device=requested)
                 self.decoder_session = decoder_session
                 return

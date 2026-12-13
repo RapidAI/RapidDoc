@@ -171,8 +171,7 @@ fn partition(
     let source = || std::fs::read(path).map_err(|e| error(ErrorCode::ModelMissing, e));
     match id {
         "pp_formulanet_plus_m" | "pp_formulanet_plus_l" | "pp_formulanet_plus_s" => {
-            let project = crate::onnx::projection_enabled(sha);
-            crate::onnx::formula_split(source()?, project).map(Some)
+            crate::onnx::formula_split(source()?).map(Some)
         }
         "slanet_plus" => {
             // Move fixed Loop inputs (including its boolean condition) into
@@ -244,41 +243,21 @@ pub(super) fn open(
             } else {
                 raw.as_deref().and_then(cache::read)
             };
-            if cached == Some(false) && !crate::onnx::projection_enabled(sha) {
+            if cached == Some(false) {
                 let session = cpu_builder()?
                     .commit_from_file(path)
                     .map_err(unavailable)?;
                 eprintln!("rapiddoc: cached cpu for {}", path.display());
                 return Ok((session, None, Device::Cpu, calibration));
             }
-            let prepare = |split: Option<(Vec<u8>, Vec<u8>)>| {
-                let decoder = split.as_ref().map(|(_, decoder)| {
-                    builder.clone().commit_from_memory(decoder).map_err(unavailable)
-                }).transpose()?;
-                Ok::<_, Error>((split, decoder))
-            };
-            let project = crate::onnx::projection_enabled(sha)
-                && matches!(device, Device::WebGPU | Device::DirectML);
-            let prepared = partition(device, path, sha, &builder).and_then(prepare);
-            let (split, decoder) = match prepared {
-                Err(e) if project => {
-                    eprintln!("rapiddoc: projection failed, retrying original split: {}", e.message);
-                    let source = std::fs::read(path).map_err(|e| error(ErrorCode::ModelMissing, e))?;
-                    prepare(Some(crate::onnx::formula_split(source, false)?))?
-                }
-                Ok(pair) if project => {
-                    eprintln!("rapiddoc: CPU decoder projection moved outside Loop");
-                    pair
-                }
-                other => other?,
-            };
+            let split = partition(device, path, sha, &builder)?;
+            let decoder = split.as_ref().map(|(_, decoder)| {
+                builder.clone().commit_from_memory(decoder).map_err(unavailable)
+            }).transpose()?;
             let load = |b: &mut SessionBuilder| match split.as_ref() {
                 Some((encoder, _)) => b.commit_from_memory(encoder).map_err(unavailable),
                 None => b.commit_from_file(path).map_err(unavailable),
             };
-            if cached == Some(false) {
-                return Ok((load(&mut cpu_builder()?)?, decoder, Device::Cpu, calibration));
-            }
             let mut gpu = configure(builder.clone(), env, runtime, device)?;
 
             if calibrate && cached.is_none() {
@@ -305,19 +284,6 @@ pub(super) fn open(
         }
     }
     let mut builder = cpu_builder()?;
-    if crate::onnx::projection_enabled(sha) {
-        let optimized = std::fs::read(path)
-            .map_err(|e| error(ErrorCode::ModelMissing, e))
-            .and_then(crate::onnx::project_source)
-            .and_then(|bytes| builder.clone().commit_from_memory(&bytes).map_err(unavailable));
-        match optimized {
-            Ok(cpu) => {
-                eprintln!("rapiddoc: CPU formula projection moved outside Loop");
-                return Ok((cpu, None, Device::Cpu, Calibration::default()));
-            }
-            Err(e) => eprintln!("rapiddoc: formula projection failed, using original graph: {}", e.message),
-        }
-    }
     let cpu = builder
         .commit_from_file(path)
         .map_err(|e| error(ErrorCode::InvalidInput, e))?;

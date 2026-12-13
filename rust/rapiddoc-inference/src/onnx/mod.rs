@@ -2,8 +2,6 @@
 mod partition;
 pub(crate) use partition::formula_split;
 mod proto;
-mod projection;
-pub(crate) use projection::{project_source, projection_enabled};
 use proto::{invalid, Field, Msg};
 use rapiddoc_core::Error;
 use serde::{Deserialize, Serialize};
