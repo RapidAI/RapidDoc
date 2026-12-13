@@ -41,18 +41,24 @@ class PPDocLayoutModelHandler(BaseModelHandler):
 
     def _infer(self, ori_img_list):
         # 1、前置处理
-        img_inputs = []
+        if len(ori_img_list) == 0:
+            raise ValueError("Expected at least one layout image")
+        # Direct packing improved GPU throughput, but regressed CPU inference.
+        direct = self.pp_preprocess.identity_normalization and getattr(self.session, "pack_gpu_input", False)
+        if direct:
+            img_inputs = np.empty((len(ori_img_list), 3, *self.img_size), dtype=np.float32)
+        else:
+            img_inputs = np.concatenate([self.preprocess(img) for img in ori_img_list], axis=0)
         scale_factor_inputs = []
-        for ori_img in ori_img_list:
+        for index, ori_img in enumerate(ori_img_list):
             ori_img_shape = ori_img.shape[:2]
-            img = self.preprocess(ori_img)
+            if direct:
+                self.pp_preprocess(ori_img, out=img_inputs[index:index + 1])
             scale_factor = [  # [w_scale, h_scale]
                 self.img_size[0] / ori_img_shape[0],
                 self.img_size[1] / ori_img_shape[1],
             ]
-            img_inputs.append(img)
             scale_factor_inputs.append(scale_factor)
-        img_inputs = np.concatenate(img_inputs, axis=0) # 拼接 batch
         scale_factor_inputs = np.array(scale_factor_inputs, np.float32)
         # 2、推理
         return self.session(img_inputs, scale_factor_inputs)

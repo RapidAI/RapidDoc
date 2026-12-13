@@ -22,14 +22,21 @@ class PPPreProcess:
             self.std = np.array([0.229, 0.224, 0.225])
         self.scale = 1 / 255.0
 
-    def __call__(self, img: Optional[np.ndarray] = None) -> np.ndarray:
+    def __call__(self, img: Optional[np.ndarray] = None, *, out=None) -> np.ndarray:
         if img is None:
             raise ValueError("img is None.")
 
-        img = self.resize(img) #Resize
+        img = self.resize(img)
+        if out is not None and self.identity_normalization:
+            # Convert and scale directly in the final NCHW buffer.
+            np.multiply(self.permute(img), np.float32(self.scale), dtype=np.float32, out=out[0])
+            return out
         img = self.normalize(img) #Normalize
         img = self.permute(img) #ToCHWImage
         img = np.expand_dims(img, axis=0) #ToBatch
+        if out is not None:
+            out[:] = img
+            return out
         if self.identity_normalization:
             return np.ascontiguousarray(img, dtype=np.float32)
         return img.astype(np.float32)

@@ -44,16 +44,15 @@ class UniMERNetImgDecode(object):
 
         Returns:
             PIL.Image.Image: The cropped image."""
-        data = np.array(img.convert("L"))
-        data = data.astype(np.uint8)
+        data = np.asarray(img.convert("L"))
         max_val = data.max()
         min_val = data.min()
         if max_val == min_val:
             return img
-        data = (data - min_val) / (max_val - min_val) * 255
-        gray = 255 * (data < 200).astype(np.uint8)
-        coords = cv2.findNonZero(gray)  # Find all non-zero points (text)
-        a, b, w, h = cv2.boundingRect(coords)  # Find minimum spanning bounding box
+        # Evaluate the original floating-point threshold once per intensity.
+        levels = np.arange(256, dtype=np.float64)
+        mask = ((levels - min_val) / (max_val - min_val) * 255 < 200).astype(np.uint8)
+        a, b, w, h = cv2.boundingRect(cv2.LUT(data, mask))
         return img.crop((a, b, w + a, h + b))
 
     def get_dimensions(self, img: Union[Image.Image, np.ndarray]) -> List[int]:
@@ -183,7 +182,6 @@ class UniMERNetTestTransform:
         Initializes the UniMERNetTestTransform class.
         """
         super().__init__()
-        self.num_output_channels = 3
 
     def transform(self, img: np.ndarray) -> np.ndarray:
         """
@@ -195,17 +193,12 @@ class UniMERNetTestTransform:
         Returns:
             numpy.ndarray: The transformed image.
         """
-        mean = [0.7931, 0.7931, 0.7931]
-        std = [0.1738, 0.1738, 0.1738]
-        scale = float(1 / 255.0)
-        shape = (1, 1, 3)
-        mean = np.array(mean).reshape(shape).astype("float32")
-        std = np.array(std).reshape(shape).astype("float32")
-        img = (img.astype("float32") * scale - mean) / std
-        grayscale_image = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        squeezed = np.squeeze(grayscale_image)
-        img = cv2.merge([squeezed] * self.num_output_channels)
-        return img
+        # All channels share the same constants. Keep the FP32 operation order.
+        normalized = img.astype(np.float32)
+        normalized *= np.float32(1 / 255.0)
+        normalized -= np.float32(0.7931)
+        normalized /= np.float32(0.1738)
+        return cv2.cvtColor(normalized, cv2.COLOR_BGR2GRAY)
 
     def __call__(self, imgs: List[np.ndarray]) -> List[np.ndarray]:
         """
@@ -238,12 +231,11 @@ class LatexImageFormat:
         im_h, im_w = img.shape[:2]
         divide_h = math.ceil(im_h / 16) * 16
         divide_w = math.ceil(im_w / 16) * 16
-        img = img[:, :, 0]
-        img = np.pad(
-            img, ((0, divide_h - im_h), (0, divide_w - im_w)), constant_values=(1, 1)
-        )
-        img_expanded = img[:, :, np.newaxis].transpose(2, 0, 1)
-        return img_expanded[np.newaxis, :]
+        if img.ndim == 3:
+            img = img[:, :, 0]
+        if (divide_h, divide_w) != (im_h, im_w):
+            img = np.pad(img, ((0, divide_h - im_h), (0, divide_w - im_w)), constant_values=1)
+        return img[None, None, :, :]
 
     def __call__(self, imgs: List[np.ndarray]) -> List[np.ndarray]:
         """Applies the format method to a list of images.

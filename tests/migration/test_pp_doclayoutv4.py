@@ -14,6 +14,30 @@ V4_LABELS = [
 ]
 
 
+@pytest.mark.parametrize("shape", ["auto", "rect"])
+def test_v4_invalid_rows_rounding_and_empty_selection(shape):
+    image = np.zeros((40, 60, 3), dtype=np.uint8)
+    rows = np.array([
+        [0, .8, -1, 1.5, 62, 1.5, 62, 8.5, -1, 8.5],
+        [0, .5, 1, 10, 20, 10, 20, 20, 1, 20],
+        [.5, .9, 1, 10, 20, 10, 20, 20, 1, 20],
+        [0, .9, 1, 10, 20, 10, 20, 20, 1, np.inf],
+        [np.nan, .9, 1, 10, 20, 10, 20, 20, 1, 20],
+        [0, .9, 1, 1, 1, 1, 1, 1, 1, 1],
+    ], dtype=np.float32)
+    n = len(rows)
+    matrix = np.zeros((1, n, n), np.float32)
+    args = (np.arange(n)[None], matrix, matrix, np.zeros((1, 5)))
+    page, = decode_v4((rows, np.array([n]), *args), [image], ["text"], {0: .5}, shape)
+    assert page.boxes == [[0, 2, 60, 8]]
+    if shape == "rect":
+        assert page.polygon_points is None
+    else:
+        assert page.polygon_points == [[[0, 1.5], [60, 1.5], [60, 8.5], [0, 8.5]]]
+    empty, = decode_v4((rows[-1:], np.array([1]), *args), [image], ["text"], .5, shape)
+    assert empty.boxes == []
+
+
 def test_v4_decodes_order_and_quads_per_page():
     images = [np.zeros((60, 100, 3), dtype=np.uint8) for _ in range(2)]
     rows = np.array([

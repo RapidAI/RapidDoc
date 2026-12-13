@@ -76,6 +76,13 @@ class OrtInferSession(InferSession):
         self.cuda_device_id = int(self.session.get_provider_options().get("CUDAExecutionProvider", {}).get("device_id", 0))
         self.logger.info("Layout ONNX optimization: mask_uint8=%s, io_binding=%s", self.mask_uint8, self.io_binding)
 
+    @property
+    def pack_gpu_input(self):
+        # Auto calibration may switch the active provider after the first page.
+        return self.session.get_providers()[0] in (
+            "CUDAExecutionProvider", "DmlExecutionProvider", "WebGpuExecutionProvider",
+        )
+
     def __call__(self, input_content: np.ndarray, scale_factor: np.ndarray = None) -> Any:
         if scale_factor is not None:
             input_names = self.get_input_names()

@@ -166,13 +166,14 @@ def _has_two_column_children(parent, children, page_width, page_height):
 
 def _decode_page(rows, queries, relative, successor, image, labels, threshold, shape_mode):
     height, width = image.shape[:2]
-    keep = []
-    for i, row in enumerate(rows):
-        if not np.isfinite(row).all() or not 0 <= row[0] < len(labels) or row[0] != int(row[0]):
-            continue
-        minimum = threshold.get(int(row[0]), 0.5) if isinstance(threshold, dict) else threshold
-        if row[1] > minimum:
-            keep.append(i)
+    category = rows[:, 0]
+    valid = np.isfinite(rows).all(axis=1) & (category >= 0) & (category < len(labels))
+    valid &= category == np.floor(category)
+    # Preserve NumPy scalar promotion at confidence thresholds across versions.
+    keep = [
+        i for i in np.flatnonzero(valid)
+        if rows[i, 1] > (threshold.get(int(category[i]), 0.5) if isinstance(threshold, dict) else threshold)
+    ]
     if not keep:
         return RapidLayoutOutput(img=image, boxes=[], class_names=[], scores=[], orders=[])
 
@@ -225,14 +226,19 @@ def _decode_page(rows, queries, relative, successor, image, labels, threshold, s
     selected.sort(key=lambda i: (ranks[i], -rows[i, 1], i))
 
     boxes, points, names, scores = [], [], [], []
-    for i in selected:
-        quad = np.clip(quads[i], [0, 0], [width, height])
-        x0, y0 = np.clip(np.rint(quads[i].min(axis=0)), [0, 0], [width, height])
-        x1, y1 = np.clip(np.rint(quads[i].max(axis=0)), [0, 0], [width, height])
+    chosen = quads[selected]
+    lower = np.clip(np.rint(chosen.min(axis=1)), [0, 0], [width, height])
+    upper = np.clip(np.rint(chosen.max(axis=1)), [0, 0], [width, height])
+    if shape_mode != "rect":
+        clipped = np.clip(chosen, [0, 0], [width, height])
+    for pos, i in enumerate(selected):
+        x0, y0 = lower[pos]
+        x1, y1 = upper[pos]
         if x0 >= x1 or y0 >= y1:
             continue
         boxes.append([x0, y0, x1, y1])
-        points.append(quad.tolist())
+        if shape_mode != "rect":
+            points.append(clipped[pos].tolist())
         names.append(labels[classes[i]])
         scores.append(float(rows[i, 1]))
     return RapidLayoutOutput(

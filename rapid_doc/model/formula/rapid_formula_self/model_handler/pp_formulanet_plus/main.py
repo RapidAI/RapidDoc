@@ -83,7 +83,8 @@ class PPFormulaNetPlusModelHandler(BaseModelHandler):
         return result_list
 
     def _recognize(self, images: List[np.ndarray]) -> List[str]:
-        inputs = np.concatenate(self.preprocess(images), axis=0)
+        prepared = self.preprocess(images)
+        inputs = prepared[0] if len(prepared) == 1 else np.concatenate(prepared, axis=0)
         predictions = self.session(inputs)[0]
         return self.pp_postprocess([prediction.reshape(-1) for prediction in predictions])
 
