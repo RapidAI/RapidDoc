@@ -2,10 +2,13 @@
 
 ## 0.9.13
 
-### OmniDocBench v1.6 评测
+### OmniDocBench（v1.6_full）评测
 
-- Rust 增量评测总分 **93.406**，较 0.9.12 公布的 **90.479** 提高 **2.927 分**。表格 TEDS 从 81.797 提升至 **89.952**，提高 **8.155 分**。
-- Python 在表格旋转规则调整前的全量实测为 **93.355**，较上一版公布的总分提高 **2.876 分**。
+| RapidDoc 版本 | Overall ↑ | TextEdit ↓ | FormulaCDM ↑ | TableTEDS ↑ | TableTEDS-S ↑ | Read OrderEdit ↓ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.9.12 | 90.479 | 0.047 | 94.342 | 81.797 | 88.433 | 0.135 |
+| **0.9.13** | **93.406** | **0.046** | **94.865** | **89.952** | **95.027** | **0.127** |
+| 较上版变化 | +2.927 | −0.001 | +0.523 | +8.155 | +6.594 | −0.008 |
 
 ### 升级注意事项
 
@@ -27,10 +30,18 @@
 
 ### 推理与安装
 
-- Python 新增 `rapid-doc[auto]`，可按平台使用 DirectML、WebGPU 或 CPU。CUDA 用户继续安装 `rapid-doc[gpu]`。
+- 使用支持 CUDA 的 NVIDIA 显卡时，推荐安装 `rapid-doc[gpu]`，推理通常比 WebGPU 更快。
+- 新增 `rapid-doc[auto]`，按平台使用 DirectML、WebGPU 或 CPU。WebGPU 支持更多厂商的独显和核显，无需安装 CUDA。
 - 按模型校准推理设备并缓存结果。自动模式下加速设备初始化失败时回退到 CPU。
 - 优化 PP-DocLayoutV4 的批量输入与后处理，减少公式预处理中的内存复制。
-- 提供不含原生 CUDA 算子的通用 wheel，保留 Windows 和 Linux x64 平台包。Docker 构建改用通用 wheel。
+- 恢复发布不含原生 CUDA 算子的通用 wheel（`py3-none-any`），保留 Windows 和 Linux x64 平台包。
+- Docker CPU 镜像支持构建 `linux/amd64` 和 `linux/arm64` 两种架构（[#57](https://github.com/RapidAI/RapidDoc/issues/57)）。
+
+## Native SDK 0.1.2（待发布）
+
+- Rust、Python 绑定、Java、Go 和 Node.js 新增 DirectML、WebGPU 支持。默认使用 CPU，设置 `device="auto"` 可自动选择设备，按模型校准并在加速初始化失败时回退到 CPU。
+- Rust、Java、Go 和 Node.js 的 Windows x64 平台包集成 DirectML，Linux x64/ARM64、Windows ARM64 和 macOS ARM64 平台包集成 WebGPU。macOS Intel 使用 CPU，CUDA 单独分发。
+- Python 绑定可安装 `rapid-doc-rust[auto]`，按平台选择运行库。
 
 ## Native SDK 0.1.1
 
