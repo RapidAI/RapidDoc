@@ -5,7 +5,6 @@
 ### 升级注意事项
 
 - 默认版面模型改为 PP-DocLayoutV4，默认表格模型改为 LynxTSR。
-- 移除 SLANet-1M。原配置中的 `slanet_1m`、`unet_slanet_1m` 可分别改用 `slanet_plus`、`unet_slanet_plus`，也可移除配置使用默认模型。
 
 ### 文档解析
 
