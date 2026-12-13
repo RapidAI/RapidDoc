@@ -1,4 +1,4 @@
-FROM docker.1ms.run/nvidia/cuda:12.4.1-devel-ubuntu22.04
+FROM nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04
 
 ARG DEBIAN_FRONTEND=noninteractive
 
@@ -36,10 +36,12 @@ ENV PIP_DEFAULT_TIMEOUT=300
 ENV PIP_RETRIES=10
 
 # 安装 Python 依赖
-RUN python3 -m pip install --upgrade pip setuptools wheel && \
+COPY rapid_doc/version.py /tmp/rapid_doc_version.py
+RUN version=$(python3 -c "import runpy; print(runpy.run_path('/tmp/rapid_doc_version.py')['__version__'])") && \
+    python3 -m pip install --upgrade pip setuptools wheel && \
     python3 -m pip install --no-cache-dir --prefer-binary \
         --index-url https://pypi.org/simple \
-        'rapid-doc[gpu,api]==0.9.11' && \
+        "rapid-doc[gpu,api]==${version}" && \
     python3 -m pip uninstall -y onnxruntime onnxruntime-gpu && \
     python3 -m pip install --no-cache-dir --prefer-binary --force-reinstall \
         --index-url https://pypi.org/simple \

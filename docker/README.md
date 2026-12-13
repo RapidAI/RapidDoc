@@ -27,7 +27,7 @@ docker run --rm --platform linux/arm64 rapid-doc:arm64 python -c "import platfor
 sh docker/push.sh cpu
 
 # GPU 模式
-docker build -f docker/DockerfileGPU -t hzkitty/rapid-doc:0.9.11-gpu .
+docker build -f docker/DockerfileGPU -t hzkitty/rapid-doc:0.9.13-gpu .
 ```
 
 

@@ -1,7 +1,7 @@
 services:
   rapid-doc-server:
     container_name: rapid-doc-server
-    image: hzkitty/rapid-doc:0.9.11-gpu
+    image: hzkitty/rapid-doc:${RAPID_DOC_VERSION:-0.9.13}-gpu
     deploy:
       resources:
         reservations:

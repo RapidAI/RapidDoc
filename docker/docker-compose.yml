@@ -1,7 +1,7 @@
 services:
   rapid-doc-server:
     container_name: rapid-doc-server
-    image: hzkitty/rapid-doc:${RAPID_DOC_VERSION:-0.9.11}
+    image: hzkitty/rapid-doc:${RAPID_DOC_VERSION:-0.9.13}
     ports:
       - "8888:8888"
     environment:
