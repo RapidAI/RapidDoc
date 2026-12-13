@@ -36,6 +36,6 @@ class RapidOrientationModel:
             # Geometry can request a second opinion, never rotate on its own.
             if score >= .7 and margin >= .4:
                 return verify_direction(label)
-            if score >= .6 and margin >= .2 and _mostly_vertical(det_res):
+            if score >= .55 and margin >= .15 and _mostly_vertical(det_res):
                 return verify_direction(label)
         return '0'

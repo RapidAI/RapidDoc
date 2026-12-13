@@ -8,7 +8,7 @@ from pathlib import Path
 
 # 修改这些路径后运行；输出目录与 Python 版本分开。
 FILES_DIR = Path('/web/hzkitty/OmniDocBenchFiles/pdfs')
-OUTPUT_DIR = Path('/web/hzkitty/OmniDocBenchFiles/rust_v3_unet_slanet_tatr_fallback_orientation_off_full_20261103')
+OUTPUT_DIR = FILES_DIR.parent / 'rust_v4_lynxtsr_rotation_3stage_20261214'
 MODELS_DIR = '/web/hzkitty/models'
 DEVICE = 'cuda'  # 本机无 GPU 时改为 cpu。
 
@@ -43,11 +43,7 @@ def main():
     logger.info('Document orientation classification: {}; output: {}',
                 os.environ['USE_DOC_ORIENTATION_CLASSIFY'], OUTPUT_DIR)
 
-    table_config = {
-        "fallback_model_type": "table_transformer",
-    }
-    engine = RapidDoc(parse_method='auto', formula_enable=True, table_config=table_config)
-    logger.info('Table configuration: {}', table_config)
+    engine = RapidDoc(parse_method='auto', formula_enable=True)
     started = time.perf_counter()
     completed = skipped = failed = 0
     for index, source in enumerate(files, 1):

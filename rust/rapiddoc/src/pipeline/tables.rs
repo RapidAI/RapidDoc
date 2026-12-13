@@ -363,8 +363,8 @@ impl Engine {
                 .to_owned();
             if label == "0"
                 && matches!(prediction["rotation_degrees"].as_u64(), Some(90 | 270))
-                && prediction["score"].as_f64().unwrap_or_default() >= 0.6
-                && prediction["margin"].as_f64().unwrap_or_default() >= 0.2
+                && prediction["score"].as_f64().unwrap_or_default() >= 0.55
+                && prediction["margin"].as_f64().unwrap_or_default() >= 0.15
             {
                 let model_label = if prediction["rotation_degrees"] == 90 {
                     "90"

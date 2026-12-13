@@ -30,13 +30,29 @@ OmniDocBench v1.6 全量 1,651 页，各组均在同一张 RTX 4090 上完成解
 
 | 后端 | 总分 ↑ | 文字编辑距离 ↓ | 公式 CDM ↑ | 表格 TEDS ↑ | TEDS-S ↑ | 阅读顺序编辑距离 ↓ | CUDA 解析耗时 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| [Rust（当前默认）](results/overall_full_v4_lynxtsr_rust_layout_policy_20261212.csv) | **93.362** | 0.046 | 94.865 | 89.820 | 94.995 | 0.127 | 2,636.6 s |
+| [Rust（2c8ae0a）](results/overall_full_v4_lynxtsr_rust_2c8ae0a_20261213.csv) | **93.362** | 0.046 | 94.865 | 89.820 | 94.995 | 0.127 | 2,645.8 s |
+| [Python（2c8ae0a，auto 选中 CUDA）](results/overall_full_v4_lynxtsr_python_2c8ae0a_20261213.csv) | **93.355** | 0.046 | 94.852 | 89.812 | 94.995 | 0.127 | 3,013.6 s |
+| [Rust（V4 版面规则）](results/overall_full_v4_lynxtsr_rust_layout_policy_20261212.csv) | **93.362** | 0.046 | 94.865 | 89.820 | 94.995 | 0.127 | 2,636.6 s |
 | [Rust（像素裁图）](results/overall_full_v4_lynxtsr_rust_20261212.csv) | **93.362** | 0.046 | 94.865 | 89.820 | 94.995 | 0.127 | 2,656.2 s |
 | [Rust](results/overall_full_v4_lynxtsr_rust_20261211.csv) | **93.350** | 0.046 | 94.865 | 89.784 | 94.867 | 0.127 | 2,659.4 s |
 | [Python（auto 选中 CUDA）](results/overall_full_v4_lynxtsr_auto_cuda_20261213.csv) | **93.355** | 0.046 | 94.852 | 89.812 | 94.995 | 0.127 | 3,072.8 s |
 | [Python](results/overall_full_v4_lynxtsr_python_20261211.csv) | **93.341** | 0.046 | 94.852 | 89.770 | 94.867 | 0.127 | 3,101.3 s |
 
-12 月 13 日的 Python 评测使用 ORT GPU 1.23.0，启用 LynxTSR CUDA I/O 绑定，每张表重新绑定动态输出。1,651 份 Markdown 中有一份为空，该页仅标注页眉，与前次评测一致。两次评测之间表格后处理代码和文件写出方式也有变化，分数及耗时变化无法单独归因于 I/O 绑定。
+Python 的 CUDA 评测使用 ORT GPU 1.23.0，启用 LynxTSR CUDA I/O 绑定，每张表重新绑定动态输出。1,651 份 Markdown 中有一份为空，该页仅标注页眉。各轮之间还有表格后处理、预处理和文件写出方式的变化。
+
+### Rust 表格旋转增量评测
+
+2026-12-14。从 OmniDocBench v1.6 选取标注有表或 `2c8ae0a` 输出有表的 480 页，沿用 RTX 4090 和 V4 + LynxTSR，关闭表格回退。评分覆盖 458 页的 665 张标注表格。
+
+| 旋转规则 | TEDS ↑ | TEDS-S ↑ |
+| --- | ---: | ---: |
+| `2c8ae0a` | 89.820 | 94.995 |
+| 四档 | **89.952** | **95.027** |
+| 三档 | **89.952** | **95.027** |
+
+三档和四档的 480 份 Markdown 逐字节一致。相对基线仅一页的表格变动，单表 TEDS 从 12.047 升至 72.254。三档将竖框条件统一为至少 8 个且占比至少三分之二，低置信度候选通过 OCR 复核后才旋转。
+
+将 480 页三档预测与其余 1,171 页旧预测合并。确认变动页的表格外 Markdown 一致后，沿用旧版文字、公式和阅读顺序评分，使用重新计算的表格分，得到 **93.406**。这是增量结果。 [评分汇总](results/overall_v4_lynxtsr_rust_rotation_3stage_incremental_20261214.csv)
 
 ### 自适应 DPI 子集对照
 

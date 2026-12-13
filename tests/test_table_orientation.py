@@ -21,20 +21,29 @@ def test_portrait_tables_use_model_even_with_square_digit_boxes(label, score, ma
     model.orientation_engine.predict_scores.assert_called_once()
 
 
-@pytest.mark.parametrize("tall,total,answer,expected", [
-    (8, 12, "270", "270"), (8, 12, "0", "0"), (7, 7, "270", "0"), (8, 13, "270", "0"),
+@pytest.mark.parametrize("score,margin,tall,total,answer,expected,calls", [
+    (.626, .305, 8, 12, "270", "270", 1),
+    (.626, .305, 8, 12, "0", "0", 1),
+    (.626, .305, 7, 7, "270", "0", 0),
+    (.626, .305, 8, 13, "270", "0", 0),
+    (.570, .193, 8, 12, "270", "270", 1),
+    (.570, .193, 8, 12, "0", "0", 1),
+    (.570, .193, 7, 7, "270", "0", 0),
+    (.570, .193, 8, 13, "270", "0", 0),
+    (.549, .193, 20, 20, "270", "0", 0),
+    (.570, .149, 20, 20, "270", "0", 0),
 ])
-def test_weak_sideways_table_needs_vertical_consensus_and_ocr(tall, total, answer, expected):
+def test_weak_sideways_table_needs_vertical_consensus_and_ocr(score, margin, tall, total, answer, expected, calls):
     model = RapidOrientationModel.__new__(RapidOrientationModel)
     model.orientation_engine = Mock()
-    model.orientation_engine.predict_scores.return_value = ("270", .626, .305, .01)
+    model.orientation_engine.predict_scores.return_value = ("270", score, margin, .01)
     vertical = [[0, 0], [10, 0], [10, 40], [0, 40]]
     horizontal = [[0, 0], [40, 0], [40, 10], [0, 10]]
     boxes = np.array([vertical] * tall + [horizontal] * (total - tall))
     verify = Mock(return_value=answer)
     assert model.predict(np.zeros((150, 100, 3), np.uint8), boxes, table_mode=True,
                          verify_direction=verify) == expected
-    assert verify.call_count == int(total == 12)
+    assert verify.call_count == calls
 
 
 def test_landscape_and_whole_page_behavior_are_preserved():

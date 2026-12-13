@@ -219,11 +219,11 @@ RapidDoc 在 OmniDocBench v1.6 全量 1,651 页上使用默认模型组合，版
             <td><strong>RapidDoc</strong></td>
             <td>Pipeline Tools</td>
             <td>-</td>
-            <td><strong>93.362</strong></td>
+            <td><strong>93.406</strong></td>
             <td><strong>0.046</strong></td>
             <td><strong>94.865</strong></td>
-            <td><strong>89.820</strong></td>
-            <td><strong>94.995</strong></td>
+            <td><strong>89.952</strong></td>
+            <td><strong>95.027</strong></td>
             <td><strong>0.127</strong></td>
         </tr>
         <tr>
