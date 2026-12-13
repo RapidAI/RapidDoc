@@ -68,6 +68,21 @@ jobs:
           New-Item -ItemType Directory -Path dist
           Copy-Item raw-dist/*.whl dist/
 
+      - name: Build portable wheel without CUDA custom ops
+        if: runner.os == 'Linux'
+        env:
+          RAPIDDOC_PURE_WHEEL: '1'
+        run: |
+          python -m build --wheel --outdir dist
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          wheel, = Path("dist").glob("*-py3-none-any.whl")
+          with ZipFile(wheel) as archive:
+              assert not any(n.endswith((".dll", ".so", ".pyd", ".dylib")) for n in archive.namelist())
+              assert "rapid_doc/resources/PP-OCRv6_rec_small.onnx" in archive.namelist()
+          PY
+
       - name: Check distribution metadata
         run: python -m twine check --strict dist/*
 
@@ -77,8 +92,45 @@ jobs:
           path: dist/*.whl
           if-no-files-found: error
 
+  portable-wheel-smoke:
+    needs: build-wheels
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: ${{ endsWith(matrix.os, '-arm') && 'arm64' || 'x64' }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheels-ubuntu-22.04
+          path: dist/
+      # No source checkout: verify imports and model data come from the wheel.
+      - name: Install portable CPU wheel and run orientation inference
+        run: |
+          set -eu
+          set -- dist/*-py3-none-any.whl
+          test "$#" -eq 1
+          python -m pip install "$1[cpu,api]"
+          python -m pip check
+          python - <<'PY'
+          import platform
+          from importlib.resources import files
+          import numpy as np
+          from rapid_doc import RapidDoc
+          from rapid_doc.backend.ort_runtime import create_model_session
+          model = files("rapid_doc") / "resources/rapid_orientation.onnx"
+          session = create_model_session(model, device="cpu")
+          image = np.zeros((1, 3, 224, 224), dtype=np.float32)
+          result, = session.run(None, {session.get_inputs()[0].name: image})
+          assert result.shape == (1, 4) and np.isfinite(result).all()
+          print(platform.machine(), result)
+          PY
+
   build-and-publish:
-    needs: [unit-testing, build-wheels]
+    needs: [unit-testing, build-wheels, portable-wheel-smoke]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

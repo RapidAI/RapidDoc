@@ -73,7 +73,6 @@ NPU_MODEL = [
     "slanet-plus.onnx",
 ]
 
-device_mode = os.getenv("MINERU_DEVICE_MODE", "cpu")
 
 class DownloadFile:
     BLOCK_SIZE = 1024  # 1 KiB
@@ -81,9 +80,14 @@ class DownloadFile:
 
     @classmethod
     def run(cls, input_params: DownloadFileInput):
+        device_mode = (
+            os.getenv("RAPID_DOC_DEVICE_MODE", "").strip()
+            or os.getenv("MINERU_DEVICE_MODE", "").strip()
+            or "cpu"
+        )
         if device_mode.startswith('cuda'):
             default_model = GPU_MODEL
-        elif device_mode == 'npu':
+        elif device_mode.startswith('npu'):
             default_model = NPU_MODEL
         elif device_mode == 'all':
             default_model = set(GPU_MODEL + CPU_MODEL)

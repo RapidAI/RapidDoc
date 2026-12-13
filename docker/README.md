@@ -1,27 +1,39 @@
 # RapidDoc 镜像部署指南
 
-镜像已推送至 [Docker Hub](https://hub.docker.com/r/hzkitty/rapid-doc)
+已发布的镜像及各标签支持的架构见 [Docker Hub](https://hub.docker.com/r/hzkitty/rapid-doc/tags)。
 
 ## 镜像构建
 
 如果需要自己构建镜像
 
-Dockerfile 已移除本机 LibreOffice，六种 Office 格式（DOC/DOCX、XLS/XLSX、PPT/PPTX）由原生解析器处理；其他格式转 PDF 仍需外部 Gotenberg 服务。发布原生解析版本后，手动更新 Dockerfile 中的 `rapid-doc` 版本号，再构建镜像。
+Dockerfile 已移除本机 LibreOffice，六种 Office 格式（DOC/DOCX、XLS/XLSX、PPT/PPTX）由原生解析器处理；其他格式转 PDF 仍需外部 Gotenberg 服务。CPU 镜像从当前源码构建通用 wheel，支持 linux/amd64 和 linux/arm64。GPU 镜像仍使用 DockerfileGPU 指定的 PyPI 版本。
 
 ### 执行构建命令
 
 ```bash
-cd docker
+# 在项目根目录执行。构建当前架构，在 docker/.env 设置 RAPID_DOC_VERSION=0.9.12 即可供 Compose 使用
+docker build -f docker/Dockerfile -t hzkitty/rapid-doc:0.9.12 .
 
-# 1. CPU 模式
-docker build -f Dockerfile -t hzkitty/rapid-doc:0.9.11 .
+# 如默认构建器报 exec format error，创建独立构建器并在后续 buildx 命令中指定它
+# docker buildx create --name rapid-builder --driver docker-container --bootstrap
+# export BUILDX_BUILDER=rapid-builder
 
-# 2. GPU 模式
-docker build -f DockerfileGPU -t hzkitty/rapid-doc:0.9.11-gpu .
+# 单独验证 ARM64（跨架构运行需要 QEMU 或原生 ARM64 构建节点）
+docker buildx build --platform linux/arm64 --load -f docker/Dockerfile -t rapid-doc:arm64 .
+# 宿主机能运行 ARM64 时，可启动容器检查架构
+docker run --rm --platform linux/arm64 rapid-doc:arm64 python -c "import platform, onnxruntime; print(platform.machine())"
+
+# 发布双架构 CPU 镜像（需已登录、有推送权限的多平台 Buildx builder）
+sh docker/push.sh cpu
+
+# GPU 模式
+docker build -f docker/DockerfileGPU -t hzkitty/rapid-doc:0.9.11-gpu .
 ```
 
 
 ## 运行部署
+
+以下命令在 `docker/` 目录执行。
 
 ### 1. CPU 模式
 
@@ -29,7 +41,7 @@ docker build -f DockerfileGPU -t hzkitty/rapid-doc:0.9.11-gpu .
 ```bash
 docker-compose -f docker-compose.yml up -d
 ```
-### 2. GPU 模式
+### GPU 模式
 ```bash
 docker-compose -f docker-compose-gpu.yml up -d
 ```

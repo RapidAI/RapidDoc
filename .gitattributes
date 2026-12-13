@@ -5,3 +5,4 @@
 bindings/node/licenses/*.txt -text
 # Even ASCII-only PDFs contain byte offsets and stream lengths.
 *.pdf binary
+docker/push.sh text eol=lf

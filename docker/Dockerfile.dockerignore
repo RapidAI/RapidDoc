@@ -1,0 +1,17 @@
+**
+!LICENSE
+!README.md
+!pyproject.toml
+!setup.py
+!MANIFEST.in
+!rapid_doc/
+!rapid_doc/**
+rapid_doc/**/__pycache__/
+rapid_doc/backend/onnx_ops/lib/
+rapid_doc/model/**/models/**
+!rapid_doc/model/**/models/__init__.py
+!rapid_doc/model/magika/models/**
+!docker/
+!docker/*.py
+!docker/.env.example
+!docker/start_with_env.sh

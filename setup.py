@@ -1,4 +1,5 @@
 """Tag wheels with native ops and exclude binaries for other platforms."""
+import os
 import sys
 import platform
 from pathlib import Path
@@ -9,7 +10,7 @@ from wheel.bdist_wheel import bdist_wheel
 ROOT = Path(__file__).parent
 LIB = ROOT / "rapid_doc/backend/onnx_ops/lib"
 SUFFIX = ".dll" if sys.platform == "win32" else ".so" if sys.platform == "linux" else None
-if platform.machine().lower() not in ("amd64", "x86_64"):
+if os.environ.get("RAPIDDOC_PURE_WHEEL") == "1" or platform.machine().lower() not in ("amd64", "x86_64"):
     SUFFIX = None  # Bundled native artifacts currently target x86_64 only.
 
 

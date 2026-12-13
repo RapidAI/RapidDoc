@@ -1,4 +1,11 @@
-FROM docker.1ms.run/library/python:3.10.16-slim
+ARG PYTHON_IMAGE=python:3.12-slim-bookworm
+FROM --platform=$BUILDPLATFORM ${PYTHON_IMAGE} AS wheel
+WORKDIR /src
+COPY pyproject.toml setup.py README.md LICENSE MANIFEST.in ./
+COPY rapid_doc/ rapid_doc/
+RUN RAPIDDOC_PURE_WHEEL=1 python -m pip wheel --no-deps --wheel-dir /wheels .
+
+FROM ${PYTHON_IMAGE}
 
 ARG DEBIAN_FRONTEND=noninteractive
 
@@ -28,12 +35,12 @@ ENV PIP_INDEX_URL=https://pypi.org/simple
 ENV PIP_DEFAULT_TIMEOUT=300
 ENV PIP_RETRIES=10
 
-# 安装 Python 依赖
-RUN python3 -m pip install --upgrade pip setuptools wheel --break-system-packages && \
-    python3 -m pip install --no-cache-dir --prefer-binary --break-system-packages \
-        --index-url https://pypi.org/simple \
-        'rapid-doc[cpu,api]==0.9.11' && \
-    python3 -m pip cache purge
+# Install the same portable wheel on amd64 and arm64.
+RUN --mount=type=bind,from=wheel,source=/wheels,target=/wheels \
+    set -eu; set -- /wheels/*-py3-none-any.whl; \
+    python -m pip install --no-cache-dir --prefer-binary "$1[cpu,api]" && \
+    python -m pip check && \
+    python -c "import onnxruntime as ort; from importlib.resources import files; ort.InferenceSession(str(files('rapid_doc') / 'resources/rapid_orientation.onnx'), providers=['CPUExecutionProvider'])"
 
 # 复制配置文件和脚本（优先复制，利用Docker缓存）
 COPY docker/.env.example /app/

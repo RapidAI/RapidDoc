@@ -7,6 +7,11 @@ if [ -f "/app/.env" ]; then
     export $(grep -v '^#' /app/.env | xargs)
 fi
 
+# Older GPU images use a RapidDoc release that reads only the legacy key.
+if [[ -n "${RAPID_DOC_DEVICE_MODE:-}" && -n "${RAPID_DOC_DEVICE_MODE//[[:space:]]/}" ]]; then
+    export MINERU_DEVICE_MODE="$RAPID_DOC_DEVICE_MODE"
+fi
+
 # 设置默认值
 export PYTHONPATH=/app
 export API_PORT=${API_PORT:-8888}

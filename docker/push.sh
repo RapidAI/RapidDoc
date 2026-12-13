@@ -1,9 +1,18 @@
-docker build -f .\docker\Dockerfile -t="hzkitty/rapid-doc:0.9.11" .
-docker push hzkitty/rapid-doc:0.9.11
-
-
-
-docker build -f .\docker\DockerfileGPU -t="hzkitty/rapid-doc:0.9.11-gpu" .
-docker push hzkitty/rapid-doc:0.9.11-gpu
-
-
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+repo=${IMAGE_REPO:-hzkitty/rapid-doc}
+case "${1:-all}" in
+    cpu|gpu|all) ;;
+    *) echo "usage: $0 [cpu|gpu|all]" >&2; exit 2 ;;
+esac
+if [ "${1:-all}" != gpu ]; then
+    version=$(sed -n 's/^__version__ = "\([^"]*\)".*/\1/p' rapid_doc/version.py)
+    docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile \
+        -t "$repo:${version:?}" --push .
+    docker buildx imagetools inspect "$repo:$version"
+fi
+if [ "${1:-all}" != cpu ]; then
+    docker buildx build --platform linux/amd64 -f docker/DockerfileGPU \
+        -t "$repo:0.9.11-gpu" --push .
+fi
