@@ -1,5 +1,11 @@
 # 原生 SDK 发布
 
+## 下一版原生依赖打包
+
+1. 更新 SDK 版本后先运行 `sdk-build.yml`。五个平台从 `scripts/release/ort-wheels.json` 固定的二进制 wheel 提取动态库和许可文件，macOS Intel 和 CUDA 沿用原归档。用户环境无需 Python。Maven 的 ORT 包版本统一管理，实际 ORT 版本记录在每个平台 JAR 的清单中。
+2. 将该次构建的 `native-lock` 产物按原目录放回仓库，提交两个 `native.sha256`，再打 SDK 标签。二者均记录这次构建六个普通平台 ZIP 的 SHA-256。不允许用另一轮构建覆盖已锁定的 ZIP。
+3. 发布 GitHub 产物时通过 `source_run_id` 复用上述构建。公开 SDK Release 后再发布 Rust crate 并验收 Go，草稿中的 ZIP 无法供普通用户下载。Java 和 npm 的平台包已包含运行库。
+
 SDK `0.1.1` 已完成六平台验证，并已发布 Python、Java、Go/GitHub 和 Rust 渠道。
 原 Python `rapid-doc` 保持独立版本 `0.9.12` 及现有 `publish_whl.yml`。
 

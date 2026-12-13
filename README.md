@@ -518,7 +518,38 @@ pip install "rapid-doc[cpu]" -i https://mirrors.aliyun.com/pypi/simple
 pip install "rapid-doc[gpu]" -i https://mirrors.aliyun.com/pypi/simple
 ```
 
+设备变量优先读取 `RAPID_DOC_DEVICE_MODE`，未设置或为空时兼容读取 `MINERU_DEVICE_MODE`。
+
 CPU extra 安装 `onnxruntime`，GPU extra 安装 `onnxruntime-gpu`，用于默认模型的推理，包括 OCR 和公式模型。按运行环境选择一种；GPU extra 不会额外安装 CPU 版 Runtime，也不默认安装 Torch。两个 Runtime 发行包使用同一个 `onnxruntime` 导入名，不要同时安装。
+
+**Python 版跨平台加速（实验性）**
+
+在独立环境中安装 `pip install "rapid-doc[auto]"`，源码安装用 `pip install ".[auto]"`。设置环境变量后再创建解析器。
+
+```python
+import os
+os.environ["RAPID_DOC_DEVICE_MODE"] = "auto"
+from rapid_doc import RapidDoc
+parser = RapidDoc()
+```
+
+| 环境 | `[auto]` 安装的运行库 |
+| --- | --- |
+| Windows x64，Python 3.11+ | DirectML，含 CPU 支持 |
+| Linux x64/ARM64、Windows ARM64、macOS ARM64，Python 3.11+ | ONNX Runtime 1.32.0 和 WebGPU 插件 0.6.0 |
+| Python 3.10 或其他平台 | 标准 ONNX Runtime，依赖仍须提供对应平台的包 |
+
+安装选项决定依赖，设备变量决定运行时行为。未设置变量时保留原有默认逻辑。`auto` 依次检查 CUDA、DirectML、WebGPU 和 CPU，选择首个候选，按模型验证会话，初始化失败时记录原因并回退 CPU。已装 `[gpu]` 的用户可直接设置 `auto`，无需再装 `[auto]`。
+
+`auto` 选中 DirectML 或 WebGPU 时，用每个模型的首次实际输入与 CPU 对照。输出通过一致性检查且耗时降低超过 10% 才使用 GPU。短耗时或差距较小时会复测并取中位数。首次校准会增加时间和内存开销，选择结果缓存 30 天。设置 `RAPID_DOC_CALIBRATION=0` 可跳过校准。显式指定设备和 CUDA 不做校准。校准结束后的推理错误不会自动重试。详见[校准参数](docs/analyze_param.md)。
+
+可显式指定 `cpu`、`cuda:0`、`dml:0`、`webgpu` 或 `npu:0`。显式指定的 GPU 初始化失败会报错。需要单独选择发行包时可用 `[directml]` 或 `[webgpu]`。DirectML、CPU、CUDA 发行包共用导入名，请勿混装。WebGPU 在 Linux 需要 Vulkan 和显卡驱动，在 Windows 需满足 [D3D12 要求](https://pypi.org/project/onnxruntime-ep-webgpu/)。
+
+加速覆盖 OCR、印章、版面、公式、表格和方向分类的 ONNX 模型。部分算子仍由 CPU 执行。SLANet 默认拆分为 GPU 编码和 CPU 解码，DirectML 和 WebGPU 下的 PP-FormulaNet 也采用这一方式。自定义会话沿用调用方配置。
+
+通用 `py3-none-any` wheel 不含 CUDA 自定义算子。使用 CUDA 时默认保留标准 OCR 会话，显式要求原生算子时仍需提供对应库。该 wheel 的依赖仍需支持目标平台。
+
+在项目根目录运行 `python -m scripts.bench.ocr_ep webgpu` 可检查实际执行算子的设备、预热后的推理耗时和相对 CPU 的输出差异。可选参数为 `cpu`、`dml`、`webgpu`、`cuda`、`cuda-ops`。基准使用固定形状的模拟输入，不计入预处理、后处理和会话初始化。
 
 #### 通过源码安装
 ```bash
@@ -541,9 +572,9 @@ OCR 默认启用 `onnx_ops`，公式 ONNX 路径也已接入内置算子库，�
 # 在 Python 中指定 GPU（必须在导入 rapid_doc 之前设置）
 import os
 # 使用默认 GPU（cuda:0）
-os.environ['MINERU_DEVICE_MODE'] = "cuda"
+os.environ['RAPID_DOC_DEVICE_MODE'] = "cuda"
 # 或指定 GPU 编号，例如使用第二块 GPU（cuda:1）
-os.environ['MINERU_DEVICE_MODE'] = "cuda:1"
+os.environ['RAPID_DOC_DEVICE_MODE'] = "cuda:1"
 ```
 #### 使用PaddleOCRVL系列推理
 vl模型的部署，参考[官方文档](https://www.paddleocr.ai/main/version3.x/pipeline_usage/PaddleOCR-VL.html#31-vlm)

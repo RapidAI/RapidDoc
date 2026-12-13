@@ -82,13 +82,20 @@ pip install -e ".[gpu]"
 
 ## GPU Inference
 
+For experimental cross-platform acceleration, install `pip install "rapid-doc[auto]"` in a fresh environment and set `RAPID_DOC_DEVICE_MODE=auto`. On Python 3.11+, this selects DirectML on Windows x64 and standard ORT with the WebGPU plugin on Linux x64/ARM64, Windows ARM64 and Apple Silicon. Other targets use standard ORT where available. Existing CUDA installations can use auto mode without installing another runtime.
+
+Auto mode checks CUDA, DirectML and WebGPU in order and falls back to CPU per model on initialization failure. Explicit GPU selection fails on unavailable providers. SLANet uses CPU decoding, as does FormulaNet with DirectML or WebGPU. Leaving the variable unset preserves the previous defaults.
+
+In auto mode, DirectML and WebGPU sessions compare their first input against CPU. The GPU must pass the output checks and reduce inference time by more than 10%. Short or close trials use the median of three runs. Calibration increases startup time and memory use. Decisions are cached for 30 days in `~/.cache/rapid_doc/calibration`. If the cache cannot be written, the session keeps its decision in memory. Set `RAPID_DOC_CALIBRATION_DIR` to change the directory or `RAPID_DOC_CALIBRATION=0` to skip calibration. CUDA and explicit devices skip calibration. Inference errors after calibration are not retried.
+
 Set the device before importing `rapid_doc`:
 
 ```python
 import os
 
-os.environ["MINERU_DEVICE_MODE"] = "cuda"    # cuda:0
-# os.environ["MINERU_DEVICE_MODE"] = "cuda:1"
+# Falls back to MINERU_DEVICE_MODE if RAPID_DOC_DEVICE_MODE is unset or blank.
+os.environ["RAPID_DOC_DEVICE_MODE"] = "cuda"    # cuda:0
+# os.environ["RAPID_DOC_DEVICE_MODE"] = "cuda:1"
 ```
 
 The GPU extra installs `onnxruntime-gpu` within the project dependency constraint (currently `<=1.23.0`). Match CUDA/cuDNN to the [CUDA Execution Provider requirements](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements). Default OCR and formula inference use ONNX Runtime and do not require switching to Torch.

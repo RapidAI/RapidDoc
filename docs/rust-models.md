@@ -1,5 +1,69 @@
 # Rust 模型下载与目录
 
+## 设备选择（源码版）
+
+Rust、C、Java、Go、Node.js 共用 SDK 的 `device` 字段。未指定时依次读取 `RAPID_DOC_DEVICE_MODE`、`MINERU_DEVICE_MODE`，默认 `cpu`。Python 绑定可在创建引擎前设置同名环境变量。
+
+| device | 所需运行库 |
+| --- | --- |
+| `cpu` | ONNX Runtime 1.23+ |
+| `cuda` 或 `cuda:0` | 启用 cuda 特性的构建、GPU ORT、CUDA/cuDNN。优化图还需要对应算子库 |
+| `dml` 或 `dml:0` | Windows DirectML 运行库和兼容的显卡驱动 |
+| `webgpu` | 支持插件的 ORT 和 WebGPU 动态库，已测试 1.32.0 + 0.6.0 |
+| `auto` | 检查当前运行库的 CUDA、DirectML 支持，再查找 WebGPU 插件，否则使用 CPU |
+
+已发布的 CPU 平台包不会自动下载 GPU 运行库。可通过 `RAPIDDOC_ONNXRUNTIME_LIBRARY` 指定 ORT 动态库，WebGPU 插件放在其同目录或通过 `RAPIDDOC_WEBGPU_LIBRARY` 指定。也支持 Python 的 `onnxruntime/capi` 和同级包 `onnxruntime_ep_webgpu`。同一进程只能加载一套 ORT，切换运行库需要重启进程。
+
+内置 PP-FormulaNet Plus（S/M/L）和 SLANet Plus 在 DirectML 和 WebGPU 下使用 GPU 编码、CPU 循环解码。拆分只针对校验值匹配的模型，不修改磁盘上的 ONNX 文件。
+
+仅 `auto` 允许初始化失败时回退 CPU。显式设置 CPU 专用会话参数时，自动模式使用 CPU。自动选中的 DirectML 和 WebGPU 会话会对首个实际输入进行输出对照，再各计时一次。任一耗时低于 5 ms，或 GPU 耗时在 CPU 的 65% 到 125% 之间时，再各测两次取中位数。耗时降低超过 10% 才保留 GPU。PP-DocLayoutV4 使用解码后的检测框、类别、顺序、方向、置信度和多边形校验，空白页推迟决定。首次校准需要额外 CPU 会话，DirectML 回退后仍保留原会话以避免影响其他模型。
+
+选型结果默认保存到 `~/.cache/rapid_doc/calibration/`，可用 `RAPID_DOC_CALIBRATION_DIR` 指定目录。Rust 与 Python 使用独立的缓存文件，有效期 30 天。Rust 只保存 CPU 或 GPU 选择，不保存文档或模型输出。运行库、硬件、模型哈希和线程配置参与缓存键计算。目录不可写时继续在当前会话复用结果，缓存损坏或过期时重新校准。设置 `RAPID_DOC_CALIBRATION=0` 可跳过校准和缓存读写。
+
+### 原生 SDK 的默认运行库（下一版）
+
+普通用户直接引用对应语言依赖即可，不需要安装 Python 或执行下面的安装脚本。Windows x64 包含 DirectML 1.24.4，Linux x64/ARM64、Windows ARM64 和 macOS ARM64 包含 ORT 1.32.0 与 WebGPU 0.6.0，macOS Intel 保留 CPU。运行时设置 `device="auto"` 才启用自动选型。CUDA 仍单独分发。
+
+Java 和 Node.js 由包管理器引入平台包。Go 在首次创建引擎时、Rust 在 Cargo 构建时，按发布版内置的 SHA-256 下载并校验对应平台 ZIP，包含 ORT、PDFium 和 GEOS。首次获取需要联网，后续可以复用缓存。该机制仅对包含发布哈希的新版本生效，已发布的 0.1.1 不变。
+
+### 可选的外部运行库（开发、离线准备或替换默认后端）
+
+从源码仓库运行以下命令准备一份独立的运行库，Rust、Java、Go 和 Node.js 可共用。安装工具使用当前平台上的 Python 和 pip 下载二进制 wheel，应用运行时无需启动 Python。建议使用 Python 3.12。输出目录必须尚不存在，安装不会替换当前 Python 环境里的 ORT。
+
+```powershell
+python scripts/release/install_ort.py auto --output D:\runtime\rapid-ort
+$env:RAPIDDOC_RUNTIME_DIR = 'D:\runtime\rapid-ort'
+$env:RAPID_DOC_DEVICE_MODE = 'auto'
+```
+
+```bash
+python3 scripts/release/install_ort.py auto --output "$HOME/rapid-ort"
+export RAPIDDOC_RUNTIME_DIR="$HOME/rapid-ort"
+export RAPID_DOC_DEVICE_MODE=auto
+```
+
+安装命令的 `auto` 按平台选包，Windows x64 选择 DirectML 1.24.4，Windows ARM64、Linux x64/ARM64 和 macOS ARM64 选择 ORT 1.32.0 与 WebGPU 0.6.0，具体取决于对应 wheel 是否可用。也可以指定 `directml` 或 `webgpu`，离线安装追加 `--wheel-dir 目录`。工具只准备 ORT 和对应提供程序，仍需安装各语言 SDK。应用启动后的 `auto` 才会根据设备和实际模型耗时选择后端。CUDA 继续使用单独的 SDK 包。
+
+在启动应用前设置 `RAPIDDOC_RUNTIME_DIR`，可指向运行库目录、含 `lib` 的 ORT 解压目录，或含 `onnxruntime/capi` 的环境目录。SDK 优先使用显式动态库路径，其次是调用方配置的目录、环境变量目录和随包运行库。只使用可信目录。选择 `auto` 不会下载 CUDA。Node.js 在未指定外部运行库时还会查找已安装的对应 CUDA 平台包。
+
+```powershell
+$env:RAPIDDOC_RUNTIME_DIR = 'D:\runtime\directml'
+$env:RAPID_DOC_DEVICE_MODE = 'auto'
+```
+
+Windows x64 的部分 JDK 会优先加载自带的旧版 MSVC。实测 Oracle JDK 17.0.12 的 MSVC 14.36 与外部 ORT 1.32.0 存在崩溃风险。SDK 对已复现的二进制组合提前报错。Microsoft JDK 21.0.7 已通过 DirectML 和 WebGPU 抽查。如需继续使用旧 JDK，可在装有 Visual Studio C++ Redistributable 源文件的构建机上生成独立目录。以下两条命令选一条执行，输出目录必须尚不存在。
+
+```powershell
+# onnxruntime-directml 1.24.4
+python scripts/migration/windows_ort_bundle.py --accelerator dml --ort-directory D:\dml\Lib\site-packages\onnxruntime\capi --output D:\runtime\directml
+# onnxruntime 1.32.0 和同一环境中的 onnxruntime-ep-webgpu 0.6.0
+python scripts/migration/windows_ort_bundle.py --accelerator webgpu --ort-directory D:\wg\Lib\site-packages\onnxruntime\capi --output D:\runtime\webgpu
+```
+
+将 `RAPIDDOC_RUNTIME_DIR` 指向生成的目录，清除指向旧 DLL 的 `RAPIDDOC_ONNXRUNTIME_LIBRARY` 和 `RAPIDDOC_WEBGPU_LIBRARY` 后重启。工具只移除 ORT 和 WebGPU 插件副本的嵌入式激活清单，校验代码段并记录来源哈希。副本不再保留原厂签名，原始 DLL、系统和 JDK 均不改动。此工具用于本地部署，不会将这些库放入 Python 通用 wheel。
+
+## 模型文件
+
 模型清单位于 `rust/rapiddoc-inference/models.json`，编译进 Rust 公共推理库。
 模型查找、流式下载、SHA256 校验及失败清理由 Rust 完成，Python 仅传递参数。
 
