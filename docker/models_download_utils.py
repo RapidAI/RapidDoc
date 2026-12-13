@@ -22,10 +22,10 @@ def default_download(mineru_models_dir, models_pkg, configs_pkg):
     model_map = read_yaml(default_models_yaml)
 
     for model_name, model_info in model_map.items():
-        if model_name in ['unitable']:
+        if isinstance(model_info.get('SHA256'), DictConfig):
             # multi_models
             model_root_dir = model_info["model_dir_or_path"]
-            save_model_dir = model_dir / Path(model_root_dir).name
+            save_model_dir = model_dir / model_info.get('cache_subdir', Path(model_root_dir).name)
             for file_name, sha256 in model_info["SHA256"].items():
                 save_path = save_model_dir / file_name
 

@@ -62,3 +62,5 @@ def test_complete_download_entry_accepts_current_configs(downloader, monkeypatch
     assert downloader.download_pipeline_models() is True
     assert any(c.file_url.endswith('ch_ppocr_mobile_v2.0_cls_mobile.onnx') for c in calls)
     assert any(c.file_url.endswith('unet.onnx') for c in calls)
+    for name in ('eyes_splitter.onnx', 'head.onnx'):
+        assert any(c.save_path == tmp_path / 'lynxtsr' / name and len(c.sha256) == 64 for c in calls)
