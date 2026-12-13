@@ -267,7 +267,7 @@ test(
   },
 );
 test(
-  "CPU OCR sessions match the existing Java/Go reference",
+  "CPU OCR sessions match the shared reference",
   native,
   async () => {
     const e = engine({
@@ -297,7 +297,7 @@ test(
         fs.readFileSync(
           path.join(
             root,
-            "build/runtime-compatibility/microsoft21-sxs-model-output.json",
+            "tests/fixtures/cpu_ocr_expected.json",
           ),
         ),
       );

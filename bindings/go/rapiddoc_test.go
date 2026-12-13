@@ -211,7 +211,7 @@ func TestCPUOCRAndSessions(t *testing.T) {
 	if err != nil || len(roles) != 2 {
 		t.Fatal(roles, err)
 	}
-	data, err := os.ReadFile(filepath.Join(root, "build/runtime-compatibility/microsoft21-sxs-model-output.json"))
+	data, err := os.ReadFile(filepath.Join(root, "tests/fixtures/cpu_ocr_expected.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

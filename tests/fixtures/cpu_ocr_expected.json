@@ -1,0 +1,1341 @@
+{
+  "pdf_scan.pdf": {
+    "markdown": "Scanned page 123",
+    "middle_json": {
+      "_backend": "pipeline",
+      "_version_name": "0.9.11",
+      "pdf_info": [
+        {
+          "discarded_blocks": [],
+          "page_idx": 0,
+          "page_size": [
+            400,
+            400
+          ],
+          "para_blocks": [
+            {
+              "bbox": [
+                0,
+                0,
+                400.32,
+                400.32
+              ],
+              "bbox_fs": [
+                17.64,
+                17.64,
+                108.72,
+                34.92
+              ],
+              "index": 0,
+              "lines": [
+                {
+                  "bbox": [
+                    17.64,
+                    17.64,
+                    108.72,
+                    34.92
+                  ],
+                  "index": 1,
+                  "spans": [
+                    {
+                      "bbox": [
+                        17.64,
+                        17.64,
+                        108.72,
+                        34.92
+                      ],
+                      "content": "Scanned page 123",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 0,
+                      "polygon_points": null,
+                      "score": 0.993,
+                      "type": "text"
+                    }
+                  ]
+                }
+              ],
+              "original_label": "text",
+              "original_order": 0,
+              "polygon_points": null,
+              "type": "text"
+            }
+          ],
+          "preproc_blocks": [
+            {
+              "bbox": [
+                0,
+                0,
+                400.32,
+                400.32
+              ],
+              "index": 0,
+              "lines": [
+                {
+                  "bbox": [
+                    17.64,
+                    17.64,
+                    108.72,
+                    34.92
+                  ],
+                  "index": 1,
+                  "spans": [
+                    {
+                      "bbox": [
+                        17.64,
+                        17.64,
+                        108.72,
+                        34.92
+                      ],
+                      "content": "Scanned page 123",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 0,
+                      "polygon_points": null,
+                      "score": 0.993,
+                      "type": "text"
+                    }
+                  ]
+                }
+              ],
+              "original_label": "text",
+              "original_order": 0,
+              "polygon_points": null,
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    "content_list_json": [
+      {
+        "bbox": [
+          0,
+          0,
+          1000,
+          1000
+        ],
+        "page_idx": 0,
+        "text": "Scanned page 123",
+        "type": "text"
+      }
+    ]
+  },
+  "pdf_mixed.pdf": {
+    "markdown": "Left row 0  \nLeft row 1  \nLeft row 2  \nLeft row 3  \nLeft row 4\n\n![](images/f18a23159725a8e795458fd59f39a6d57dece6edb026648d3034580fc67ab9cf.png)\n\nRight row 0  \nRight row 1  \nRight row 2  \nRight row 3  \nRight row 4\n\nRottd ttext\n\nScanned page 123\n\nText after scanned page",
+    "middle_json": {
+      "_backend": "pipeline",
+      "_version_name": "0.9.11",
+      "pdf_info": [
+        {
+          "discarded_blocks": [],
+          "page_idx": 0,
+          "page_size": [
+            400,
+            400
+          ],
+          "para_blocks": [
+            {
+              "bbox": [
+                20.01,
+                19.21,
+                72.85,
+                96.47
+              ],
+              "bbox_fs": [
+                16.92,
+                18.36,
+                74.88,
+                97.2
+              ],
+              "index": 0,
+              "lines": [
+                {
+                  "bbox": [
+                    17.28,
+                    18.36,
+                    74.16,
+                    32.4
+                  ],
+                  "index": 1,
+                  "is_list_start_line": true,
+                  "spans": [
+                    {
+                      "bbox": [
+                        17.28,
+                        18.36,
+                        74.16,
+                        32.4
+                      ],
+                      "content": "Left row 0",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 0,
+                      "polygon_points": null,
+                      "score": 0.999,
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "bbox": [
+                    16.92,
+                    34.2,
+                    74.52,
+                    49.32
+                  ],
+                  "index": 2,
+                  "is_list_start_line": true,
+                  "spans": [
+                    {
+                      "bbox": [
+                        16.92,
+                        34.2,
+                        74.52,
+                        49.32
+                      ],
+                      "content": "Left row 1",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 0,
+                      "polygon_points": null,
+                      "score": 0.998,
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "bbox": [
+                    16.92,
+                    50.04,
+                    74.88,
+                    65.16
+                  ],
+                  "index": 3,
+                  "is_list_start_line": true,
+                  "spans": [
+                    {
+                      "bbox": [
+                        16.92,
+                        50.04,
+                        74.88,
+                        65.16
+                      ],
+                      "content": "Left row 2",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 0,
+                      "polygon_points": null,
+                      "score": 1.0,
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "bbox": [
+                    16.92,
+                    66.24,
+                    74.88,
+                    81.36
+                  ],
+                  "index": 4,
+                  "is_list_start_line": true,
+                  "spans": [
+                    {
+                      "bbox": [
+                        16.92,
+                        66.24,
+                        74.88,
+                        81.36
+                      ],
+                      "content": "Left row 3",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 0,
+                      "polygon_points": null,
+                      "score": 1.0,
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "bbox": [
+                    16.92,
+                    82.08,
+                    74.88,
+                    97.2
+                  ],
+                  "index": 5,
+                  "is_list_start_line": true,
+                  "spans": [
+                    {
+                      "bbox": [
+                        16.92,
+                        82.08,
+                        74.88,
+                        97.2
+                      ],
+                      "content": "Left row 4",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 0,
+                      "polygon_points": null,
+                      "score": 1.0,
+                      "type": "text"
+                    }
+                  ]
+                }
+              ],
+              "original_label": "text",
+              "original_order": 0,
+              "polygon_points": null,
+              "type": "index"
+            },
+            {
+              "bbox": [
+                20.01,
+                199.75,
+                180.14,
+                320.65
+              ],
+              "blocks": [
+                {
+                  "bbox": [
+                    20.01,
+                    199.75,
+                    180.14,
+                    320.65
+                  ],
+                  "group_id": 0,
+                  "index": 1,
+                  "lines": [
+                    {
+                      "bbox": [
+                        20.01,
+                        199.75,
+                        180.14,
+                        320.65
+                      ],
+                      "index": 6,
+                      "spans": [
+                        {
+                          "bbox": [
+                            20.01,
+                            199.75,
+                            180.14,
+                            320.65
+                          ],
+                          "image_path": "f18a23159725a8e795458fd59f39a6d57dece6edb026648d3034580fc67ab9cf.png",
+                          "original_label": "table",
+                          "original_order": 1,
+                          "polygon_points": null,
+                          "score": 1.0,
+                          "type": "table"
+                        }
+                      ]
+                    }
+                  ],
+                  "original_label": "table",
+                  "original_order": 1,
+                  "polygon_points": null,
+                  "type": "table_body",
+                  "virtual_lines": [
+                    {
+                      "bbox": [
+                        20.01,
+                        199.75,
+                        180.14,
+                        217.02142857142857
+                      ],
+                      "spans": []
+                    },
+                    {
+                      "bbox": [
+                        20.01,
+                        217.02142857142857,
+                        180.14,
+                        234.29285714285714
+                      ],
+                      "spans": []
+                    },
+                    {
+                      "bbox": [
+                        20.01,
+                        234.29285714285714,
+                        180.14,
+                        251.56428571428572
+                      ],
+                      "spans": []
+                    },
+                    {
+                      "bbox": [
+                        20.01,
+                        251.56428571428572,
+                        180.14,
+                        268.8357142857143
+                      ],
+                      "spans": []
+                    },
+                    {
+                      "bbox": [
+                        20.01,
+                        268.8357142857143,
+                        180.14,
+                        286.10714285714283
+                      ],
+                      "spans": []
+                    },
+                    {
+                      "bbox": [
+                        20.01,
+                        286.10714285714283,
+                        180.14,
+                        303.3785714285714
+                      ],
+                      "spans": []
+                    },
+                    {
+                      "bbox": [
+                        20.01,
+                        303.3785714285714,
+                        180.14,
+                        320.6499999999999
+                      ],
+                      "spans": []
+                    }
+                  ]
+                }
+              ],
+              "index": 1,
+              "type": "table"
+            },
+            {
+              "bbox": [
+                220.17,
+                19.21,
+                281.02,
+                96.47
+              ],
+              "bbox_fs": [
+                217.8,
+                18.36,
+                282.96,
+                98.64
+              ],
+              "index": 2,
+              "lines": [
+                {
+                  "bbox": [
+                    218.16,
+                    18.36,
+                    282.6,
+                    34.92
+                  ],
+                  "index": 7,
+                  "is_list_start_line": true,
+                  "spans": [
+                    {
+                      "bbox": [
+                        218.16,
+                        18.36,
+                        282.6,
+                        34.92
+                      ],
+                      "content": "Right row 0",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 2,
+                      "polygon_points": null,
+                      "score": 0.965,
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "bbox": [
+                    218.16,
+                    34.56,
+                    282.6,
+                    51.12
+                  ],
+                  "index": 8,
+                  "is_list_start_line": true,
+                  "spans": [
+                    {
+                      "bbox": [
+                        218.16,
+                        34.56,
+                        282.6,
+                        51.12
+                      ],
+                      "content": "Right row 1",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 2,
+                      "polygon_points": null,
+                      "score": 0.997,
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "bbox": [
+                    218.16,
+                    50.4,
+                    282.96,
+                    66.96
+                  ],
+                  "index": 9,
+                  "is_list_start_line": true,
+                  "spans": [
+                    {
+                      "bbox": [
+                        218.16,
+                        50.4,
+                        282.96,
+                        66.96
+                      ],
+                      "content": "Right row 2",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 2,
+                      "polygon_points": null,
+                      "score": 1.0,
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "bbox": [
+                    218.16,
+                    66.6,
+                    282.96,
+                    83.16
+                  ],
+                  "index": 10,
+                  "is_list_start_line": true,
+                  "spans": [
+                    {
+                      "bbox": [
+                        218.16,
+                        66.6,
+                        282.96,
+                        83.16
+                      ],
+                      "content": "Right row 3",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 2,
+                      "polygon_points": null,
+                      "score": 0.968,
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "bbox": [
+                    217.8,
+                    82.44,
+                    282.96,
+                    98.64
+                  ],
+                  "index": 11,
+                  "is_list_start_line": true,
+                  "spans": [
+                    {
+                      "bbox": [
+                        217.8,
+                        82.44,
+                        282.96,
+                        98.64
+                      ],
+                      "content": "Right row 4",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 2,
+                      "polygon_points": null,
+                      "score": 1.0,
+                      "type": "text"
+                    }
+                  ]
+                }
+              ],
+              "original_label": "text",
+              "original_order": 2,
+              "polygon_points": null,
+              "type": "index"
+            },
+            {
+              "bbox": [
+                341.87,
+                255.4,
+                350.28,
+                319.45
+              ],
+              "bbox_fs": [
+                339.48,
+                253.08,
+                352.08,
+                321.12
+              ],
+              "index": 3,
+              "lines": [
+                {
+                  "bbox": [
+                    339.48,
+                    253.08,
+                    352.08,
+                    321.12
+                  ],
+                  "index": 12,
+                  "spans": [
+                    {
+                      "bbox": [
+                        339.48,
+                        253.08,
+                        352.08,
+                        321.12
+                      ],
+                      "content": "Rottd ttext",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 3,
+                      "polygon_points": null,
+                      "score": 0.718,
+                      "type": "text"
+                    }
+                  ]
+                }
+              ],
+              "original_label": "text",
+              "original_order": 3,
+              "polygon_points": null,
+              "type": "text"
+            }
+          ],
+          "preproc_blocks": [
+            {
+              "bbox": [
+                20.01,
+                19.21,
+                72.85,
+                96.47
+              ],
+              "index": 0,
+              "lines": [
+                {
+                  "bbox": [
+                    17.28,
+                    18.36,
+                    74.16,
+                    32.4
+                  ],
+                  "index": 1,
+                  "spans": [
+                    {
+                      "bbox": [
+                        17.28,
+                        18.36,
+                        74.16,
+                        32.4
+                      ],
+                      "content": "Left row 0",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 0,
+                      "polygon_points": null,
+                      "score": 0.999,
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "bbox": [
+                    16.92,
+                    34.2,
+                    74.52,
+                    49.32
+                  ],
+                  "index": 2,
+                  "spans": [
+                    {
+                      "bbox": [
+                        16.92,
+                        34.2,
+                        74.52,
+                        49.32
+                      ],
+                      "content": "Left row 1",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 0,
+                      "polygon_points": null,
+                      "score": 0.998,
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "bbox": [
+                    16.92,
+                    50.04,
+                    74.88,
+                    65.16
+                  ],
+                  "index": 3,
+                  "spans": [
+                    {
+                      "bbox": [
+                        16.92,
+                        50.04,
+                        74.88,
+                        65.16
+                      ],
+                      "content": "Left row 2",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 0,
+                      "polygon_points": null,
+                      "score": 1.0,
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "bbox": [
+                    16.92,
+                    66.24,
+                    74.88,
+                    81.36
+                  ],
+                  "index": 4,
+                  "spans": [
+                    {
+                      "bbox": [
+                        16.92,
+                        66.24,
+                        74.88,
+                        81.36
+                      ],
+                      "content": "Left row 3",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 0,
+                      "polygon_points": null,
+                      "score": 1.0,
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "bbox": [
+                    16.92,
+                    82.08,
+                    74.88,
+                    97.2
+                  ],
+                  "index": 5,
+                  "spans": [
+                    {
+                      "bbox": [
+                        16.92,
+                        82.08,
+                        74.88,
+                        97.2
+                      ],
+                      "content": "Left row 4",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 0,
+                      "polygon_points": null,
+                      "score": 1.0,
+                      "type": "text"
+                    }
+                  ]
+                }
+              ],
+              "original_label": "text",
+              "original_order": 0,
+              "polygon_points": null,
+              "type": "text"
+            },
+            {
+              "bbox": [
+                20.01,
+                199.75,
+                180.14,
+                320.65
+              ],
+              "blocks": [
+                {
+                  "bbox": [
+                    20.01,
+                    199.75,
+                    180.14,
+                    320.65
+                  ],
+                  "group_id": 0,
+                  "index": 1,
+                  "lines": [
+                    {
+                      "bbox": [
+                        20.01,
+                        199.75,
+                        180.14,
+                        320.65
+                      ],
+                      "index": 6,
+                      "spans": [
+                        {
+                          "bbox": [
+                            20.01,
+                            199.75,
+                            180.14,
+                            320.65
+                          ],
+                          "image_path": "f18a23159725a8e795458fd59f39a6d57dece6edb026648d3034580fc67ab9cf.png",
+                          "original_label": "table",
+                          "original_order": 1,
+                          "polygon_points": null,
+                          "score": 1.0,
+                          "type": "table"
+                        }
+                      ]
+                    }
+                  ],
+                  "original_label": "table",
+                  "original_order": 1,
+                  "polygon_points": null,
+                  "type": "table_body",
+                  "virtual_lines": [
+                    {
+                      "bbox": [
+                        20.01,
+                        199.75,
+                        180.14,
+                        217.02142857142857
+                      ],
+                      "spans": []
+                    },
+                    {
+                      "bbox": [
+                        20.01,
+                        217.02142857142857,
+                        180.14,
+                        234.29285714285714
+                      ],
+                      "spans": []
+                    },
+                    {
+                      "bbox": [
+                        20.01,
+                        234.29285714285714,
+                        180.14,
+                        251.56428571428572
+                      ],
+                      "spans": []
+                    },
+                    {
+                      "bbox": [
+                        20.01,
+                        251.56428571428572,
+                        180.14,
+                        268.8357142857143
+                      ],
+                      "spans": []
+                    },
+                    {
+                      "bbox": [
+                        20.01,
+                        268.8357142857143,
+                        180.14,
+                        286.10714285714283
+                      ],
+                      "spans": []
+                    },
+                    {
+                      "bbox": [
+                        20.01,
+                        286.10714285714283,
+                        180.14,
+                        303.3785714285714
+                      ],
+                      "spans": []
+                    },
+                    {
+                      "bbox": [
+                        20.01,
+                        303.3785714285714,
+                        180.14,
+                        320.6499999999999
+                      ],
+                      "spans": []
+                    }
+                  ]
+                }
+              ],
+              "index": 1,
+              "type": "table"
+            },
+            {
+              "bbox": [
+                220.17,
+                19.21,
+                281.02,
+                96.47
+              ],
+              "index": 2,
+              "lines": [
+                {
+                  "bbox": [
+                    218.16,
+                    18.36,
+                    282.6,
+                    34.92
+                  ],
+                  "index": 7,
+                  "spans": [
+                    {
+                      "bbox": [
+                        218.16,
+                        18.36,
+                        282.6,
+                        34.92
+                      ],
+                      "content": "Right row 0",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 2,
+                      "polygon_points": null,
+                      "score": 0.965,
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "bbox": [
+                    218.16,
+                    34.56,
+                    282.6,
+                    51.12
+                  ],
+                  "index": 8,
+                  "spans": [
+                    {
+                      "bbox": [
+                        218.16,
+                        34.56,
+                        282.6,
+                        51.12
+                      ],
+                      "content": "Right row 1",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 2,
+                      "polygon_points": null,
+                      "score": 0.997,
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "bbox": [
+                    218.16,
+                    50.4,
+                    282.96,
+                    66.96
+                  ],
+                  "index": 9,
+                  "spans": [
+                    {
+                      "bbox": [
+                        218.16,
+                        50.4,
+                        282.96,
+                        66.96
+                      ],
+                      "content": "Right row 2",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 2,
+                      "polygon_points": null,
+                      "score": 1.0,
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "bbox": [
+                    218.16,
+                    66.6,
+                    282.96,
+                    83.16
+                  ],
+                  "index": 10,
+                  "spans": [
+                    {
+                      "bbox": [
+                        218.16,
+                        66.6,
+                        282.96,
+                        83.16
+                      ],
+                      "content": "Right row 3",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 2,
+                      "polygon_points": null,
+                      "score": 0.968,
+                      "type": "text"
+                    }
+                  ]
+                },
+                {
+                  "bbox": [
+                    217.8,
+                    82.44,
+                    282.96,
+                    98.64
+                  ],
+                  "index": 11,
+                  "spans": [
+                    {
+                      "bbox": [
+                        217.8,
+                        82.44,
+                        282.96,
+                        98.64
+                      ],
+                      "content": "Right row 4",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 2,
+                      "polygon_points": null,
+                      "score": 1.0,
+                      "type": "text"
+                    }
+                  ]
+                }
+              ],
+              "original_label": "text",
+              "original_order": 2,
+              "polygon_points": null,
+              "type": "text"
+            },
+            {
+              "bbox": [
+                341.87,
+                255.4,
+                350.28,
+                319.45
+              ],
+              "index": 3,
+              "lines": [
+                {
+                  "bbox": [
+                    339.48,
+                    253.08,
+                    352.08,
+                    321.12
+                  ],
+                  "index": 12,
+                  "spans": [
+                    {
+                      "bbox": [
+                        339.48,
+                        253.08,
+                        352.08,
+                        321.12
+                      ],
+                      "content": "Rottd ttext",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 3,
+                      "polygon_points": null,
+                      "score": 0.718,
+                      "type": "text"
+                    }
+                  ]
+                }
+              ],
+              "original_label": "text",
+              "original_order": 3,
+              "polygon_points": null,
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 1,
+          "page_size": [
+            400,
+            400
+          ],
+          "para_blocks": [
+            {
+              "bbox": [
+                0,
+                0,
+                400.32,
+                400.32
+              ],
+              "bbox_fs": [
+                17.64,
+                17.64,
+                108.72,
+                34.92
+              ],
+              "index": 0,
+              "lines": [
+                {
+                  "bbox": [
+                    17.64,
+                    17.64,
+                    108.72,
+                    34.92
+                  ],
+                  "index": 1,
+                  "spans": [
+                    {
+                      "bbox": [
+                        17.64,
+                        17.64,
+                        108.72,
+                        34.92
+                      ],
+                      "content": "Scanned page 123",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 0,
+                      "polygon_points": null,
+                      "score": 0.993,
+                      "type": "text"
+                    }
+                  ]
+                }
+              ],
+              "original_label": "text",
+              "original_order": 0,
+              "polygon_points": null,
+              "type": "text"
+            }
+          ],
+          "preproc_blocks": [
+            {
+              "bbox": [
+                0,
+                0,
+                400.32,
+                400.32
+              ],
+              "index": 0,
+              "lines": [
+                {
+                  "bbox": [
+                    17.64,
+                    17.64,
+                    108.72,
+                    34.92
+                  ],
+                  "index": 1,
+                  "spans": [
+                    {
+                      "bbox": [
+                        17.64,
+                        17.64,
+                        108.72,
+                        34.92
+                      ],
+                      "content": "Scanned page 123",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 0,
+                      "polygon_points": null,
+                      "score": 0.993,
+                      "type": "text"
+                    }
+                  ]
+                }
+              ],
+              "original_label": "text",
+              "original_order": 0,
+              "polygon_points": null,
+              "type": "text"
+            }
+          ]
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 2,
+          "page_size": [
+            400,
+            400
+          ],
+          "para_blocks": [
+            {
+              "bbox": [
+                20.01,
+                29.22,
+                149.71,
+                42.43
+              ],
+              "bbox_fs": [
+                18.36,
+                28.8,
+                150.48,
+                43.56
+              ],
+              "index": 0,
+              "lines": [
+                {
+                  "bbox": [
+                    18.36,
+                    28.8,
+                    150.48,
+                    43.56
+                  ],
+                  "index": 1,
+                  "spans": [
+                    {
+                      "bbox": [
+                        18.36,
+                        28.8,
+                        150.48,
+                        43.56
+                      ],
+                      "content": "Text after scanned page",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 0,
+                      "polygon_points": null,
+                      "score": 1.0,
+                      "type": "text"
+                    }
+                  ]
+                }
+              ],
+              "original_label": "text",
+              "original_order": 0,
+              "polygon_points": null,
+              "type": "text"
+            }
+          ],
+          "preproc_blocks": [
+            {
+              "bbox": [
+                20.01,
+                29.22,
+                149.71,
+                42.43
+              ],
+              "index": 0,
+              "lines": [
+                {
+                  "bbox": [
+                    18.36,
+                    28.8,
+                    150.48,
+                    43.56
+                  ],
+                  "index": 1,
+                  "spans": [
+                    {
+                      "bbox": [
+                        18.36,
+                        28.8,
+                        150.48,
+                        43.56
+                      ],
+                      "content": "Text after scanned page",
+                      "native_text_region": true,
+                      "original_label": "text",
+                      "original_order": 0,
+                      "polygon_points": null,
+                      "score": 1.0,
+                      "type": "text"
+                    }
+                  ]
+                }
+              ],
+              "original_label": "text",
+              "original_order": 0,
+              "polygon_points": null,
+              "type": "text"
+            }
+          ]
+        }
+      ]
+    },
+    "content_list_json": [
+      {
+        "bbox": [
+          50,
+          48,
+          182,
+          241
+        ],
+        "page_idx": 0,
+        "text": "Left row 0  \nLeft row 1  \nLeft row 2  \nLeft row 3  \nLeft row 4",
+        "type": "text"
+      },
+      {
+        "bbox": [
+          50,
+          499,
+          450,
+          801
+        ],
+        "img_path": "images/f18a23159725a8e795458fd59f39a6d57dece6edb026648d3034580fc67ab9cf.png",
+        "page_idx": 0,
+        "table_caption": [],
+        "table_footnote": [],
+        "type": "table"
+      },
+      {
+        "bbox": [
+          550,
+          48,
+          702,
+          241
+        ],
+        "page_idx": 0,
+        "text": "Right row 0  \nRight row 1  \nRight row 2  \nRight row 3  \nRight row 4",
+        "type": "text"
+      },
+      {
+        "bbox": [
+          854,
+          638,
+          875,
+          798
+        ],
+        "page_idx": 0,
+        "text": "Rottd ttext",
+        "type": "text"
+      },
+      {
+        "bbox": [
+          0,
+          0,
+          1000,
+          1000
+        ],
+        "page_idx": 1,
+        "text": "Scanned page 123",
+        "type": "text"
+      },
+      {
+        "bbox": [
+          50,
+          73,
+          374,
+          106
+        ],
+        "page_idx": 2,
+        "text": "Text after scanned page",
+        "type": "text"
+      }
+    ]
+  }
+}
