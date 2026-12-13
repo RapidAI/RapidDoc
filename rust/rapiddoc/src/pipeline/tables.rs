@@ -363,16 +363,18 @@ impl Engine {
                 .to_owned();
             if label == "0"
                 && matches!(prediction["rotation_degrees"].as_u64(), Some(90 | 270))
-                && prediction["score"].as_f64().unwrap_or_default() >= 0.7
-                && prediction["margin"].as_f64().unwrap_or_default() >= 0.4
+                && prediction["score"].as_f64().unwrap_or_default() >= 0.6
+                && prediction["margin"].as_f64().unwrap_or_default() >= 0.2
             {
                 let model_label = if prediction["rotation_degrees"] == 90 {
                     "90"
                 } else {
                     "270"
                 };
+                let require_vertical = prediction["score"].as_f64().unwrap_or_default() < 0.7
+                    || prediction["margin"].as_f64().unwrap_or_default() < 0.4;
                 label = self
-                    .verify_table_direction(png, &boxes, model_label, resolve)?
+                    .verify_table_direction(png, &boxes, model_label, require_vertical, resolve)?
                     .into();
             }
         }
@@ -433,10 +435,12 @@ impl Engine {
         png: &[u8],
         boxes: &Value,
         label: &str,
+        require_vertical: bool,
         resolve: &mut Resolver<'_>,
     ) -> Result<&'static str, Error> {
         use rapiddoc_inference::{crop::PipelineImage, recognition_batch::Image};
         let boxes: Vec<[[f32; 2]; 4]> = serde_json::from_value(boxes.clone()).map_err(error)?;
+        let total = boxes.len();
         let length = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
         let mut candidates: Vec<_> = boxes
             .into_iter()
@@ -446,7 +450,9 @@ impl Engine {
                 (w >= 2. && h >= 1.4 * w && h <= 10. * w).then_some((h / w, q))
             })
             .collect();
-        if candidates.len() < 2 {
+        if candidates.len() < 2
+            || (require_vertical && (candidates.len() < 8 || 3 * candidates.len() < 2 * total))
+        {
             return Ok("0");
         }
         candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
