@@ -64,7 +64,7 @@ def main():
     parser.add_argument(
         "--crt-dir",
         type=Path,
-        help="Windows x64 Visual Studio CRT 14.51 redist directory; otherwise auto-discovered",
+        help="Windows Visual Studio CRT redist directory; otherwise auto-discovered",
     )
     parser.add_argument(
         "--external-ort",

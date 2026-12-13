@@ -165,9 +165,9 @@ def bundle_files(ort_directory, crt_directory=None, signer=None, *, accelerator=
     if "system32" in (part.lower() for part in crt.parts):
         raise RuntimeError("Use the Visual Studio redistributable source, not System32")
     crt_version = file_version(crt / "msvcp140.dll")
-    # The Windows Arm runner ships VS 2022 (14.44); x64 retains its tested 14.51
-    # baseline. Native installation/inference checks run before keeping artifacts.
-    supported_crt = {(14, 44), (14, 51)} if architecture == "aarch64" else {(14, 51)}
+    supported_crt = {(14, 51), (14, 52)}
+    if architecture == "aarch64":
+        supported_crt.add((14, 44))
     if crt_version[:2] not in supported_crt:
         raise RuntimeError(f"Unsupported private CRT version for {architecture}: {crt_version}")
     files = {}
