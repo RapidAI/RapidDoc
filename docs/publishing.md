@@ -7,7 +7,7 @@
 3. 发布 GitHub 产物时通过 `source_run_id` 复用上述构建。公开 SDK Release 后再发布 Rust crate 并验收 Go，草稿中的 ZIP 无法供普通用户下载。Java 和 npm 的平台包已包含运行库。
 
 SDK `0.1.1` 已完成六平台验证，并已发布 Python、Java、Go/GitHub 和 Rust 渠道。
-原 Python `rapid-doc` 保持独立版本 `0.9.12` 及现有 `publish_whl.yml`。
+原 Python `rapid-doc` 使用 [rapid_doc/version.py](../rapid_doc/version.py) 中的独立版本号，通过 `publish_whl.yml` 发布。
 
 ## 当前发布状态（2026-11-06）
 

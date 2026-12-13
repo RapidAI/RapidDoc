@@ -11,8 +11,8 @@ Dockerfile 已移除本机 LibreOffice，六种 Office 格式（DOC/DOCX、XLS/X
 ### 执行构建命令
 
 ```bash
-# 在项目根目录执行。构建当前架构，在 docker/.env 设置 RAPID_DOC_VERSION=0.9.12 即可供 Compose 使用
-docker build -f docker/Dockerfile -t hzkitty/rapid-doc:0.9.12 .
+# 在项目根目录执行。构建当前架构，在 docker/.env 设置 RAPID_DOC_VERSION=0.9.13 即可供 Compose 使用
+docker build -f docker/Dockerfile -t hzkitty/rapid-doc:0.9.13 .
 
 # 如默认构建器报 exec format error，创建独立构建器并在后续 buildx 命令中指定它
 # docker buildx create --name rapid-builder --driver docker-container --bootstrap
