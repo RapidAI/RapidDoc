@@ -4,14 +4,7 @@ import os
 
 from loguru import logger
 
-from rapid_doc.utils.device_env import device_from_env
-from rapid_doc.utils.model_utils import import_package
-
-try:
-    import torch
-    import torch_npu
-except ImportError:
-    pass
+from rapid_doc.utils.device_env import DEFAULT_DEVICE, device_from_env
 
 
 # 定义配置文件名常量
@@ -77,24 +70,7 @@ def parse_bucket_key(s3_full_path: str):
 
 
 def get_device():
-    device_mode = device_from_env()
-    if device_mode is not None:
-        return device_mode
-    else:
-        torch_ = import_package("torch")
-        if torch_ is None:
-            return "cpu"
-        if torch.cuda.is_available():
-            return "cuda"
-        elif torch.backends.mps.is_available():
-            return "mps"
-        else:
-            try:
-                if torch_npu.npu.is_available():
-                    return "npu"
-            except Exception as e:
-                pass
-        return "cpu"
+    return device_from_env() or DEFAULT_DEVICE
 
 
 def get_formula_enable(formula_enable):

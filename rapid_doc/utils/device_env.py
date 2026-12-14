@@ -2,6 +2,8 @@
 import os
 import re
 
+DEFAULT_DEVICE = "auto"
+
 
 def device_from_env() -> str | None:
     mode = (

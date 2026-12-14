@@ -10,7 +10,7 @@ from ...model.ocr.rapid_ocr import RapidOcrModel
 from ...model.orientation.rapid_orientation_model import RapidOrientationModel
 from ...model.table.rapid_table import RapidTableModel
 from ...model.docvortex_adapter import use_docvortex_table_rules, use_docvortex_ocr_table_rules
-from ...utils.device_env import device_from_env
+from ...utils.device_env import DEFAULT_DEVICE, device_from_env
 from ...utils.hash_utils import make_hashable
 
 def table_model_init(lang=None, ocr_config=None, table_config=None):
@@ -143,7 +143,7 @@ class MineruPipelineModel:
         self.table_config = kwargs.get('table_config')
         self.apply_table = self.table_config.get('enable', True)
         self.lang = kwargs.get('lang', None)
-        self.device = kwargs.get('device', 'cpu')
+        self.device = kwargs.get('device', DEFAULT_DEVICE)
         logger.info(
             'DocAnalysis init, this may take some times......'
         )

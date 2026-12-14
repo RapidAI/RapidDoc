@@ -94,7 +94,7 @@ Python 的 `prepare_image_pdf` 对至少 400 万像素、满足长图比例的�
 
 #### 0、环境变量
 
-推理和模型下载优先读取 `RAPID_DOC_DEVICE_MODE`。未设置、空字符串或仅含空白时，兼容读取 `MINERU_DEVICE_MODE`。两者都没有值时沿用原有默认逻辑。
+推理和模型下载优先读取 `RAPID_DOC_DEVICE_MODE`。未设置、空字符串或仅含空白时，兼容读取 `MINERU_DEVICE_MODE`。两者都没有值时，Python 版（`rapid-doc`）默认使用 `auto`，仍保留显式启用的 ONNX 引擎设备配置。昇腾用户请显式设置 `npu:0`。Rust 绑定（`rapid-doc-rust`）仍默认使用 CPU。
 
 RapidDoc 创建的 CPU 推理会话默认关闭线程忙等，减少等待任务时的 CPU 占用。Python 版可在模型的 `engine_cfg` 中设置 `cpu_spinning=True` 重新开启。外部传入的会话和 RapidOCR 已有的会话沿用原配置。Rust Python 绑定可传入 `RapidDoc(cpu_spinning=True)`。在 `auto` 模式下，该选项只作用于 CPU 会话，不改变 GPU 选择。升级后旧的自动校准缓存会失效，首次使用会重新校准。
 

@@ -33,8 +33,22 @@ def test_auto_extra(system, machine, version, expected):
         assert {str(r.specifier) for r in requirements} >= {"==1.32.0", "==0.6.0"}
 
 
-def test_auto_rebuilds_options_for_cpu(monkeypatch):
-    monkeypatch.setenv("RAPID_DOC_DEVICE_MODE", "auto")
+def test_default_respects_explicit_engine_flags(monkeypatch):
+    monkeypatch.delenv("RAPID_DOC_DEVICE_MODE", raising=False)
+    monkeypatch.delenv("MINERU_DEVICE_MODE", raising=False)
+    assert rt.requested_device({}) == "auto"
+    assert rt.requested_device({"use_cuda": True}) == "cuda"
+    assert rt.requested_device({"use_dml": True}) == "dml"
+    assert rt.requested_device({"use_cann": True}) == "npu"
+
+
+@pytest.mark.parametrize("mode", [None, "auto"])
+def test_auto_rebuilds_options_for_cpu(monkeypatch, mode):
+    monkeypatch.delenv("MINERU_DEVICE_MODE", raising=False)
+    if mode is None:
+        monkeypatch.delenv("RAPID_DOC_DEVICE_MODE", raising=False)
+    else:
+        monkeypatch.setenv("RAPID_DOC_DEVICE_MODE", mode)
     monkeypatch.setattr(rt.ort, "get_available_providers", lambda: [rt.DML, rt.CPU])
     gpu = Mock(side_effect=RuntimeError("driver unavailable"))
     cpu = Mock()

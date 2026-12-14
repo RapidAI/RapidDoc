@@ -9,7 +9,7 @@ import requests
 from tqdm import tqdm
 from loguru import logger
 
-from rapid_doc.utils.device_env import device_from_env
+from rapid_doc.utils.device_env import DEFAULT_DEVICE, device_from_env
 
 
 @dataclass
@@ -35,7 +35,7 @@ class DownloadFile:
 
     @classmethod
     def run(cls, input_params: DownloadFileInput):
-        device_mode = device_from_env() or "cpu"
+        device_mode = device_from_env() or DEFAULT_DEVICE
         if device_mode.startswith('cuda'):
             default_model = GPU_MODEL
         elif device_mode.startswith('npu'):

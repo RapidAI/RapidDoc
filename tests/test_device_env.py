@@ -11,8 +11,8 @@ from rapid_doc.utils import config_reader, download_file
     (None, "cuda:0", "cuda:0"),
     ("", "cuda", "cuda"),
     ("  ", " cuda ", "cuda"),
-    (None, None, "cpu"),
-    ("", " ", "cpu"),
+    (None, None, "auto"),
+    ("", " ", "auto"),
 ])
 def test_device_precedence(monkeypatch, current, legacy, expected):
     for key, value in (("RAPID_DOC_DEVICE_MODE", current), ("MINERU_DEVICE_MODE", legacy)):
@@ -20,7 +20,6 @@ def test_device_precedence(monkeypatch, current, legacy, expected):
             monkeypatch.delenv(key, raising=False)
         else:
             monkeypatch.setenv(key, value)
-    monkeypatch.setattr(config_reader, "import_package", lambda _: None)
     assert config_reader.get_device() == expected
 
 

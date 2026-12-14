@@ -7,7 +7,7 @@ from pathlib import Path
 import onnxruntime as ort
 from loguru import logger
 
-from rapid_doc.utils.device_env import device_from_env
+from rapid_doc.utils.device_env import DEFAULT_DEVICE, device_from_env
 
 CPU = "CPUExecutionProvider"
 CUDA = "CUDAExecutionProvider"
@@ -117,7 +117,7 @@ def requested_device(cfg):
     for flag, name in (("use_cann", "npu"), ("use_dml", "dml"), ("use_cuda", "cuda")):
         if cfg.get(flag):
             return name
-    return "cpu"
+    return DEFAULT_DEVICE
 
 
 def create_model_session(path, options_factory=None, cfg=None, *, cuda_factory=None, device=None,
