@@ -659,6 +659,10 @@ for output in outputs:
 - [RapidOCR](https://github.com/RapidAI/RapidOCR)
 - [LynxTSR](https://github.com/torvexlabs/lynxtsr)
 
+## 友情链接
+
+- [LINUX DO](https://linux.do/)
+
 ## Star History
 
 <a href="https://www.star-history.com/?repos=RapidAI%2FRapidDoc&type=date&legend=top-left">
