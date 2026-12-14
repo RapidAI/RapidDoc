@@ -47,6 +47,14 @@ OFFICE_VIEWER_HEAD = """
 <link rel="stylesheet" href="https://unpkg.com/jit-viewer@1.1.0/dist/iife/jit-viewer.min.css">
 <script src="https://unpkg.com/jit-viewer@1.1.0/dist/iife/jit-viewer.min.js"></script>
 <style>
+  .rapid-doc-markdown-preview {
+    overflow-x: auto;
+  }
+  .rapid-doc-markdown-preview table :is(td, th) {
+    min-width: 3ch;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
   .office-preview-shell {
     display: flex;
     flex-direction: column;
@@ -595,6 +603,7 @@ def main(ctx,
                 with gr.Tabs():
                     with gr.Tab('Markdown rendering'):
                         md = gr.Markdown(label='Markdown rendering', height=1100,
+                                         elem_classes=["rapid-doc-markdown-preview"],
                                          **copy_button_kwargs(gr.Markdown, ["copy"]),
                                          latex_delimiters=latex_delimiters,
                                          line_breaks=True)
