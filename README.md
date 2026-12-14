@@ -10,7 +10,7 @@
 
 **框架基于 [Mineru](https://github.com/opendatalab/MinerU) 二次开发，移除 VLM，专注于 Pipeline 产线下的高效文档解析，在 CPU 上也能保持不错的解析速度。**
 
-**OCR、版面和公式默认采用 PaddleOCR 系列模型，PDF 表格结构默认使用 LynxTSR。默认模型通过 ONNX Runtime 在 CPU 和 CUDA 上运行。**
+**OCR、版面和公式默认采用 PaddleOCR 系列模型，PDF 表格结构默认使用 LynxTSR。默认模型通过 ONNX Runtime 推理，支持 CPU、CUDA、DirectML 和 WebGPU。**
 
 **同时支持自定义OCR、公式、表格模型，需实现 CustomBaseModel 的 batch_predict 方法，目前内置 [PaddleOCRVL](https://www.paddleocr.ai/main/version3.x/pipeline_usage/PaddleOCR-VL.html) 系列模型的集成。**
 
@@ -110,7 +110,7 @@ result = parser("document.pdf")
   - 其余版面模型，使用 PP-StructureV3 阅读顺序恢复算法，基于xycut算法和版面的结果
 
 - **推理方式**
-  - 默认 Pipeline 模型（OCR、版面、公式、表格）使用 ONNX Runtime，CPU/CUDA 按安装的 Runtime 和设备配置运行
+  - 默认 Pipeline 模型（OCR、版面、公式、表格）使用 ONNX Runtime，按安装的 Runtime 和设备配置选择 CUDA、DirectML、WebGPU 或 CPU
   - OCR、公式等模块可显式配置其支持的其他引擎；原生 Office 和 DocVortex 规则解析不使用模型推理
 ---
 
@@ -522,13 +522,11 @@ pip install "rapid-doc[gpu]" -i https://mirrors.aliyun.com/pypi/simple
 
 CPU extra 安装 `onnxruntime`，GPU extra 安装 `onnxruntime-gpu`，用于默认模型的推理，包括 OCR 和公式模型。按运行环境选择一种；GPU extra 不会额外安装 CPU 版 Runtime，也不默认安装 Torch。两个 Runtime 发行包使用同一个 `onnxruntime` 导入名，不要同时安装。
 
-**Python 版跨平台加速（实验性）**
+#### Python 版跨平台加速
 
-在独立环境中安装 `pip install "rapid-doc[auto]"`，源码安装用 `pip install ".[auto]"`。设置环境变量后再创建解析器。
+在独立环境中运行 `pip install "rapid-doc[auto]"`，源码安装用 `pip install ".[auto]"`。原 Python 版当前源码默认使用 `auto`，Rust SDK（含 `rapid-doc-rust`）仍默认使用 CPU。使用 PyPI 版 `0.9.13` 时，请在创建解析器前显式设置 `RAPID_DOC_DEVICE_MODE=auto`。
 
 ```python
-import os
-os.environ["RAPID_DOC_DEVICE_MODE"] = "auto"
 from rapid_doc import RapidDoc
 parser = RapidDoc()
 ```
@@ -539,7 +537,7 @@ parser = RapidDoc()
 | Linux x64/ARM64、Windows ARM64、macOS ARM64，Python 3.11+ | ONNX Runtime 1.32.0 和 WebGPU 插件 0.6.0 |
 | Python 3.10 或其他平台 | 标准 ONNX Runtime，依赖仍须提供对应平台的包 |
 
-安装选项决定依赖，设备变量决定运行时行为。未设置变量时保留原有默认逻辑。`auto` 依次检查 CUDA、DirectML、WebGPU 和 CPU，选择首个候选，按模型验证会话，初始化失败时记录原因并回退 CPU。已装 `[gpu]` 的用户可直接设置 `auto`，无需再装 `[auto]`。
+安装选项决定依赖，设备变量决定运行时行为。`auto` 依次检查 CUDA、DirectML、WebGPU 和 CPU，选择首个候选，按模型验证会话，初始化失败时记录原因并回退 CPU。已装 `[gpu]` 的用户无需再装 `[auto]`。如需固定使用 CPU，请设置 `RAPID_DOC_DEVICE_MODE=cpu`。
 
 `auto` 选中 DirectML 或 WebGPU 时，用每个模型的首次实际输入与 CPU 对照。输出通过一致性检查且耗时降低超过 10% 才使用 GPU。短耗时或差距较小时会复测并取中位数。首次校准会增加时间和内存开销，选择结果缓存 30 天。设置 `RAPID_DOC_CALIBRATION=0` 可跳过校准。显式指定设备和 CUDA 不做校准。校准结束后的推理错误不会自动重试。详见[校准参数](docs/analyze_param.md)。
 
