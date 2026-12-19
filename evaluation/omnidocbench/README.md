@@ -35,6 +35,8 @@ bash evaluation/omnidocbench/omnidocbench-eval.sh /data/OmniDocBench.json /data/
 
 ## V4 + LynxTSR 全量评测
 
+[P2.3 六轮串行速度评测和任务状态](performance_p23.md)
+
 另见 [Python 设备对照](python_providers.md)，包含核显上的 665 个表格裁图和 CUDA 变尺寸回归。
 另见 [Rust 设备对照](rust_providers.md)，包含核显上的整页解析和公式批量测试。
 模型体积、无损压缩和半精度权重对照见[默认模型抽查](model_storage.md)。
