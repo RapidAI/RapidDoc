@@ -107,6 +107,7 @@ struct Path {
 struct Assemble<'c, 'd> {
     context: &'c Context<'d>,
     pub output: Body,
+    layout_breaks: std::collections::HashSet<roxmltree::NodeId>,
     numbering: Numbering,
     list: Vec<Path>,
     index: Vec<Path>,
@@ -347,6 +348,7 @@ impl<'c, 'd> Assemble<'c, 'd> {
         interrupted.retain(|id| levels.get(id).is_some_and(|levels| levels.len() > 1));
         Ok(Self {
             context,
+            layout_breaks: std::collections::HashSet::new(),
             output: Body {
                 pages: vec![vec![]],
                 diagnostics: vec![],
@@ -597,7 +599,12 @@ impl<'c, 'd> Assemble<'c, 'd> {
         tokens: &mut Tokens<impl formulas::Embedded>,
     ) -> Result<()> {
         let f = self.context.paragraph_facts(p)?;
-        let section = p.descendants().any(|n| is_word(n, "sectPr")) && !self.layout_section(p, &f);
+        let has_section = p.descendants().any(|n| is_word(n, "sectPr"));
+        let layout_only = has_section && self.layout_section(p, &f);
+        if layout_only {
+            self.layout_breaks.insert(p.id());
+        }
+        let section = has_section && !layout_only;
         let end = section && p.text() != Some("");
         if section && !end {
             self.output.pages.push(vec![]);
@@ -1048,6 +1055,7 @@ fn convert_impl(source: Source, margins: bool) -> Result<Body> {
     if margins {
         add_margins(
             &mut a.output,
+            &a.layout_breaks,
             body,
             &shared,
             &relationships,
@@ -1120,6 +1128,7 @@ fn is_digit(text: &str) -> bool {
 }
 fn add_margins(
     output: &mut Body,
+    layout_breaks: &std::collections::HashSet<roxmltree::NodeId>,
     body: Node<'_, '_>,
     shared: &Shared<'_>,
     main_relationships: &[Relationship],
@@ -1140,39 +1149,48 @@ fn add_margins(
     } else {
         false
     };
-    let sections = body
-        .children()
-        .filter_map(|n| {
-            if is_word(n, "sectPr") {
-                Some(n)
-            } else if is_word(n, "p") {
-                child(n, "pPr").and_then(|n| child(n, "sectPr"))
-            } else {
-                None
-            }
-        })
-        .collect::<Vec<_>>();
+    // Remember all six definitions, even when a first-page variant is disabled.
+    // A section in a content control contributes definitions but no output page.
+    let mut inherited = BTreeMap::new();
     let mut cached = BTreeMap::<String, Vec<Span>>::new();
-    for (section, sect) in sections.iter().enumerate() {
-        let first = on_off(child(*sect, "titlePg"))?;
-        let mut variants = vec!["default"];
-        if odd_even {
-            variants.push("even");
+    let mut page_index = 0;
+    let mut starts_page = true;
+    for sect in body.descendants().filter(|&n| is_word(n, "sectPr")) {
+        for node in sect.children().filter(|n| n.is_element()) {
+            let name = node.tag_name().name();
+            if matches!(name, "headerReference" | "footerReference") && is_word(node, name) {
+                if let Some(variant @ ("default" | "even" | "first")) = attr(node, "type") {
+                    inherited.insert((name, variant), node);
+                }
+            }
         }
-        if first {
-            variants.push("first");
+        let paragraph = sect
+            .parent()
+            .filter(|&n| is_word(n, "pPr"))
+            .and_then(|n| n.parent())
+            .filter(|&n| is_word(n, "p") && n.parent() == Some(body));
+        if sect.parent() != Some(body) && paragraph.is_none() {
+            continue;
         }
+        // Only the first section on a logical page supplies its margins.
+        let emit = starts_page;
+        starts_page = !paragraph.is_some_and(|p| layout_breaks.contains(&p.id()));
+        if !emit {
+            continue;
+        }
+        let section = page_index;
+        page_index += 1;
+        let first = on_off(child(sect, "titlePg"))?;
         for (reference, kind) in [
             ("headerReference", Kind::Header),
             ("footerReference", Kind::Footer),
         ] {
             let mut seen = BTreeSet::new();
-            for variant in &variants {
-                let reference = sections[..=section].iter().rev().find_map(|s| {
-                    s.children()
-                        .find(|n| is_word(*n, reference) && attr(*n, "type") == Some(*variant))
-                });
-                let Some(reference) = reference else {
+            for (variant, enabled) in [("default", true), ("even", odd_even), ("first", first)] {
+                if !enabled {
+                    continue;
+                }
+                let Some(reference) = inherited.get(&(reference, variant)) else {
                     continue;
                 };
                 let id = reference

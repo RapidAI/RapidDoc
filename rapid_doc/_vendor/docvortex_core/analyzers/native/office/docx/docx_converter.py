@@ -1,9 +1,12 @@
+from copy import deepcopy
 from io import BytesIO
 from typing import Any, BinaryIO, Optional
 
 from docx import Document
 from docx.document import Document as DocxDocument
+from docx.oxml.ns import qn
 from docx.oxml.xmlchemy import BaseOxmlElement
+from docx.section import Section
 from docx.text.paragraph import Paragraph
 from loguru import logger
 from lxml import etree
@@ -52,6 +55,7 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
         self._fallback_docx_bytes: Optional[bytes] = None  # 仅转换期间保留规范化后的原包
         self.docx_obj = None
         self.pages = []
+        self._layout_breaks = set()
         self.cur_page = []
         self._mammoth_tables_html: list = []  # 与正文顶层表格对齐的 mammoth 预解析 HTML，None 表示回退解析
         self._mammoth_table_idx: int = 0  # 当前预解析表格游标
@@ -336,7 +340,9 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
         paragraph_text = self._get_paragraph_text(paragraph)
         is_section_end = False
         has_section_break = element.find(".//w:sectPr", namespaces=DocxConverter._BLIP_NAMESPACES) is not None
-        if has_section_break and not self._is_layout_only_section_break(element):
+        if has_section_break and self._is_layout_only_section_break(element):
+            self._layout_breaks.add(element)
+        elif has_section_break:
             # 如果没有text内容
             if paragraph_text == "":
                 self._start_new_page()
@@ -553,77 +559,59 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
 
         return content_text
 
+    def _header_footer_spans(self, paragraphs: list[Paragraph]) -> list[dict[str, Any]]:
+        """用空格拼接同一页眉或页脚中的非空段落，保留公式和超链接。"""
+        spans: list[dict[str, Any]] = []
+        for paragraph in paragraphs:
+            content = self._process_header_footer_paragraph(paragraph)
+            if not content:
+                continue
+            if spans:
+                append_text_span(spans, " ")
+            extend_inline_spans(spans, content)
+        return spans
+
     def _add_header_footer(self, docx_obj: DocxDocument) -> None:
-        """
-        处理页眉和页脚，按照分节顺序添加到 pages 列表中，过滤掉空字符串和纯数字内容
-        分为整个文档是否启用奇偶页不同和每一节是否启用首页不同两种情况，
-        支持行内公式和超链接，并根据类型去重
-        """
-        is_odd_even_different = docx_obj.settings.odd_and_even_pages_header_footer
-        for sec_idx, section in enumerate(docx_obj.sections):
-            # 用于去重的集合
-            added_headers = set()
-            added_footers = set()
+        """按分节顺序复用最近的显式页眉页脚定义，避免 python-docx 递归回溯继承链。"""
+        definitions = {}
+        cached = {}
+        even = docx_obj.settings.odd_and_even_pages_header_footer
+        # 同一逻辑页使用首节的页眉页脚，后续连续节只更新继承来源。
+        section_indices = {}
+        starts_page = True
+        for section_end in docx_obj.element.sectPr_lst:
+            if starts_page:
+                section_indices[section_end] = len(section_indices)
+            starts_page = section_end.getparent().getparent() not in self._layout_breaks
+        for sect_pr in docx_obj.element.body.iter(qn("w:sectPr")):
+            section = Section(sect_pr, docx_obj.part)
+            sec_idx = section_indices.get(sect_pr)
+            enabled = (True, even, section.different_first_page_header_footer)
+            for block_type, variants in (
+                (BlockType.HEADER, (section.header, section.even_page_header, section.first_page_header)),
+                (BlockType.FOOTER, (section.footer, section.even_page_footer, section.first_page_footer)),
+            ):
+                seen = set()
+                for index, variant in enumerate(variants):
+                    key = (block_type, index)
+                    # 本节未启用的首页定义仍可被后续节继承；显式空定义也会覆盖旧内容。
+                    if not variant.is_linked_to_previous:
+                        definitions[key] = variant
+                        cached.pop(key, None)
+                    if sec_idx is None or not enabled[index] or key not in definitions:
+                        continue
 
-            hdrs = [section.header]
-            if is_odd_even_different:
-                hdrs.append(section.even_page_header)
-            if section.different_first_page_header_footer:
-                hdrs.append(section.first_page_header)
-            for hdr in hdrs:
-                # 处理每个段落，支持公式和超链接
-                processed_parts: list[list[dict[str, Any]]] = []
-                for par in hdr.paragraphs:
-                    content = self._process_header_footer_paragraph(par)
-                    if content:
-                        processed_parts.append(content)
-                spans: list[dict[str, Any]] = []
-                for part in processed_parts:
-                    if spans:
-                        append_text_span(spans, " ")
-                    extend_inline_spans(spans, part)
-                visible = inline_span_plain_text(spans)
-                if spans and not visible.isdigit() and visible not in added_headers:
-                    added_headers.add(visible)
+                    if key not in cached:
+                        spans = self._header_footer_spans(definitions[key].paragraphs)
+                        cached[key] = (spans, inline_span_plain_text(spans))
+                    spans, visible = cached[key]
+                    if not spans or visible.isdigit() or visible in seen:
+                        continue
+                    seen.add(visible)
                     try:
-                        self.pages[sec_idx].append(
-                            {
-                                "type": BlockType.HEADER,
-                                "content": spans,
-                            }
-                        )
+                        self.pages[sec_idx].append({"type": block_type, "content": deepcopy(spans)})
                     except IndexError:
-                        logger.error("Section index out of range when adding header.")
-
-            ftrs = [section.footer]
-            if is_odd_even_different:
-                ftrs.append(section.even_page_footer)
-            if section.different_first_page_header_footer:
-                ftrs.append(section.first_page_footer)
-            for ftr in ftrs:
-                # 处理每个段落，支持公式和超链接
-                processed_parts = []
-                for par in ftr.paragraphs:
-                    content = self._process_header_footer_paragraph(par)
-                    if content:
-                        processed_parts.append(content)
-                spans = []
-                for part in processed_parts:
-                    if spans:
-                        append_text_span(spans, " ")
-                    extend_inline_spans(spans, part)
-                visible = inline_span_plain_text(spans)
-                if spans and not visible.isdigit() and visible not in added_footers:
-                    added_footers.add(visible)
-                    try:
-                        self.pages[sec_idx].append(
-                            {
-                                "type": BlockType.FOOTER,
-                                "content": spans,
-                            }
-                        )
-                    except IndexError:
-                        logger.error("Section index out of range when adding footer.")
+                        logger.error(f"Section index out of range when adding {block_type}.")
 
     def _is_caption(self, element: BaseOxmlElement) -> bool:
         """

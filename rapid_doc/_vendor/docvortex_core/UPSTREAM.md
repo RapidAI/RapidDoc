@@ -8,6 +8,8 @@ Local changes: package imports/resource ownership are relocated; only PDF and si
 
 Do not re-import over local fixes. Compare the pinned source hashes and review upstream changes explicitly.
 
+DOCX header and footer inheritance incorporates DocVortex `db35cd7` (#55). RapidDoc also keeps the first section's margins when consecutive sections share one logical page.
+
 Selective Office update (2026-10-30): four unmodified-from-base Python files
 (`docx/docx_converter.py`, `docx/tables.py`, `xls/records.py`, and
 `xlsx/xlsx_converter.py`) now follow DocVortex 0.6.8 commit
