@@ -8,7 +8,6 @@
   <a href="https://github.com/RapidAI/RapidDoc/stargazers"><img src="https://img.shields.io/github/stars/RapidAI/RapidDoc?style=flat&amp;logo=github&amp;label=Stars&amp;color=2672df" alt="GitHub Stars"></a>
   <a href="https://pypi.org/project/rapid-doc/"><img src="https://img.shields.io/pypi/v/rapid-doc?logo=pypi&amp;logoColor=white&amp;label=PyPI" alt="PyPI"></a>
   <a href="https://pypi.org/project/rapid-doc/"><img src="https://img.shields.io/pypi/pyversions/rapid-doc?logo=python&amp;logoColor=white" alt="Python versions"></a>
-  <a href="https://pypi.org/project/rapid-doc/"><img src="https://img.shields.io/pypi/dm/rapid-doc?color=07886f" alt="Monthly PyPI downloads"></a>
   <br>
   <a href="https://crates.io/crates/rapiddoc"><img src="https://img.shields.io/crates/v/rapiddoc?logo=rust&amp;color=c05c32" alt="crates.io"></a>
   <a href="https://central.sonatype.com/artifact/io.github.rapidai/rapid-doc"><img src="https://img.shields.io/maven-central/v/io.github.rapidai/rapid-doc?label=Java&amp;color=2672df" alt="Java SDK on Maven Central"></a>
@@ -24,9 +23,9 @@
 
 ## 😺 项目介绍
 
-RapidDoc 是一个基于 [MinerU](https://github.com/opendatalab/MinerU) 开发的轻量级开源文档解析框架，可将 PDF 和 Office 文档转换为 **Markdown、JSON、Word 和 HTML**。
+RapidDoc 是一个基于 [MinerU](https://github.com/opendatalab/MinerU) 开发的轻量级开源文档解析框架，可将 PDF 和 Office 文档转换为 **Markdown 和 JSON**。
 
-PDF 解析采用流水线架构，依次完成版面分析、文字与公式识别、表格结构恢复和阅读顺序整理。默认模型通过 ONNX Runtime 推理，支持 CPU、CUDA、DirectML 和 WebGPU。
+PDF 解析采用 Pipeline 架构，集成版面分析、文字识别、公式识别、表格结构恢复和阅读顺序重建。默认模型基于 ONNX Runtime 推理，支持 CPU、CUDA、DirectML 和 WebGPU。
 
 ## 👏 项目特点
 
@@ -151,7 +150,7 @@ OmniDocBench v1.6 全量 1,651 页 PDF，使用单张 RTX 4090。耗时仅统计
 
 | 引擎 | 综合分 ↑ | 文字编辑距离 ↓ | 公式 CDM ↑ | 表格 TEDS ↑ | TEDS-S ↑ | 阅读顺序编辑距离 ↓ | 解析耗时 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Rust | **93.509** | 0.046 | 95.051 | 90.048 | 95.027 | 0.126 | 1,353.97 s |
+| Rust | **93.509** | 0.046 | 95.051 | 90.047 | 95.027 | 0.126 | 1,304.78 s |
 | Python | **93.379** | 0.046 | 94.816 | 89.940 | 95.027 | 0.126 | 1,724.30 s |
 
 [评测详情](evaluation/omnidocbench/README.md#v4--lynxtsr-全量评测) · [完整对比](evaluation/omnidocbench/comparison.md) · [AnyDoc / pdf-inspector](docs/benchmarks/firecrawl.md)
@@ -170,7 +169,7 @@ OmniDocBench v1.6 全量 1,651 页 PDF，使用单张 RTX 4090。耗时仅统计
 | Qianfan-OCR | Specialized VLMs | 4B | 93.90 | 0.04 | 95.08 | 90.53 | 93.31 | 0.13 |
 | Youtu-Parsing | Specialized VLMs | 2.5B | 93.74 | 0.044 | 93.63 | 92.02 | 95.00 | 0.116 |
 | Ovis2.6-30B-A3B | General VLMs | 30B | 93.70 | 0.035 | 95.17 | 89.44 | 92.40 | 0.135 |
-| **RapidDoc** | Pipeline Tools | - | 93.509 | 0.046 | 95.051 | 90.048 | 95.027 | 0.126 |
+| **RapidDoc** | Pipeline Tools | - | **93.509** | **0.046** | **95.051** | **90.047** | **95.027** | **0.126** |
 | Logics-Parsing-v2 | Specialized VLMs | 4B | 93.33 | 0.041 | 95.65 | 88.42 | 91.98 | 0.137 |
 | ABot-OCR | Specialized VLMs | 2B | 93.30 | 0.037 | 94.86 | 88.69 | 91.87 | 0.137 |
 | FireRed-OCR | Specialized VLMs | 2B | 93.26 | 0.037 | 95.44 | 88.04 | 91.06 | 0.131 |

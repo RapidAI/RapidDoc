@@ -54,12 +54,12 @@ RapidFormula-M 1.0.0 在 CPU、WebGPU 和 CUDA 上共用一个 ONNX 文件。与
 
 ### 整页 PDF 解析
 
-OmniDocBench v1.6 全量 1,651 页 PDF，Rust + CUDA，RTX 4090。耗时仅包含解析。两次测试之间还优化了 OCR、文件读取和页面处理流程，约 **2.00×** 的整体提速包含这些改动。
+OmniDocBench v1.6 全量 1,651 页 PDF，Rust + CUDA，RTX 4090。耗时仅包含解析。两次测试之间还优化了 OCR、文件读取和页面处理流程，约 **2.08×** 的整体提速包含这些改动。
 
 | 解析配置 | 综合分 | 公式 CDM | 表格 TEDS | 解析耗时 |
 | --- | ---: | ---: | ---: | ---: |
 | [原版 Plus-M](../evaluation/omnidocbench/results/overall_full_v4_lynxtsr_rust_default_20261216.csv) | 93.406 | 94.865 | 89.952 | 2,712.6 秒 |
-| [RapidFormula-M](../evaluation/omnidocbench/results/overall_full_v4_lynxtsr_rust_rapidformula_20261218.csv) | 93.509 | 95.051 | 90.048 | 1,353.97 秒 |
+| [RapidFormula-M](../evaluation/omnidocbench/results/overall_full_v4_lynxtsr_rust_rapidformula_20261219.csv) | 93.509 | 95.051 | 90.047 | 1,304.78 秒 |
 
 整页评测还受版面检测、裁剪和预测匹配影响。详见 [OmniDocBench 全量评测与版本说明](../evaluation/omnidocbench/README.md#v4--lynxtsr-全量评测)。
 

@@ -8,7 +8,6 @@
   <a href="https://github.com/RapidAI/RapidDoc/stargazers"><img src="https://img.shields.io/github/stars/RapidAI/RapidDoc?style=flat&amp;logo=github&amp;label=Stars&amp;color=2672df" alt="GitHub Stars"></a>
   <a href="https://pypi.org/project/rapid-doc/"><img src="https://img.shields.io/pypi/v/rapid-doc?logo=pypi&amp;logoColor=white&amp;label=PyPI" alt="PyPI"></a>
   <a href="https://pypi.org/project/rapid-doc/"><img src="https://img.shields.io/pypi/pyversions/rapid-doc?logo=python&amp;logoColor=white" alt="Python versions"></a>
-  <a href="https://pypi.org/project/rapid-doc/"><img src="https://img.shields.io/pypi/dm/rapid-doc?color=07886f" alt="Monthly PyPI downloads"></a>
   <br>
   <a href="https://crates.io/crates/rapiddoc"><img src="https://img.shields.io/crates/v/rapiddoc?logo=rust&amp;color=c05c32" alt="crates.io"></a>
   <a href="https://central.sonatype.com/artifact/io.github.rapidai/rapid-doc"><img src="https://img.shields.io/maven-central/v/io.github.rapidai/rapid-doc?label=Java&amp;color=2672df" alt="Java SDK on Maven Central"></a>
@@ -24,7 +23,7 @@
 
 ## Introduction
 
-RapidDoc is a lightweight open-source document parser built on [MinerU](https://github.com/opendatalab/MinerU). It converts PDFs and Office documents to **Markdown, JSON, Word and HTML**.
+RapidDoc is a lightweight open-source document parser built on [MinerU](https://github.com/opendatalab/MinerU). It converts PDFs and Office documents to **Markdown and JSON**.
 
 The PDF pipeline analyzes layout, recognizes text and formulas, reconstructs tables and restores reading order. The default models run on ONNX Runtime with CPU, CUDA, DirectML or WebGPU.
 
@@ -151,7 +150,7 @@ OmniDocBench v1.6, all 1,651 PDF pages on one RTX 4090. Parsing time excludes sc
 
 | Engine | Overall ↑ | Text edit ↓ | Formula CDM ↑ | Table TEDS ↑ | TEDS-S ↑ | Reading order edit ↓ | Parsing time |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Rust | **93.509** | 0.046 | 95.051 | 90.048 | 95.027 | 0.126 | 1,353.97 s |
+| Rust | **93.509** | 0.046 | 95.051 | 90.047 | 95.027 | 0.126 | 1,304.78 s |
 | Python | **93.379** | 0.046 | 94.816 | 89.940 | 95.027 | 0.126 | 1,724.30 s |
 
 [Evaluation details](evaluation/omnidocbench/README.md#v4--lynxtsr-全量评测) · [Full comparison](evaluation/omnidocbench/comparison.md) · [AnyDoc / pdf-inspector](docs/benchmarks/firecrawl.md)
@@ -170,7 +169,7 @@ The table combines published scores with RapidDoc’s own measurements. Higher i
 | Qianfan-OCR | Specialized VLMs | 4B | 93.90 | 0.04 | 95.08 | 90.53 | 93.31 | 0.13 |
 | Youtu-Parsing | Specialized VLMs | 2.5B | 93.74 | 0.044 | 93.63 | 92.02 | 95.00 | 0.116 |
 | Ovis2.6-30B-A3B | General VLMs | 30B | 93.70 | 0.035 | 95.17 | 89.44 | 92.40 | 0.135 |
-| **RapidDoc** | Pipeline Tools | - | 93.509 | 0.046 | 95.051 | 90.048 | 95.027 | 0.126 |
+| **RapidDoc** | Pipeline Tools | - | **93.509** | **0.046** | **95.051** | **90.047** | **95.027** | **0.126** |
 | Logics-Parsing-v2 | Specialized VLMs | 4B | 93.33 | 0.041 | 95.65 | 88.42 | 91.98 | 0.137 |
 | ABot-OCR | Specialized VLMs | 2B | 93.30 | 0.037 | 94.86 | 88.69 | 91.87 | 0.137 |
 | FireRed-OCR | Specialized VLMs | 2B | 93.26 | 0.037 | 95.44 | 88.04 | 91.06 | 0.131 |

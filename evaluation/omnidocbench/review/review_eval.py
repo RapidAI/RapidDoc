@@ -41,11 +41,9 @@ class Review:
             try:
                 value = json.loads((path / METRIC_FILE).read_text(encoding='utf-8'))
                 text = value['text_block']['all']['Edit_dist']['ALL_page_avg']
-                formula = value['display_formula']['page'].get('CDM', {}).get('ALL', 0)
-                table = value['table']['page'].get('TEDS', {}).get('ALL', 0)
-                # Match generate_result_tables.py: round displayed metrics
-                # before computing overall, so the selector matches its CSV.
-                score = ((1 - round(text, 3)) * 100 + round(formula * 100, 3) + round(table * 100, 3)) / 3
+                formula = value['display_formula']['page']['CDM']['ALL']
+                table = value['table']['page']['TEDS']['ALL']
+                score = ((1 - text) * 100 + formula * 100 + table * 100) / 3
                 count = sum(1 for _ in predictions.glob('*.md'))
                 runs.append(dict(id=path.name, score=score, markdown=count,
                                  modified=(path / METRIC_FILE).stat().st_mtime_ns))

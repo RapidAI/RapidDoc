@@ -8,6 +8,7 @@
 | `RapidDoc_rust_end2end.py` | 用 Rust Python 绑定生成预测 |
 | `RapidDoc_table_ab_eval.py` | 在固定 PDF 子集上比较表格配置 |
 | `omnidocbench-eval.ps1` | 从 PowerShell 调用 Docker，为已有 Markdown 预测评分 |
+| `omnidocbench-eval.sh` | 从 Linux 调用 Docker，为已有 Markdown 预测评分 |
 | `generate_result_tables.py` | 从评分 JSON 汇总指标并生成 CSV |
 | `review/review_eval.py` | 查看并对比历史评测结果 |
 
@@ -22,6 +23,14 @@ Rust 评测脚本按照文件名排序，单线程预读最多 4 个 PDF，排�
 python evaluation/omnidocbench/generate_result_tables.py 'E:\Download\OmniDocBench\result_full_omni_v4_rapid' evaluation/omnidocbench/results/overall_full_omni_v4_rapid.csv
 ```
 
+Linux 服务器上可以直接对已有预测评分，容器上限为 6 核 CPU 和 12 GiB 内存。
+
+```bash
+bash evaluation/omnidocbench/omnidocbench-eval.sh /data/OmniDocBench.json /data/predictions /data/result
+```
+
+两个脚本共用同目录的 `docker_score.py`，单独复制脚本时请同时复制该文件。默认在 Linux 容器中使用 `forkserver` 预加载 LaTeX 和表格评分模块，保留超时保护。页面匹配、CDM、TEDS 分别使用 4、6、4 个工作线程或进程。若需对照，PowerShell 追加 `-StartMethod spawn -MatchWorkers 4`，Bash 在结果目录后追加 `spawn 4`，建议使用独立结果目录。
+
 已有的指标汇总 CSV 和新生成的汇总都放在 `results/`。原始 PDF、预测 Markdown、图片、评分明细 JSON 和日志放在外部评测数据目录。核对工具沿用 `pdfs`、`<预测目录名>` 和 `result_<预测目录名>` 的目录约定，详见[评测核对页面](../../docs/evaluation-review.md)。
 
 ## V4 + LynxTSR 全量评测
@@ -30,10 +39,13 @@ python evaluation/omnidocbench/generate_result_tables.py 'E:\Download\OmniDocBen
 另见 [Rust 设备对照](rust_providers.md)，包含核显上的整页解析和公式批量测试。
 模型体积、无损压缩和半精度权重对照见[默认模型抽查](model_storage.md)。
 
-OmniDocBench v1.6 全量 1,651 页，各组均在同一张 RTX 4090 上完成解析，失败 0 页。CUDA 耗时仅统计解析。12 月 18 日的两组成绩来自各自完整的解析和评分，未计入之后的 Python 公式恢复、批量解码及多栏文本修复。
+OmniDocBench v1.6 全量 1,651 页，各组均在同一张 RTX 4090 上完成解析，失败 0 页。CUDA 耗时仅统计解析。综合分按原始精度计算，取文字得分（1 减页均编辑距离后乘 100）、公式 CDM 和表格 TEDS 的平均值，展示时保留三位小数。
+
+12 月 19 日的 Rust 评测使用 `710228b`、ORT GPU 1.23.0、PP-DocLayoutV4（OmniDocAI 权重）和 RapidFormula-M 默认 8 路 CUDA 解码。复现时需在 Rust 评测脚本中指定对应的版面权重，设置 `layout_config.docvortex_mode="off"`、`table_config.use_rule_table=False` 和 `table_config.lynxtsr_ocr_refine=True`。这组结果不覆盖原生规则表格路径。Docker 评分另耗时约 16 分 18 秒，页面匹配、CDM 和 TEDS 均无超时。Python 行保留 12 月 18 日的实测成绩。
 
 | 后端 | 总分 ↑ | 文字编辑距离 ↓ | 公式 CDM ↑ | 表格 TEDS ↑ | TEDS-S ↑ | 阅读顺序编辑距离 ↓ | CUDA 解析耗时 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Rust（RapidFormula-M，2026-12-19）](results/overall_full_v4_lynxtsr_rust_rapidformula_20261219.csv) | **93.509** | 0.046 | 95.051 | 90.047 | 95.027 | 0.126 | 1,304.78 s |
 | [Rust（RapidFormula-M，2026-12-18）](results/overall_full_v4_lynxtsr_rust_rapidformula_20261218.csv) | **93.509** | 0.046 | 95.051 | 90.048 | 95.027 | 0.126 | 1,353.97 s |
 | [Python 原生（RapidFormula-M，2026-12-18）](results/overall_full_v4_lynxtsr_python_rapidformula_20261218.csv) | **93.379** | 0.046 | 94.816 | 89.940 | 95.027 | 0.126 | 1,724.30 s |
 | Rust（RapidFormula-M，早期原生 CUDA 解码插件） | **93.475** | 0.046 | 95.051 | 89.948 | 95.027 | 0.126 | 1,849.0 s |
