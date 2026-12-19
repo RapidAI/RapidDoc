@@ -12,25 +12,38 @@ pub(super) fn join_digits(text: &str) -> Option<String> {
     if math.len() > 512 || !value.contains(' ') || !NUMBER.is_match(value) {
         return None;
     }
-    let mut result = String::from(&text[..1 + math.len() - value.len()]);
-    let mut spaces = 0;
-    let mut previous = false;
-    for c in value.chars() {
-        if c == ' ' {
-            spaces += 1;
-            continue;
-        }
-        let digit = c.is_ascii_digit() || c == '.';
-        if !(previous && digit) {
-            result.extend(std::iter::repeat_n(' ', spaces));
-        }
-        result.push(c);
-        spaces = 0;
-        previous = digit;
+    // A bare sequence of integers can be separate observations. Only undo
+    // token spacing when the expression supplies additional math context.
+    if value == math && value.bytes().all(|b| b.is_ascii_digit() || b == b' ') {
+        return None;
     }
-    result.extend(std::iter::repeat_n(' ', spaces));
+    static SPLIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[0-9.]+(?: +[0-9.]+)+").unwrap());
+    let mut result = String::new();
+    let mut last = 0;
+    for group in SPLIT.find_iter(value) {
+        let raw = group.as_str();
+        // Multiple decimal points or intact digit groups may represent distinct values.
+        if raw.matches('.').count() > 1
+            || raw
+                .as_bytes()
+                .windows(2)
+                .any(|pair| pair.iter().all(u8::is_ascii_digit))
+        {
+            return None;
+        }
+        if last == 0 {
+            result.push_str(&text[..1 + math.len() - value.len()]);
+        }
+        result.push_str(&value[last..group.start()]);
+        result.extend(raw.chars().filter(|&c| c != ' '));
+        last = group.end();
+    }
+    if last == 0 {
+        return None;
+    }
+    result.push_str(&value[last..]);
     result.push('$');
-    (result != text).then_some(result)
+    Some(result)
 }
 
 /// Only roman labels with a flat, ASCII-only representation are eligible.
@@ -70,20 +83,7 @@ pub(super) fn confirmed(label: &str, ocr: &str, confidence: f64) -> bool {
     if !(0.98..=1.0).contains(&confidence) || !ocr.is_ascii() || ocr.len() > 96 {
         return false;
     }
-    let flat = ocr.replace(' ', "");
-    if flat == label {
-        return true;
-    }
-    // Allow only one missing final lowercase letter in a longer word.
-    // Digits, punctuation, case and all other words must agree exactly.
-    let s = flat.as_bytes();
-    s.len() == label.len() + 1
-        && (5..s.len()).any(|i| {
-            s[i - 5..=i].iter().all(u8::is_ascii_lowercase)
-                && !s.get(i + 1).is_some_and(u8::is_ascii_alphabetic)
-                && s[..i] == label.as_bytes()[..i]
-                && s[i + 1..] == label.as_bytes()[i..]
-        })
+    ocr.bytes().filter(|&b| b != b' ').eq(label.bytes())
 }
 
 #[cfg(test)]
@@ -115,6 +115,10 @@ mod tests {
             r"$\mathrm{Na}<img>$",
             r"$\mathrm{Na})($",
             "1 2",
+            "$1 2$",
+            "$x = 12 34$",
+            "$1.5 2.5$",
+            "$1 2 . 3 . 4$",
         ] {
             assert_eq!(label(input), None);
             assert_eq!(join_digits(input), None);
@@ -123,10 +127,11 @@ mod tests {
 
     #[test]
     fn requires_agreement_on_case_numbers_and_symbols() {
-        let original = label(r"$\mathrm{PCs}=15\left(95\%\ \mathrm{varianc}\right)$").unwrap();
-        assert!(confirmed(&original, "PCs = 15 (95 % variance)", 0.999));
-        assert!(!confirmed(&original, "PCs = 16 (95 % variance)", 1.0));
-        assert!(!confirmed(&original, "PCs = 15 (95 variance)", 1.0));
+        let original = label(r"$\mathrm{Sample}=15\left(95\%\right)$").unwrap();
+        assert!(confirmed(&original, "Sample = 15 (95 %)", 0.999));
+        assert!(!confirmed(&original, "Sample = 16 (95 %)", 1.0));
+        assert!(!confirmed(&original, "Sample = 15 (95)", 1.0));
+        assert!(!confirmed("sampl", "sample", 0.999));
         assert_eq!(label(r"$\mathrm { C l }$").as_deref(), Some("Cl"));
         assert!(confirmed("Cl", "Cl", 0.999));
         for other in ["CI", "cl", "Cl2", "C1", "Cl<script>", "☃"] {
