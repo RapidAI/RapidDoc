@@ -1,4 +1,5 @@
 //! Python docvortex_ocr policy with native raster preparation/recovery.
+use crate::processing::metrics::total_median as median;
 use super::{inline_output, table_native_engine as engine, table_native_text as text};
 use crate::legacy_page::invalid;
 use rapiddoc_core::Error;
@@ -6,15 +7,6 @@ use rapiddoc_inference::table_raster::{self, Rule, Word};
 use serde_json::{json, Value};
 fn rect(v: &Value) -> Result<[f64; 4], Error> {
     serde_json::from_value(v.clone()).map_err(|_| invalid())
-}
-fn median(mut v: Vec<f64>) -> f64 {
-    v.sort_by(f64::total_cmp);
-    let n = v.len();
-    if n % 2 == 0 {
-        (v[n / 2 - 1] + v[n / 2]) / 2.
-    } else {
-        v[n / 2]
-    }
 }
 fn frame(cells: &[Value], rules: &[Rule]) -> Result<bool, Error> {
     if cells.is_empty() {

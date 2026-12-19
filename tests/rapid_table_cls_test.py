@@ -3,12 +3,12 @@ import time
 # from rapid_table import RapidTable
 from rapid_doc.model.table.rapid_table_self import ModelType, RapidTable, RapidTableInput, EngineType as TableEngineType
 
-from rapidocr import RapidOCR, EngineType, OCRVersion
+from rapid_doc.model.ocr.runtime import RapidOCR, EngineType
 
 from rapid_doc.model.table.rapid_table_self.table_cls import TableCls
 
 input_args = RapidTableInput(
-    model_type=ModelType.Q_CLS,
+    model_type=ModelType.PADDLE_CLS,
     engine_type=TableEngineType.ONNXRUNTIME
 )
 

@@ -6,7 +6,8 @@ from ._native import VERSION as __version__, RapidDocError, resolve_page_range, 
 from ._native import legacy_pipeline_json, merge_text_lines, repair_formula_latex, fix_formula_text
 from ._document import PdfTextOutput, _read_bytes, _prepare_pdf, parse_pdf_text
 
-__all__ = [
+_MODELS = ["RapidOCR", "RapidLayout", "RapidTable", "RapidFormula", "RapidSeal", "RapidOrientation", "ModelResult"]
+__all__ = _MODELS + [
     "__version__",
     "RapidDocError",
     "RapidDoc",
@@ -59,6 +60,8 @@ if TYPE_CHECKING:
 def __getattr__(name):
     if name in ("RapidDoc", "RapidDocOutput"):
         module = import_module("._compat", __name__)
+    elif name in _MODELS:
+        module = import_module("._models", __name__)
     elif name in _DIAGNOSTICS:
         module = import_module("._diagnostics", __name__)
     else:

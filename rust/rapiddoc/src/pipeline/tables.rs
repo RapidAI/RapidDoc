@@ -315,7 +315,7 @@ impl Engine {
         full: bool,
         resolve: &mut Resolver<'_>,
     ) -> Result<Value, Error> {
-        let points = serde_json::from_value::<Vec<[[f32; 2]; 4]>>(boxes.clone()).map_err(error)?;
+        let points = <Vec<[[f32; 2]; 4]>>::deserialize(boxes).map_err(error)?;
         let images = rapiddoc_inference::crop::pipeline_pixels_batch(png, &points)?;
         let results = self
             .models
@@ -439,7 +439,7 @@ impl Engine {
         resolve: &mut Resolver<'_>,
     ) -> Result<&'static str, Error> {
         use rapiddoc_inference::{crop::PipelineImage, recognition_batch::Image};
-        let boxes: Vec<[[f32; 2]; 4]> = serde_json::from_value(boxes.clone()).map_err(error)?;
+        let boxes: Vec<[[f32; 2]; 4]> = Deserialize::deserialize(boxes).map_err(error)?;
         let total = boxes.len();
         let length = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
         let mut candidates: Vec<_> = boxes
@@ -568,7 +568,7 @@ impl Engine {
             let (width, height) = table_direction::dimensions(png)?;
             let mut tokens = vec![];
             for (i, b) in array(&rows[0])?.iter().enumerate() {
-                let points: Vec<[f32; 2]> = serde_json::from_value(b.clone()).map_err(error)?;
+                let points: Vec<[f32; 2]> = Deserialize::deserialize(b).map_err(error)?;
                 if points.is_empty() || points.iter().flatten().any(|v| !v.is_finite()) {
                     continue;
                 }
@@ -700,12 +700,12 @@ impl Engine {
             timings.add("table_unet_cells", started, 1);
             let cells = wire(&cells)?;
             let polygons: Vec<rapiddoc_inference::table_recover::Polygon> =
-                serde_json::from_value(cells["polygons"].clone()).map_err(error)?;
+                Deserialize::deserialize(&cells["polygons"]).map_err(error)?;
             if polygons.is_empty() {
                 return Ok((json!(""), None));
             }
             let points: Vec<[usize; 4]> =
-                serde_json::from_value(cells["topology"]["logic_points"].clone()).map_err(error)?;
+                Deserialize::deserialize(&cells["topology"]["logic_points"]).map_err(error)?;
             let boxes = array(&rows[0])?;
             let texts = array(&rows[1])?;
             let confidences = array(&rows[2])?;
@@ -714,7 +714,7 @@ impl Engine {
                 .enumerate()
                 .map(|(i, b)| {
                     Ok(wired_match::Ocr {
-                        points: serde_json::from_value(b.clone()).map_err(error)?,
+                        points: Deserialize::deserialize(b).map_err(error)?,
                         text: texts[i]
                             .as_str()
                             .ok_or_else(|| error("Invalid table OCR text"))?
@@ -889,7 +889,7 @@ impl Engine {
                 json!({"collect_evidence":true,"structure":{"tokens":structure.tokens,"confidence":structure.confidence,"cell_bboxes":boxes},"ocr_result":rows,"width":width,"height":height}),
             )?;
             let logic: Vec<[usize; 4]> =
-                serde_json::from_value(result["logic_points"].clone()).map_err(error)?;
+                Deserialize::deserialize(&result["logic_points"]).map_err(error)?;
             let grid = Grid::new(
                 boxes
                     .iter()
@@ -1246,7 +1246,7 @@ impl Engine {
             let mut local = [Vec::new(), Vec::new(), Vec::new()];
             for (id, item) in array(&rows[0])?.iter().enumerate() {
                 let mut points: Vec<[f64; 2]> =
-                    serde_json::from_value(item.clone()).map_err(error)?;
+                    Deserialize::deserialize(item).map_err(error)?;
                 let y0 = points.iter().map(|p| p[1]).min_by(f64::total_cmp);
                 let y1 = points.iter().map(|p| p[1]).max_by(f64::total_cmp);
                 let Some((y0, y1)) = y0.zip(y1) else {
@@ -1330,22 +1330,9 @@ impl Engine {
             let a = self.models.with_lazy("classifier", resolve, |m| {
                 m.classify_table_png(&png, Classifier::Paddle, Classifier::Paddle.output_type())
             })?;
-            let b = self
-                .models
-                .with_lazy("secondary_classifier", resolve, |m| {
-                    m.classify_table_png(
-                        &png,
-                        Classifier::Qanything,
-                        Classifier::Qanything.output_type(),
-                    )
-                })?;
             timings.add("table_classification", started, 1);
-            let label = if a.label == b.label {
-                a.label
-            } else {
-                "wireless"
-            };
-            let compare = r.use_compare_table || a.score.min(b.score) < r.cls_conf_threshold;
+            let label = a.label;
+            let compare = r.use_compare_table || a.score < r.cls_conf_threshold;
             let mut candidates = BTreeMap::new();
             let mut required = vec![label];
             if compare {
@@ -1442,13 +1429,18 @@ impl Engine {
     ) -> Result<Vec<TableFillImage>, Error> {
         let elapsed = std::time::Instant::now();
         let loading = self.models.initialization_time();
+        let total = array(&page.plan["tables"])?.len();
+        if total == 0 {
+            timings.add("table_native_guard", elapsed, 0);
+            return Ok(Vec::new());
+        }
         let dets = array(&page.plan["model"]["layout_dets"])?;
-        let formulas = json!(dets
+        let formulas = Value::Array(dets
             .iter()
             .filter(|d| matches!(d["category_id"].as_u64(), Some(8 | 13 | 14)))
             .cloned()
             .collect::<Vec<_>>());
-        let checkboxes = json!(dets
+        let checkboxes = Value::Array(dets
             .iter()
             .filter(|d| d["category_id"] == 200)
             .cloned()
@@ -1461,7 +1453,6 @@ impl Engine {
         let guard = if r.use_rule_table
             && page.native_text
             && !array(&page.facts["blocks"])?.is_empty()
-            && !array(&page.plan["tables"])?.is_empty()
         {
             json!(originals(library, data, page.index, false)?
                 .into_iter()
@@ -1470,13 +1461,8 @@ impl Engine {
         } else {
             json!([])
         };
-        timings.add(
-            "table_native_guard",
-            started,
-            array(&page.plan["tables"])?.len(),
-        );
+        timings.add("table_native_guard", started, total);
         let tasks = array(&page.plan["tables"])?.clone();
-        let total = tasks.len();
         for (done, task) in tasks.into_iter().enumerate() {
             progress(
                 done,
@@ -1552,12 +1538,17 @@ impl Engine {
                 continue;
             }
             let started = std::time::Instant::now();
-            let mut hints = op(
-                "plan_table_hints",
-                json!({"page":context,"table":table,"useful_list":task["useful_list"],"formulas":formulas,"checkboxes":checkboxes,"scale":page.image.scale,"formula_enabled":r.formula_enabled && r.table_formula_enabled,"image_enabled":true,"extract_original_image":false}),
-            )?;
+            // Carry the page context across tables without copying the page's text tree.
+            let mut request = json!({
+                "page":null, "table":table, "useful_list":task["useful_list"],
+                "formulas":formulas, "checkboxes":checkboxes, "scale":page.image.scale,
+                "formula_enabled":r.formula_enabled && r.table_formula_enabled,
+                "image_enabled":true, "extract_original_image":false
+            });
+            request["page"] = context;
+            let mut hints = op("plan_table_hints", request)?;
             timings.add("table_hints", started, 1);
-            context = hints["page"].clone();
+            context = hints["page"].take();
             let source = image(&page.images, &task["source"])?.clone();
             let hint_table = hints["table"].clone();
             let started = std::time::Instant::now();
@@ -1644,22 +1635,23 @@ impl Engine {
                 }
             }
             timings.add("table_models", started, 1);
-            let all_formulas = json!(array(&formulas)?
-                .iter()
-                .chain(array(&checkboxes)?)
-                .cloned()
-                .collect::<Vec<_>>());
-            page.plan["model"]["layout_dets"][index] = op(
-                "apply_table_prediction",
-                json!({"table":hints["table"],"html_code":html,"text_fallback":text_fallback,"formulas":all_formulas,"fill_images":hints["fill_images"],"scale":page.image.scale}),
-            )?;
+            let mut prediction = json!({
+                "table":null, "html_code":null, "text_fallback":text_fallback,
+                "formulas":null, "fill_images":hints["fill_images"], "scale":page.image.scale
+            });
+            prediction["table"] = hints["table"].take();
+            prediction["html_code"] = html;
+            prediction["formulas"] = Value::Array(
+                array(&formulas)?.iter().chain(array(&checkboxes)?).cloned().collect(),
+            );
+            page.plan["model"]["layout_dets"][index] = op("apply_table_prediction", prediction)?;
             for f in array(&hints["fill_images"])? {
                 filled.push(TableFillImage {
                     uuid: f["uuid"]
                         .as_str()
                         .ok_or_else(|| error("Invalid fill image"))?
                         .into(),
-                    bbox: serde_json::from_value(f["bbox"].clone()).map_err(error)?,
+                    bbox: Deserialize::deserialize(&f["bbox"]).map_err(error)?,
                     png: (**image(&page.images, &f["source"])?).clone(),
                 });
             }

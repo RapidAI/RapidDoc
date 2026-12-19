@@ -104,8 +104,10 @@ impl Engine {
         progress: &mut dyn FnMut(usize, usize, f64) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let prepared = std::time::Instant::now();
-        let mut plans = json!(pages.iter().map(|p| &p.plan).collect::<Vec<_>>());
-        let jobs = op("plan_model_formulas", json!({"plans":plans}))?;
+        let jobs = op(
+            "plan_model_formulas",
+            json!({"plans": pages.iter().map(|p| &p.plan).collect::<Vec<_>>()}),
+        )?;
         let mut restored_bounds = Vec::new();
         let mut images = vec![];
         let mut numbers = vec![];
@@ -221,6 +223,7 @@ impl Engine {
         }
         drop(images);
         let results = results?;
+        let mut plans = Value::Array(pages.iter_mut().map(|p| p.plan.take()).collect());
         for (page, index, bounds, expanded) in restored_bounds {
             let det = &mut plans[page]["model"]["layout_dets"][index];
             let b = array(&det["bbox"])?;
@@ -234,10 +237,9 @@ impl Engine {
             det["poly"] = json!([x0, y0, x1, y0, x1, y1, x0, y1]);
             det.as_object_mut().unwrap().remove("polygon_points");
         }
-        let mut output = op(
-            "apply_model_formulas",
-            json!({"plans":plans,"results":results}),
-        )?;
+        let mut request = json!({"plans":null,"results":results});
+        request["plans"] = plans;
+        let mut output = op("apply_model_formulas", request)?;
         let plans = output
             .as_array_mut()
             .ok_or_else(|| error("Invalid formula plan output"))?;
@@ -271,10 +273,13 @@ impl Engine {
             &sources,
         )?;
         timings.add("ocr_detector_input", started, prepared.pixels.len());
+        let Value::Object(fields) = prepared.plan else {
+            return Err(error("Invalid detection plan"));
+        };
         page.plan
             .as_object_mut()
             .ok_or_else(|| error("Invalid crop plan"))?
-            .extend(prepared.plan.as_object().unwrap().clone());
+            .extend(fields);
         let mut pixels: BTreeMap<_, _> = prepared.pixels.into_iter().collect();
         let started = std::time::Instant::now();
         let tasks = array(&page.plan["detect"])?;
@@ -318,7 +323,7 @@ impl Engine {
         let started = std::time::Instant::now();
         let request = json!({"plan":{"model":page.plan["model"],"detect":page.plan["detect"]},"detections":detections,"lang":r.lang,"page_index":page.index});
         page.ocr_model_prefix = array(&page.plan["model"]["layout_dets"])?.len();
-        let mut recognized = op("plan_model_recognition", request)?;
+        let recognized = op("plan_model_recognition", request)?;
         let mut decoded: Option<(String, rapiddoc_inference::crop::PipelineImage)> = None;
         for attempt in array(&recognized["crop_attempts"])? {
             let key = attempt["source"]
@@ -333,7 +338,7 @@ impl Engine {
                     )?,
                 ));
             }
-            let points = serde_json::from_value(attempt["points"].clone()).map_err(error)?;
+            let points = serde::Deserialize::deserialize(&attempt["points"]).map_err(error)?;
             let crop = decoded.as_ref().unwrap().1.crop_pixels(points, 4_000_000)?;
             if let Some(id) = attempt["output"].as_str() {
                 memory.images += 1;
@@ -356,16 +361,16 @@ impl Engine {
                 );
             }
         }
-        recognized.as_object_mut().unwrap().remove("crop_attempts");
         timings.add(
             "ocr_recognition_crop_preparation",
             started,
             array(&recognized["recognition"])?.len(),
         );
-        page.plan
-            .as_object_mut()
-            .unwrap()
-            .extend(recognized.as_object().unwrap().clone());
+        let Value::Object(mut fields) = recognized else {
+            return Err(error("Invalid recognition plan"));
+        };
+        fields.remove("crop_attempts");
+        page.plan.as_object_mut().unwrap().extend(fields);
         Ok(())
     }
     pub(super) fn recognize_body(
@@ -459,13 +464,13 @@ impl Engine {
         let targets = crate::legacy_post_ocr::plan(&pages)?;
         let pngs = targets
             .iter()
-            .map(|t| Ok((**image(&images, &t.image)?).clone()))
+            .map(|t| image(&images, &t.image).map(|png| png.as_slice()))
             .collect::<Result<Vec<_>, Error>>()?;
         let results = if pngs.is_empty() {
             Ok(vec![])
         } else {
             self.models.with_lazy("recognizer", resolve, |model| {
-                model.recognize_batch_png(&pngs, 6)
+                model.recognize_png_slices(&pngs, 6, &mut |_, _| Ok(()))
             })
         };
         let rows = match &results {
@@ -477,7 +482,9 @@ impl Engine {
             Err(err) if can_keep_native(&pages, &targets, err) => vec![("", 0.); targets.len()],
             Err(err) => return Err(err.clone()),
         };
-        let pages = crate::legacy_post_ocr::apply(&json!({"pages":pages,"results":rows}))?;
+        let mut request = json!({"pages":null,"results":rows});
+        request["pages"] = pages;
+        let pages = crate::legacy_post_ocr::apply(request)?;
         let mut pages = crate::legacy_page::optimize_formula_numbers(&pages)?;
         for (page, &ocr) in pages.as_array_mut().unwrap().iter_mut().zip(ocr_pages) {
             if ocr {

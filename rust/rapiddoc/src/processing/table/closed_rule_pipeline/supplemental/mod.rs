@@ -5,6 +5,7 @@ mod mixed;
 mod numeric_segments;
 mod shaded;
 mod text_numeric;
+use crate::processing::metrics::finite_median as median;
 use super::*;
 
 /// All supplemental kinds inspect the same immutable page. Keep one request and
@@ -54,14 +55,6 @@ impl<'a> Detector<'a> {
 }
 fn cmp(a: f64, b: f64) -> std::cmp::Ordering {
     a.partial_cmp(&b).unwrap()
-}
-fn median(mut v: Vec<f64>) -> f64 {
-    v.sort_by(|a, b| cmp(*a, *b));
-    if v.len() % 2 == 1 {
-        v[v.len() / 2]
-    } else {
-        (v[v.len() / 2 - 1] + v[v.len() / 2]) / 2.
-    }
 }
 fn flag(v: &Value, k: &str) -> Result<bool, Error> {
     v.get(k)

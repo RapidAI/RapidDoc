@@ -3,6 +3,7 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image
 from rapid_doc.model.orientation.rapid_orientation.utils import ResizeImage,CropImage,NormalizeImage,ToCHWImage
+from common import fixture_model
 from common import ROOT,write_json,digest
 
 def prepare(image):
@@ -10,7 +11,7 @@ def prepare(image):
     return np.array(image)[None]
 
 def main():
-    model=ROOT/"rapid_doc/resources/rapid_orientation.onnx";options=ort.SessionOptions();options.intra_op_num_threads=1
+    model=fixture_model("orientation");options=ort.SessionOptions();options.intra_op_num_threads=1
     session=ort.InferenceSession(str(model),sess_options=options,providers=["CPUExecutionProvider"])
     labels=session.get_modelmeta().custom_metadata_map["character"].splitlines()
     rng=np.random.default_rng(632);cases=[];pngs=[]

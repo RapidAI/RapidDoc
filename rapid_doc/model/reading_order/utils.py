@@ -1,54 +1,14 @@
 from copy import deepcopy
-from typing import List, Tuple, Optional, Union
+from typing import List, Optional, Tuple, Union
 
-def caculate_bbox_area(bbox):
-    """Calculate bounding box area"""
-    x1, y1, x2, y2 = map(float, bbox)
-    area = abs((x2 - x1) * (y2 - y1))
-    return area
+import numpy as np
 
-def calculate_overlap_ratio(
-    bbox1: Union[list, tuple], bbox2: Union[list, tuple], mode="union"
-) -> float:
-    """
-    Calculate the overlap ratio between two bounding boxes.
+from rapid_doc.model.common.visualization import BoxVisualizer
 
-    Args:
-        bbox1 (list or tuple): The first bounding box, format [x_min, y_min, x_max, y_max]
-        bbox2 (list or tuple): The second bounding box, format [x_min, y_min, x_max, y_max]
-        mode (str): The mode of calculation, either 'union', 'small', or 'large'.
-
-    Returns:
-        float: The overlap ratio value between the two bounding boxes
-    """
-    x_min_inter = max(bbox1[0], bbox2[0])
-    y_min_inter = max(bbox1[1], bbox2[1])
-    x_max_inter = min(bbox1[2], bbox2[2])
-    y_max_inter = min(bbox1[3], bbox2[3])
-
-    inter_width = max(0, x_max_inter - x_min_inter)
-    inter_height = max(0, y_max_inter - y_min_inter)
-
-    inter_area = float(inter_width) * float(inter_height)
-
-    bbox1_area = caculate_bbox_area(bbox1)
-    bbox2_area = caculate_bbox_area(bbox2)
-
-    if mode == "union":
-        ref_area = bbox1_area + bbox2_area - inter_area
-    elif mode == "small":
-        ref_area = min(bbox1_area, bbox2_area)
-    elif mode == "large":
-        ref_area = max(bbox1_area, bbox2_area)
-    else:
-        raise ValueError(
-            f"Invalid mode {mode}, must be one of ['union', 'small', 'large']."
-        )
-
-    if ref_area == 0:
-        return 0.0
-
-    return inter_area / ref_area
+from .layout_parsing.utils import (
+    caculate_bbox_area as caculate_bbox_area,
+    calculate_overlap_ratio,
+)
 
 def _get_minbox_if_overlap_by_ratio(
     bbox1: Union[List[int], Tuple[int, int, int, int]],
@@ -121,12 +81,7 @@ def remove_overlap_blocks(
     return bboxes, dropped_boxes
 
 
-from typing import Optional, Tuple
-
-import cv2
-import numpy as np
-
-class VisReadOrder:
+class VisReadOrder(BoxVisualizer):
     @classmethod
     def draw_order(
         cls,
@@ -154,68 +109,3 @@ class VisReadOrder:
             cls.draw_text(det_img, caption, box, color, font_size, text_thickness)
 
         return det_img
-
-    @staticmethod
-    def draw_box(
-        image: np.ndarray,
-        box: np.ndarray,
-        color: Tuple[int, int, int] = (0, 0, 255),
-        thickness: int = 2,
-    ) -> np.ndarray:
-        x1, y1, x2, y2 = box.astype(int)
-        return cv2.rectangle(image, (x1, y1), (x2, y2), color, thickness)
-
-    @staticmethod
-    def draw_text(
-        image: np.ndarray,
-        text: str,
-        box: np.ndarray,
-        color: Tuple[int, int, int] = (0, 0, 255),
-        font_size: float = 0.001,
-        text_thickness: int = 2,
-    ) -> np.ndarray:
-        x1, y1, x2, y2 = box.astype(int)
-        (tw, th), _ = cv2.getTextSize(
-            text=text,
-            fontFace=cv2.FONT_HERSHEY_SIMPLEX,
-            fontScale=font_size,
-            thickness=text_thickness,
-        )
-        th = int(th * 1.2)
-
-        cv2.rectangle(image, (x1, y1), (x1 + tw, y1 - th), color, -1)
-
-        return cv2.putText(
-            image,
-            text,
-            (x1, y1),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            font_size,
-            (255, 255, 255),
-            text_thickness,
-            cv2.LINE_AA,
-        )
-
-    @classmethod
-    def draw_masks(
-        cls,
-        image: np.ndarray,
-        boxes: np.ndarray,
-        mask_alpha: float = 0.3,
-    ) -> np.ndarray:
-        mask_img = image.copy()
-        for box in boxes:
-            color = cls.get_color()
-            x1, y1, x2, y2 = box.astype(int)
-            cv2.rectangle(mask_img, (x1, y1), (x2, y2), color, -1)
-
-        return cv2.addWeighted(mask_img, mask_alpha, image, 1 - mask_alpha, 0)
-
-    @staticmethod
-    def get_color():
-        colors = (
-            np.random.randint(0, 255),
-            np.random.randint(0, 255),
-            np.random.randint(0, 255),
-        )
-        return colors

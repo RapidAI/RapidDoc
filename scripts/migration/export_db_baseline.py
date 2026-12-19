@@ -1,7 +1,8 @@
 """保存 DB 独立概率图合同，避免轮廓偏差与模型数值偏差混杂。"""
 import cv2
 import numpy as np
-from rapidocr.ch_ppocr_det.utils import DBPostProcess,DetPreProcess
+from rapid_doc.model.ocr.runtime.ch_ppocr_det.utils import DBPostProcess,DetPreProcess
+from common import fixture_model
 from common import ROOT,write_json,digest
 import onnxruntime as ort
 from PIL import Image,ImageDraw,ImageFont
@@ -21,7 +22,7 @@ def main():
     maps.append(("blank",np.zeros((96,160),np.float32)))
     rng=np.random.default_rng(128)
     maps.append(("noise",rng.uniform(0,1,(48,64)).astype(np.float32)))
-    model=ROOT/"rapid_doc/resources/PP-OCRv6_det_small.onnx"
+    model=fixture_model("det")
     options=ort.SessionOptions();options.intra_op_num_threads=1
     session=ort.InferenceSession(str(model),sess_options=options,providers=["CPUExecutionProvider"])
     pngs=[]

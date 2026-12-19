@@ -61,9 +61,9 @@ def image_to_jpeg_bytes(image, quality: int = 95) -> bytes:
         with io.BytesIO() as buf:
             img.save(buf, format="JPEG", quality=quality)
             return buf.getvalue()
-from rapidocr import EngineType as OCREngineType
+from rapid_doc.model.ocr.runtime import EngineType as OCREngineType
 ocr_config = {
-    "engine_type": OCREngineType.TORCH,  # 统一设置推理引擎
+    "engine_type": OCREngineType.ONNXRUNTIME,  # 统一设置推理引擎
 }
 engine = RapidDoc(ocr_config=ocr_config)
 content = []

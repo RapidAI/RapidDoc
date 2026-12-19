@@ -3,13 +3,14 @@ from typing import Any, List, Sequence, Union
 
 import numpy as np
 
+from rapid_doc.model.common.model_handler import BaseModelHandler
+
 from ...inference_engine.base import InferSession
 from ...utils.typings import RapidLayoutOutput, PP_DOCLAYOUT_PLUS_L_layout_merge_bboxes_mode, PP_DOCLAYOUTV2_layout_merge_bboxes_mode
-from ..base import BaseModelHandler
 from .post_process import PPPostProcess
 from .pre_process import PPPreProcess
 from .v4 import decode_v4, page_quarter_turns
-from ..utils import ModelType
+from ...utils.typings import ModelType
 
 class PPDocLayoutModelHandler(BaseModelHandler):
     def __init__(self, labels, conf_thres: Union[float, dict], iou_thres, session: InferSession,
@@ -29,7 +30,6 @@ class PPDocLayoutModelHandler(BaseModelHandler):
         elif model_type == ModelType.PP_DOCLAYOUT_S:
             target_size = (480, 480)
         else:
-            # PP_DOCLAYOUT_L、PP_DOCLAYOUT_M、RT_DETR_L_WIRED_TABLE_CELL_DET、RT_DETR_L_WIRELESS_TABLE_CELL_DET
             target_size = (640, 640)
         self.model_type = model_type
         self.img_size = target_size

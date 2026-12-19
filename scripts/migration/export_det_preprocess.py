@@ -2,14 +2,15 @@
 
 import numpy as np
 import onnxruntime as ort
-from rapidocr.ch_ppocr_det.utils import DetPreProcess
+from rapid_doc.model.ocr.runtime.ch_ppocr_det.utils import DetPreProcess
+from common import fixture_model
 from common import ROOT,digest,write_json
 
 
 def main():
     """保持 RapidDoc 的固定 limit_side_len，不使用上游动态边长选择。"""
     rng=np.random.default_rng(456)
-    model=ROOT/"rapid_doc/resources/PP-OCRv6_det_small.onnx"
+    model=fixture_model("det")
     options=ort.SessionOptions();options.intra_op_num_threads=1
     session=ort.InferenceSession(str(model),sess_options=options,providers=["CPUExecutionProvider"])
     cases=[]

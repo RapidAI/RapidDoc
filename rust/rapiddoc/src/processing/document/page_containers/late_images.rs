@@ -9,14 +9,10 @@ use crate::legacy_model::{
 };
 use rapiddoc_native::{python_decimal, python_printable, text_boundary::python_space};
 use std::collections::BTreeSet;
-use std::borrow::Cow;
 
-fn input_array(v: &mut Cow<'_, Value>, key: &str, max: usize) -> Result<Vec<Value>, Error> {
+fn input_array(v: &mut Value, key: &str, max: usize) -> Result<Vec<Value>, Error> {
     array(&v[key], max)?;
-    Ok(match v {
-        Cow::Borrowed(v) => v[key].as_array().unwrap().clone(),
-        Cow::Owned(v) => std::mem::take(v[key].as_array_mut().unwrap()),
-    })
+    Ok(std::mem::take(v[key].as_array_mut().unwrap()))
 }
 fn center(b: &Box4, axis: usize) -> f64 {
     (b.n[axis] + b.n[axis + 2]) * 0.5
@@ -177,13 +173,7 @@ fn run_text(cs: &[Value]) -> String {
     }
     out.trim_matches(python_space).to_owned()
 }
-pub(super) fn split_with_sources(v: &Value, w: &mut Work) -> Result<(Value, BTreeSet<i64>), Error> {
-    split_impl(Cow::Borrowed(v), w)
-}
-pub(super) fn split_owned(v: Value, w: &mut Work) -> Result<(Value, BTreeSet<i64>), Error> {
-    split_impl(Cow::Owned(v), w)
-}
-fn split_impl(mut v: Cow<'_, Value>, w: &mut Work) -> Result<(Value, BTreeSet<i64>), Error> {
+pub(super) fn split_owned(mut v: Value, w: &mut Work) -> Result<(Value, BTreeSet<i64>), Error> {
     let lines = input_array(&mut v, "lines", 4096)?;
     for line in &lines {
         bbox(&line["bbox"])?;
@@ -391,27 +381,9 @@ fn split_impl(mut v: Cow<'_, Value>, w: &mut Work) -> Result<(Value, BTreeSet<i6
     });
     Ok((Value::Array(out), consumed))
 }
-pub(super) fn reclaim_with_lines(v: &Value, w: &mut Work) -> Result<(Value, Vec<Value>), Error> {
-    reclaim_source(&v["source"], v, w)
-}
-pub(super) fn reclaim_source(
-    source: &Value,
-    v: &Value,
-    w: &mut Work,
-) -> Result<(Value, Vec<Value>), Error> {
-    reclaim_impl(source, Cow::Borrowed(v), false, w)
-}
 pub(super) fn reclaim_source_owned(
     source: &Value,
-    v: Value,
-    w: &mut Work,
-) -> Result<(Value, Vec<Value>), Error> {
-    reclaim_impl(source, Cow::Owned(v), true, w)
-}
-fn reclaim_impl(
-    source: &Value,
-    mut v: Cow<'_, Value>,
-    compact: bool,
+    mut v: Value,
     w: &mut Work,
 ) -> Result<(Value, Vec<Value>), Error> {
     let sz = size(&source["page_size"])?;
@@ -515,29 +487,18 @@ fn reclaim_impl(
             .collect::<Vec<_>>()
             .join("\n"));
     }
-    let updates = compact.then(|| {
-        lines
-            .iter()
-            .map(|l| {
-                value_object!({
-        "source_index":l["source_index"],"median_glyph_width":l["median_glyph_width"]})
-            })
-            .collect::<Vec<_>>()
-    });
-    let remaining = if compact {
-        std::mem::take(&mut lines)
-            .into_iter()
-            .filter(|l| !claimed.contains(&integer(l, "source_index", 0).unwrap_or(0)))
-            .collect()
-    } else {
-        lines
-            .iter()
-            .filter(|l| !claimed.contains(&integer(l, "source_index", 0).unwrap_or(0)))
-            .cloned()
-            .collect()
-    };
+    let updates = lines
+        .iter()
+        .map(|l| value_object!({
+            "source_index":l["source_index"],"median_glyph_width":l["median_glyph_width"]
+        }))
+        .collect();
+    let remaining = lines
+        .into_iter()
+        .filter(|l| !claimed.contains(&integer(l, "source_index", 0).unwrap_or(0)))
+        .collect();
     let mut out = json!({"reclaimed_line_indices":claimed});
     out["remaining_lines"] = Value::Array(remaining);
     out["image_containers"] = Value::Array(blocks);
-    Ok((out, updates.unwrap_or(lines)))
+    Ok((out, updates))
 }

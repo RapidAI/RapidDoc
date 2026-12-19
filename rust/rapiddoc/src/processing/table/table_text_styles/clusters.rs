@@ -1,4 +1,6 @@
 //! 旧二维inline簇连接、宿主选择、物化与多行cell脚本聚合。
+use crate::processing::metrics::box_union as union;
+use crate::processing::metrics::rotate_box as rotate;
 use super::super::table_native_candidate::sum;
 use super::{lanes, preparation};
 use crate::legacy_page::{eq, invalid, limit, truth, validate_tree, Work};
@@ -27,22 +29,6 @@ fn source(v: &Value) -> i64 {
 }
 fn angle(v: &Value) -> i64 {
     v["angle"].as_i64().unwrap()
-}
-fn rotate(b: Box4, p: [f64; 2], a: i64) -> Box4 {
-    match a {
-        90 => [b[1], p[0] - b[2], b[3], p[0] - b[0]],
-        180 => [p[0] - b[2], p[1] - b[3], p[0] - b[0], p[1] - b[1]],
-        270 => [p[1] - b[3], b[0], p[1] - b[1], b[2]],
-        _ => b,
-    }
-}
-fn union(a: Box4, b: Box4) -> Box4 {
-    [
-        a[0].min(b[0]),
-        a[1].min(b[1]),
-        a[2].max(b[2]),
-        a[3].max(b[3]),
-    ]
 }
 fn overlap(a: Box4, b: Box4, k: usize) -> f64 {
     (a[k + 2].min(b[k + 2]) - a[k].max(b[k])).max(0.) / (a[k + 2] - a[k]).min(b[k + 2] - b[k])

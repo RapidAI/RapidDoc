@@ -21,6 +21,7 @@ import time
 import traceback
 
 ROOT = Path(__file__).resolve().parents[2]
+from common import fixture_model
 BUSINESS = Path("D:/sdgh/python/windows/agent/gpt-server")
 
 
@@ -125,8 +126,8 @@ def child(args):
             table_enable=True,
             ocr_config={
                 "seal_enable": False,
-                "Det.model_path": str(ROOT / "rapid_doc/resources/PP-OCRv6_det_small.onnx"),
-                "Rec.model_path": str(ROOT / "rapid_doc/resources/PP-OCRv6_rec_small.onnx"),
+                "Det.model_path": str(fixture_model("det")),
+                "Rec.model_path": str(fixture_model("rec")),
                 "EngineConfig.onnxruntime.intra_op_num_threads": 1,
             },
             # Both default to false. The installed Rust preview rejects the

@@ -1,0 +1,8 @@
+RapidOCR 3.10.0, Copyright (c) 2021 RapidOCR Authors. All rights reserved.
+Source: https://github.com/RapidAI/RapidOCR
+Based on the rapidocr 3.10.0 Python distribution, Apache License 2.0 (see LICENSE).
+RapidDoc includes selected inference and image processing code. Changes include
+local imports, ONNX Runtime/OpenVINO selection, shared downloads, seal polygons,
+detector normalization, character boxes and decoding. The CLI, visualization,
+other backends and packaged weights are excluded. See MODEL_LICENSES.md for
+upstream model licensing. Model weights are distributed separately.

@@ -26,6 +26,10 @@ fn object() -> Value {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    /// Maximum simultaneous documents in parse_batch.
+    pub max_workers: usize,
+    /// None enables stage overlap on CUDA only.
+    pub pipeline_parallel: Option<bool>,
     pub layout_config: Value,
     pub ocr_config: Value,
     pub formula_config: Value,
@@ -46,6 +50,8 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            max_workers: 1,
+            pipeline_parallel: None,
             layout_config: object(),
             ocr_config: object(),
             formula_config: object(),
@@ -92,6 +98,7 @@ pub struct ParseOptions {
     pub draw_layout: bool,
     pub draw_span: bool,
     pub draw_line_sort: bool,
+    pub dump_orig_pdf: bool,
     pub empty_format: Option<String>,
     pub latex_delimiters: Option<rapiddoc_office::document_output::inline::Delimiters>,
 }
@@ -164,6 +171,7 @@ impl Config {
             "docvortex_min_text_coverage":l["docvortex_min_text_coverage"].as_f64().unwrap_or(0.),
             "docvortex_layout_diagnostics":l["docvortex_layout_diagnostics"].as_bool().unwrap_or(false),
             "native_text":method!="ocr","auto_classify":method=="auto","clamp_page_range":true,
+            "pipeline_parallel":self.pipeline_parallel.unwrap_or_else(||plan.models.get("detector").is_some_and(|m|m.device=="cuda")),
             "formula_enabled":formula_enabled,"formula_batch_size":formula_batch,
             "table_formula_enabled":t.get("table_formula_enable").unwrap_or(&json!(true)),
             "table_enabled":options.table_enable.unwrap_or(self.table_enable),"seal_enabled":o.get("seal_enable").unwrap_or(&json!(true)),

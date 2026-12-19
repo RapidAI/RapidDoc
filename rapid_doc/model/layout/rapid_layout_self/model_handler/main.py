@@ -3,10 +3,9 @@ from typing import Any, List
 import numpy as np
 
 from ..inference_engine.base import InferSession
-from ..utils.logger import Logger
-from ..utils.typings import ModelType, RapidLayoutInput, RapidLayoutOutput
+from rapid_doc.model.common.logger import Logger
+from ..utils.typings import RapidLayoutInput, RapidLayoutOutput
 from .pp_doclayout import PPDocLayoutModelHandler
-from .doc_layout import DocLayoutModelHandler
 
 
 class ModelHandler:
@@ -19,18 +18,10 @@ class ModelHandler:
         labels = session.characters
         self.logger.info(f"{model_type} contains {labels}")
 
-        if model_type.startswith("pp_doc") or model_type.startswith("rt_detr"):
-            return PPDocLayoutModelHandler(
-                labels, cfg.conf_thresh, cfg.iou_thresh, session, cfg.model_type,
-                cfg.layout_shape_mode,
-            )
-
-        if model_type.startswith("doclayout"):
-            return DocLayoutModelHandler(
-                labels, cfg.conf_thresh, cfg.iou_thresh, session
-            )
-
-        raise ValueError(f"{model_type.value} is not supported!")
+        return PPDocLayoutModelHandler(
+            labels, cfg.conf_thresh, cfg.iou_thresh, session, cfg.model_type,
+            cfg.layout_shape_mode,
+        )
 
     def __call__(self, img_list: List[np.ndarray], orient_pages=None) -> List[RapidLayoutOutput]:
         if orient_pages is None:

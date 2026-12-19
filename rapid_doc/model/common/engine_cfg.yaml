@@ -1,0 +1,53 @@
+# Leave provider memory limits unset unless explicitly configured.
+onnxruntime:
+  use_cuda: false
+  cuda_ep_cfg:
+    device_id: 0
+    arena_extend_strategy: kNextPowerOfTwo
+    cudnn_conv_algo_search: EXHAUSTIVE
+    do_copy_in_default_stream: true
+  cpu_ep_cfg:
+    arena_extend_strategy: kSameAsRequested
+  intra_op_num_threads: -1
+  inter_op_num_threads: -1
+  enable_cpu_mem_arena: false
+  use_dml: false
+  dml_ep_cfg: null
+  use_cann: false
+  cann_ep_cfg:
+    device_id: 0
+    arena_extend_strategy: kNextPowerOfTwo
+    op_select_impl_mode: high_performance
+    optypelist_for_implmode: Gelu
+    enable_cann_graph: true
+
+layout:
+  io_binding: true
+  mask_uint8: true
+
+formula:
+  onnx_ops: true
+  onnx_ops_library: null
+  onnx_ops_fallback: true
+
+table:
+  intra_op_num_threads: 4
+  inter_op_num_threads: 1
+  slanet_partition: true
+  unet_conv_cache: true
+  cls_output_type: auto
+
+ocr:
+  use_coreml: false
+  coreml_ep_cfg:
+    ModelFormat: MLProgram
+    MLComputeUnits: ALL
+    RequireStaticInputShapes: 0
+    EnableOnSubgraphs: 0
+    SpecializationStrategy: FastPrediction
+    ProfileComputePlan: 0
+    AllowLowPrecisionAccumulationOnGPU: 0
+
+orientation:
+  # Preserve the orientation graph's use of native CANN defaults.
+  cann_ep_cfg: null

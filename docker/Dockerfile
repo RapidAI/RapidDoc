@@ -40,7 +40,7 @@ RUN --mount=type=bind,from=wheel,source=/wheels,target=/wheels \
     set -eu; set -- /wheels/*-py3-none-any.whl; \
     python -m pip install --no-cache-dir --prefer-binary "$1[cpu,api]" && \
     python -m pip check && \
-    python -c "import onnxruntime as ort; from importlib.resources import files; ort.InferenceSession(str(files('rapid_doc') / 'resources/rapid_orientation.onnx'), providers=['CPUExecutionProvider'])"
+    python -c "import onnxruntime as ort; from rapid_doc.model.common.registry import defaults; assert 'orientation' in defaults()"
 
 # 复制配置文件和脚本（优先复制，利用Docker缓存）
 COPY docker/.env.example /app/
@@ -62,7 +62,8 @@ ENV LOG_LEVEL=INFO
 ENV MINERU_DEVICE_MODE=cpu
 ENV RAPID_MODELS_DIR=/app/models
 # 下载默认模型文件实现离线部署
-RUN python3 download_models.py
+RUN python3 download_models.py && \
+    python3 -c "from rapid_doc.model.common.registry import model_path; from rapid_doc.backend.ort_runtime import create_model_session; create_model_session(model_path('orientation'), device='cpu')"
 
 # 暴露端口（默认端口，可通过环境变量在运行时修改）
 EXPOSE 8888 8888

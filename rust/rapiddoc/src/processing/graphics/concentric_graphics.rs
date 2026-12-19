@@ -1,4 +1,5 @@
 //! 旧编号图题/百分比标签证明的同心轮廓图；候选随后仍需共用网格仲裁。
+use crate::processing::path_graphics::box_distance as distance;
 use super::path_graphics::{array, bbox, integer, num, overlap_first, overlap_smaller, union, Box4};
 use crate::legacy_page::{invalid, limit, validate_tree, Work};
 use rapiddoc_core::Error;
@@ -70,12 +71,6 @@ fn axis_overlap(a: &Box4, b: &Box4) -> f64 {
     } else {
         0.
     }
-}
-fn distance(a: &Box4, b: &Box4) -> f64 {
-    rapiddoc_pdf::legacy_vectors::hypot(
-        (a.n[0] - b.n[2]).max(b.n[0] - a.n[2]).max(0.),
-        (a.n[1] - b.n[3]).max(b.n[1] - a.n[3]).max(0.),
-    )
 }
 struct Path {
     b: Box4,

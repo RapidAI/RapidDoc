@@ -151,6 +151,10 @@ fn apply(mut limits: Limits) -> Limits {
     });
     limits
 }
+pub(crate) fn host_resources() -> HostResources {
+    RESOURCES.with(|v| v.get())
+}
+
 pub fn with_resources<T>(resources: HostResources, operation: impl FnOnce() -> T) -> T {
     struct Restore(HostResources);
     impl Drop for Restore {

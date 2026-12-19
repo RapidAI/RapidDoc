@@ -13,6 +13,7 @@ mod recurrent;
 mod refine;
 mod selected;
 mod structural;
+use crate::processing::path_graphics::axis_overlap_ratio as axis;
 use super::{
     native_marginals::local,
     page_containers::{combined, median, optional, size},
@@ -237,14 +238,6 @@ fn cx(b: &Box4) -> f64 {
 }
 fn cy(b: &Box4) -> f64 {
     (b.n[1] + b.n[3]) / 2.
-}
-fn axis(a: &Box4, b: &Box4, k: usize) -> f64 {
-    let den = (a.n[k + 2] - a.n[k]).min(b.n[k + 2] - b.n[k]);
-    if den <= 0. {
-        0.
-    } else {
-        (a.n[k + 2].min(b.n[k + 2]) - a.n[k].max(b.n[k])).max(0.) / den
-    }
 }
 fn coverage(l: &Value) -> Result<f64, Error> {
     l.get("font_coverage").map_or(Ok(0.), num)

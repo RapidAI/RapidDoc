@@ -3,6 +3,7 @@ import argparse,copy,json,math
 from types import SimpleNamespace
 import numpy as np
 from PIL import Image
+from common import fixture_model
 from common import ROOT,digest,write_json
 
 def pixel(a):return dict(width=a.shape[1],height=a.shape[0],pixels_sha256=digest(a.tobytes()))
@@ -81,11 +82,11 @@ def main():
     # Real detector + real orientation model through actual legacy orchestration; capture boxes at OCR boundary.
     import onnxruntime as ort
     from rapid_doc.model.ocr.rapid_ocr import RapidOcrModel
-    from rapidocr.ch_ppocr_det.main import TextDetector
-    from rapidocr.ch_ppocr_det.utils import DBPostProcess
+    from rapid_doc.model.ocr.runtime.ch_ppocr_det.main import TextDetector
+    from rapid_doc.model.ocr.runtime.ch_ppocr_det.utils import DBPostProcess
     from rapid_doc.model.orientation.rapid_orientation.utils import ResizeImage,CropImage,NormalizeImage,ToCHWImage
     prior=json.loads((ROOT/'build/migration/table-text.json').read_text(encoding='utf-8'))
-    ori=ROOT/'rapid_doc/resources/rapid_orientation.onnx';opts=ort.SessionOptions();opts.intra_op_num_threads=1
+    ori=fixture_model("orientation");opts=ort.SessionOptions();opts.intra_op_num_threads=1
     ds=ort.InferenceSession(str(ROOT/prior['det_model']),sess_options=opts,providers=['CPUExecutionProvider']);os=ort.InferenceSession(str(ori),sess_options=opts,providers=['CPUExecutionProvider'])
     det=TextDetector.__new__(TextDetector);det.limit_type='max';det.limit_side_len=960;det.mean=[.485,.456,.406];det.std=[.229,.224,.225];det.session=lambda t:ds.run(None,{ds.get_inputs()[0].name:t})[0];det.postprocess_op=DBPostProcess(thresh=.3,box_thresh=.5,unclip_ratio=1.6,use_dilation=True)
     worker=RapidOcrModel.__new__(RapidOcrModel);worker.text_detector=det;worker.is_seal=False;worker.enable_merge_det_boxes=False

@@ -1,9 +1,11 @@
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import List, Optional, Union
+from typing import Optional, Union
 
 import numpy as np
+
+from rapid_doc.model.common.session import EngineType
 
 from .logger import Logger
 
@@ -17,17 +19,11 @@ class ModelType(Enum):
     PP_FORMULANET_PLUS_L = "pp_formulanet_plus_l"
 
 
-class EngineType(Enum):
-    ONNXRUNTIME = "onnxruntime"
-    OPENVINO = "openvino"
-    TORCH = "torch"
-
 
 @dataclass
 class RapidFormulaInput:
     model_type: ModelType = ModelType.RAPID_FORMULA_M
     model_dir_or_path: Union[str, Path, None] = None
-    dict_keys_path: Union[str, Path, None] = None #yml字典路径（torch使用）
 
     engine_type: EngineType = EngineType.ONNXRUNTIME
     engine_cfg: dict = field(default_factory=dict)

@@ -10,12 +10,6 @@ public class ModelCompatProbe {
         Path root = Paths.get(args[0]);
         Map<String, Object> ocr = new HashMap<String, Object>();
         ocr.put("seal_enable", false);
-        ocr.put(
-                "Det.model_path",
-                root.resolve("rapid_doc/resources/PP-OCRv6_det_small.onnx").toString());
-        ocr.put(
-                "Rec.model_path",
-                root.resolve("rapid_doc/resources/PP-OCRv6_rec_small.onnx").toString());
         ObjectMapper mapper = new ObjectMapper();
         ObjectNode all = mapper.createObjectNode();
         try (RapidDoc engine =

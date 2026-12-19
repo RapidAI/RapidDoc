@@ -743,18 +743,12 @@ pub fn apply_page_policies(v: &Value) -> Result<Value, Error> {
 pub fn trailing_table_grid(v: &Value) -> Result<Value, Error> {
     page_policies::trailing(v)
 }
-pub(crate) fn trailing_table_grid_with_work(v: &Value, work: &mut Work) -> Result<Value, Error> {
-    page_policies::trailing_with_work(v, work)
-}
 pub(super) fn trailing_table_grid_sources(
     source: &Value,
     prepared: &Value,
     work: &mut Work,
 ) -> Result<Value, Error> {
     page_policies::trailing_sources(source, prepared, work)
-}
-pub(crate) fn detect_supplemental_with_work(v: &Value, work: &mut Work) -> Result<Value, Error> {
-    supplemental::detect(v, work)
 }
 pub(crate) fn detect_supplemental_source(
     source: &Value,

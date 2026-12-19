@@ -3,16 +3,17 @@ import json,math
 from pathlib import Path
 import cv2,numpy as np,onnxruntime as ort
 from PIL import Image
-from rapidocr.ch_ppocr_det.utils import DetPreProcess,DBPostProcess
-from rapidocr.ch_ppocr_rec.main import TextRecognizer
-from rapidocr.ch_ppocr_rec.utils import CTCLabelDecode
-from rapidocr.utils.process_img import get_rotate_crop_image
+from rapid_doc.model.ocr.runtime.ch_ppocr_det.utils import DetPreProcess,DBPostProcess
+from rapid_doc.model.ocr.runtime.ch_ppocr_rec.main import TextRecognizer
+from rapid_doc.model.ocr.runtime.ch_ppocr_rec.utils import CTCLabelDecode
+from rapid_doc.model.ocr.runtime.utils.process_img import get_rotate_crop_image
+from common import fixture_model
 from common import ROOT,write_json,digest
 
 def make_ocr():
     options=ort.SessionOptions();options.intra_op_num_threads=1;options.log_severity_level=3
-    detector=ort.InferenceSession(str(ROOT/'rapid_doc/resources/PP-OCRv6_det_small.onnx'),sess_options=options,providers=['CPUExecutionProvider'])
-    recognizer=ort.InferenceSession(str(ROOT/'rapid_doc/resources/PP-OCRv6_rec_small.onnx'),sess_options=options,providers=['CPUExecutionProvider'])
+    detector=ort.InferenceSession(str(fixture_model("det")),sess_options=options,providers=['CPUExecutionProvider'])
+    recognizer=ort.InferenceSession(str(fixture_model("rec")),sess_options=options,providers=['CPUExecutionProvider'])
     decoder=CTCLabelDecode(character=recognizer.get_modelmeta().custom_metadata_map['character'].splitlines())
     rec=TextRecognizer.__new__(TextRecognizer);rec.rec_image_shape=[3,48,320]
     def ocr(image):

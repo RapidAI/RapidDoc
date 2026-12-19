@@ -2,6 +2,8 @@
 mod borders;
 mod profiles;
 mod tails;
+use crate::processing::path_graphics::axis_overlap_ratio as axis;
+use crate::processing::path_graphics::intersects;
 use super::{
     native_marginals::local,
     page_containers::{clip, coerce, combined, height, median, optional, size},
@@ -33,17 +35,6 @@ fn cy(b: &Box4) -> f64 {
 }
 fn cx(b: &Box4) -> f64 {
     (b.n[0] + b.n[2]) * 0.5
-}
-fn axis(a: &Box4, b: &Box4, k: usize) -> f64 {
-    let d = (a.n[k + 2] - a.n[k]).min(b.n[k + 2] - b.n[k]);
-    if d > 0. {
-        (a.n[k + 2].min(b.n[k + 2]) - a.n[k].max(b.n[k])).max(0.) / d
-    } else {
-        0.
-    }
-}
-fn intersects(a: &Box4, b: &Box4) -> bool {
-    a.n[2].min(b.n[2]) > a.n[0].max(b.n[0]) && a.n[3].min(b.n[3]) > a.n[1].max(b.n[1])
 }
 fn canonical(l: &Value, b: &Box4) -> Result<f64, Error> {
     let em = l.get("em_height").map_or(Ok(0.), num)?;

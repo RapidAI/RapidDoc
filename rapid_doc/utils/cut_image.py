@@ -34,9 +34,6 @@ def cut_image_batch(spans, originals, extract, threshold, page, digest, index, w
 
 def cut_image_and_table(span, ori_image_list, extract_original_image, extract_original_image_iou_thresh, page_pil_img, page_img_md5, page_id, image_writer, scale=2):
 
-    def return_path(path_type):
-        return f"{path_type}/{page_img_md5}"
-
     span_type = span["type"]
 
     bbox = span["bbox"]
@@ -50,7 +47,7 @@ def cut_image_and_table(span, ori_image_list, extract_original_image, extract_or
         try:
             span["image_path"] = cut_image(
                 span, ori_image_list, extract_original_image, extract_original_image_iou_thresh,
-                page_id, page_pil_img, return_path=return_path(span_type),
+                page_id, page_pil_img, return_path=f"{span_type}/{page_img_md5}",
                 image_writer=image_writer, scale=scale,
             )
         except Exception as exc:

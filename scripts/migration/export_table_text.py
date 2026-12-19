@@ -79,10 +79,10 @@ def main():
                     attachments.append(dict(request=request,expected=norm(table)))
     finally:analyze._detect_table_text,analyze.txt_most_angle_extract_table,analyze.extract_table_fill_image=saved
     # Real patched RapidOCR DB/CTC, default table unclip1.6 and no merge, actual _detect/_run.
-    from rapidocr.ch_ppocr_det.main import TextDetector
-    from rapidocr.ch_ppocr_det.utils import DBPostProcess
-    from rapidocr.ch_ppocr_rec.main import TextRecognizer
-    from rapidocr.ch_ppocr_rec.utils import CTCLabelDecode
+    from rapid_doc.model.ocr.runtime.ch_ppocr_det.main import TextDetector
+    from rapid_doc.model.ocr.runtime.ch_ppocr_det.utils import DBPostProcess
+    from rapid_doc.model.ocr.runtime.ch_ppocr_rec.main import TextRecognizer
+    from rapid_doc.model.ocr.runtime.ch_ppocr_rec.utils import CTCLabelDecode
     import onnxruntime as ort
     options=ort.SessionOptions();options.intra_op_num_threads=1
     det_path=ROOT/prior['det_model'];rec_path=ROOT/prior['rec_model']
@@ -103,7 +103,7 @@ def main():
             detected=analyze._detect_table_text(worker,masked,ms)
             result=analyze._run_table_ocr(worker,arr,detected,False)if detected else[]
             real.append(dict(source=path.relative_to(ROOT).as_posix(),source_sha256=digest(path.read_bytes()),masks=ms,expected=dict(boxes=norm(detected or []),ocr_result=norm(result),retried=not bool(first)and min(arr.shape[:2])<32)))
-    refs=['rapid_doc/backend/pipeline/analyze_utils.py','rapid_doc/model/ocr/rapid_ocr.py','rapid_doc/model/ocr/ocr_patch.py','rapid_doc/utils/ocr_utils.py','rapid_doc/model/table/utils.py']
+    refs=['rapid_doc/backend/pipeline/analyze_utils.py','rapid_doc/model/ocr/rapid_ocr.py','rapid_doc/model/ocr/runtime/ch_ppocr_det/utils.py','rapid_doc/utils/ocr_utils.py','rapid_doc/model/table/utils.py']
     write_json(target,dict(masks=masks,boxes=boxes,restores=restores,applies=applies,crops=crops,attachments=attachments,real=real,sources={p:digest((ROOT/p).read_bytes())for p in refs},det_model=prior['det_model'],det_sha256=prior['det_sha256'],rec_model=prior['rec_model'],rec_sha256=prior['rec_sha256'],scope='Actual table line OCR and model-result attachment only. Fixed responses isolate policy; real CPU detection/recognition listed separately. No native route/orientation/native text/structure model orchestration.'))
     print(f'Frozen {len(boxes)} boxes/{len(restores)} retries/{len(applies)} OCR policies/{len(attachments)} HTML attachments and {len(real)} real CPU chains')
 if __name__=='__main__':main()

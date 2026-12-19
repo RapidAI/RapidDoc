@@ -1,4 +1,5 @@
 //! 旧相接填充单元格候选；含真实CJK尺度、推断表头网格与相邻表题转移。
+use crate::processing::path_graphics::axis_overlap_ratio as axis;
 use super::path_graphics::{array, bbox, integer, num, overlap_smaller, union, Box4};
 use crate::legacy_page::{invalid, limit, validate_tree, Work};
 use rapiddoc_core::Error;
@@ -26,14 +27,6 @@ fn cjk(s: &str) -> bool {
     it.next()
         .is_some_and(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
         && it.next().is_none()
-}
-fn axis(a: &Box4, b: &Box4, i: usize) -> f64 {
-    let short = (a.n[i + 2] - a.n[i]).min(b.n[i + 2] - b.n[i]);
-    if short > 0. {
-        (a.n[i + 2].min(b.n[i + 2]) - a.n[i].max(b.n[i])).max(0.) / short
-    } else {
-        0.
-    }
 }
 fn set_coord(b: &mut Box4, i: usize, n: f64, raw: Value) {
     b.n[i] = n;

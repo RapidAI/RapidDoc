@@ -1,4 +1,5 @@
 //! 旧绘图线连通分量/统计及含二维复杂路径的图形候选。
+use crate::processing::metrics::sort_work_factor as log;
 use super::path_graphics::{array, bbox, integer, num, overlap_smaller, union, Box4};
 use crate::legacy_page::{invalid, limit, validate_tree, Work};
 use rapiddoc_core::Error;
@@ -130,13 +131,6 @@ pub(crate) fn detect_with_work(v: &Value, work: &mut Work) -> Result<Value, Erro
         return Err(limit());
     }
     Ok(out)
-}
-fn log(n: usize) -> usize {
-    if n < 2 {
-        1
-    } else {
-        usize::BITS as usize - (n - 1).leading_zeros() as usize + 1
-    }
 }
 #[cfg(test)]
 mod tests {

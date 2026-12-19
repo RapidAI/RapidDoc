@@ -1,4 +1,5 @@
 //! 旧line_layout._infer_text_lanes：稳定栏带、局部双栏与跨栏尾行编排。
+pub(super) use crate::processing::metrics::finite_median as median;
 use crate::legacy_page::{eq, invalid, limit, validate_tree, Work};
 use rapiddoc_core::Error;
 use serde_json::{json, Value};
@@ -69,15 +70,6 @@ pub(super) fn rect(v: &Value) -> Result<Box4, Error> {
         return Err(invalid());
     }
     Ok(b)
-}
-pub(super) fn median(mut a: Vec<f64>) -> f64 {
-    a.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let n = a.len();
-    if n % 2 == 1 {
-        a[n / 2]
-    } else {
-        (a[n / 2 - 1] + a[n / 2]) / 2.
-    }
 }
 fn center(b: Box4) -> f64 {
     (b[0] + b[2]) / 2.

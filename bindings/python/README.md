@@ -6,6 +6,8 @@ RapidDoc 的 Python 绑定，调用共享 Rust 引擎，在本地将文档解析
 
 正常解析及已公开的底层 API 均包含在默认包中。迁移差分检查点属于源码开发工具，使用方式见[绑定整理说明](https://github.com/RapidAI/RapidDoc/blob/main/docs/archive/migration/2026-11-04-python-binding-cleanup.md)。
 
+源码版支持直接导入 `RapidOCR`、`RapidLayout`、`RapidTable`、`RapidFormula`、`RapidSeal` 和 `RapidOrientation`。见[图片模型识别与 SVG 导出](https://github.com/RapidAI/RapidDoc/blob/main/docs/image-models.md)。
+
 ## 安装
 
 本页对应 SDK `0.1.2`。各渠道上架状态见[发布说明](https://github.com/RapidAI/RapidDoc/blob/main/docs/publishing.md)；CPU 环境安装：
@@ -75,6 +77,10 @@ with RapidDoc(output_dir="output") as engine:
 已有结果可继续读取和保存。解析期间调用 `close()` 会提示实例正在使用，待本次解析
 结束后再关闭。同一实例支持多线程并发解析；Office 请求独立执行，PDF 保留 PDFium 和各模型会话锁，共享模型权重。不要在进度回调中同步重入解析；并发写出时使用不同输出路径。
 
+使用 `RapidDoc(max_workers=2, pipeline_parallel="auto")` 后直接传入列表，例如 `docs = engine(["a.pdf", "b.pdf"])`。`max_workers=1` 默认按一个工作线程调度。设置为 2 后按输入顺序返回结果，内存占用会随并发文档数增加。使用不同的文件主名，避免导出时覆盖同名文件。 对于文件流、自定义写入器以及写入同名目录的批次，SDK 会串行处理。
+
+`pipeline_parallel="auto"` 在 CUDA 上自动重叠公式识别和 OCR 检测。传入 `True` 可以在其他设备上试用，`False` 关闭。保留原有公式和 OCR 批次、页码及跨页合并。DirectML 下 RapidFormula-M 整体使用 CPU，其他模型沿用各自的设备配置。
+
 ## 返回结果
 
 | 字段 | 内容 |
@@ -95,6 +101,8 @@ engine = RapidDoc(
     table_enable=True,
     image_config={"ocr_enable": True},
     pdf_pages_batch=64,
+    max_workers=1,
+    pipeline_parallel="auto",
     output_dir="output",
 )
 

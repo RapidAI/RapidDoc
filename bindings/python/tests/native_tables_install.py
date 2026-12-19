@@ -211,7 +211,6 @@ model = lambda path, sha: OnnxSession(runtime, root / path, sha)
 detector = model(wired["det_model"], wired["det_sha256"])
 recognizer = model(wired["rec_model"], wired["rec_sha256"])
 classifier = model(cls["model"], cls["sha256"])
-secondary = model(cls["qmodel"], cls["qsha256"])
 unet = model(wired["unet_model"], wired["unet_sha256"])
 slanet_info = next(c for c in wireless["png_cases"] if c["variant"] == "slanet-plus")
 slanet = model(slanet_info["model"], slanet_info["sha256"])
@@ -219,7 +218,6 @@ options = dict(
     detector=detector,
     recognizer=recognizer,
     classifier=classifier,
-    secondary_classifier=secondary,
     wired_model=unet,
     wireless_model=slanet,
 )

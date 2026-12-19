@@ -30,6 +30,7 @@ pub(crate) fn exclude_with_work(v: &Value, work: &mut Work) -> Result<Value, Err
     let candidates: Vec<_> = array(&v["candidates"], 5000)?.iter().collect();
     exclude_inputs(&v["source"], &candidates, false, None, work)
 }
+#[cfg(test)]
 pub(super) fn exclude_indices(
     source: &Value,
     candidates: &[&Value],

@@ -1,7 +1,5 @@
+pub(super) use crate::processing::path_graphics::intersects;
 use super::*;
-pub(super) fn intersects(a: &Box4, b: &Box4) -> bool {
-    a.n[2].min(b.n[2]) > a.n[0].max(b.n[0]) && a.n[3].min(b.n[3]) > a.n[1].max(b.n[1])
-}
 fn same(a: &Box4, ah: f64, b: &Box4, bh: f64) -> bool {
     same_with_gap(a, ah, b, bh, 3f64.max(0.75 * ah.max(bh)))
 }

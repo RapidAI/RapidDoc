@@ -1,17 +1,22 @@
 import json
 import os
-from copy import deepcopy
 import traceback
 from pathlib import Path
-from typing import Any, List, Dict
+from typing import Any, Dict, List
 
 import numpy as np
+
+from rapid_doc.backend.ort_runtime import (
+    auto_device,
+    create_model_session,
+    requested_device,
+)
+from rapid_doc.model.common.onnx import ONNXRuntimeError, OnnxSessionMixin
 
 from ...model_handler.utils import ModelProcessor
 from ...utils.logger import Logger
 from ...utils.typings import RapidFormulaInput
 from ..base import InferSession
-from rapid_doc.backend.ort_runtime import auto_device, create_model_session, requested_device
 
 
 def _is_unified_formula(path):
@@ -34,7 +39,7 @@ def _inset_formula(x):
     return np.pad(y, ((0, 0), (0, 0), (8, 8), (8, 8)), mode="edge")
 
 
-class OrtInferSession(InferSession):
+class OrtInferSession(OnnxSessionMixin, InferSession):
     def __init__(self, cfg: RapidFormulaInput):
         self.logger = Logger(logger_name=__name__).get_log()
 
@@ -43,12 +48,8 @@ class OrtInferSession(InferSession):
         else:
             model_path = Path(cfg.model_dir_or_path)
 
-        self._verify_model(model_path)
-        self.logger.info(f"Using {model_path}")
-
-        engine_cfg = self.update_params(
-            deepcopy(self.engine_cfg[cfg.engine_type.value]), cfg.engine_cfg
-        )
+        model_path = self.prepare_model(model_path)
+        engine_cfg = self.runtime_config(cfg.engine_cfg)
 
         self.decoder_session = None
         self.decoder_worker = None
@@ -58,6 +59,9 @@ class OrtInferSession(InferSession):
         self.unified = rapidformula is not None
         requested = requested_device(engine_cfg)
         mode = auto_device() if requested == "auto" else requested
+        if self.unified and mode.partition(":")[0] in ("dml", "directml"):
+            # Keep the complete RapidFormula-M graph on CPU, including the encoder.
+            mode = requested = "cpu"
         if (self.unified and mode.partition(":")[0] in ("cpu", "cuda", "webgpu")
                 and os.getenv("RAPID_DOC_FORMULA_CONSISTENT", "1") == "1"):
             self._open_consistent(rapidformula, engine_cfg, mode, requested)
@@ -96,11 +100,12 @@ class OrtInferSession(InferSession):
             return session
 
         self.session = create_model_session(
-            model_path, cfg=engine_cfg, cuda_factory=open_cuda,
+            model_path, cfg=engine_cfg, device=requested, cuda_factory=open_cuda,
         )
 
     def _open_consistent(self, rapidformula, cfg, mode, requested):
         import onnxruntime as ort
+
         from .unified_runtime import webgpu_parts
 
         cfg = dict(cfg)
@@ -223,28 +228,10 @@ class OrtInferSession(InferSession):
                 outputs[i] = self._infer(_inset_formula(inputs[i]))[0].reshape(-1)
         return outputs
 
-    def get_input_names(self) -> List[str]:
-        return [v.name for v in self.session.get_inputs()]
-
     def get_output_names(self) -> List[str]:
         if self.decoder_worker is not None:
             return ["fetch_name_0"]
-        return [v.name for v in (self.decoder_session or self.session).get_outputs()]
-
-    @property
-    def characters(self):
-        return self.get_character_list()
+        return super().get_output_names()
 
     def get_character_list(self, key: str = "character") -> Dict[str, Any]:
-        meta_dict = self.session.get_modelmeta().custom_metadata_map
-        return json.loads(meta_dict[key])
-
-    def have_key(self, key: str = "character") -> bool:
-        meta_dict = self.session.get_modelmeta().custom_metadata_map
-        if key in meta_dict.keys():
-            return True
-        return False
-
-
-class ONNXRuntimeError(Exception):
-    pass
+        return json.loads(self.session.get_modelmeta().custom_metadata_map[key])

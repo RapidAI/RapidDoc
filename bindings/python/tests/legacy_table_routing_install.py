@@ -71,7 +71,6 @@ for c in f["policy"]:
 runtime = root / ".venv/Lib/site-packages/onnxruntime/capi/onnxruntime.dll"
 cls = f["classifiers"]
 classifier = OnnxSession(runtime, root / cls["model"], cls["sha256"])
-secondary = OnnxSession(runtime, root / cls["qmodel"], cls["qsha256"])
 wired = OnnxSession(runtime, root / f["unet_model"], f["unet_sha256"])
 wireless = OnnxSession(runtime, root / f["slanet_model"], f["slanet_sha256"])
 forced = json.loads(
@@ -84,7 +83,6 @@ for compare, cases in [(False, f["real"]), (True, forced["real"])]:
             root / c["source"],
             c["ocr_result"],
             classifier=classifier,
-            secondary_classifier=secondary,
             wired_model=wired,
             wireless_model=wireless,
             use_compare_table=compare,
@@ -109,5 +107,5 @@ for bad in [True, float("nan"), -1]:
     else:
         raise AssertionError("bad classifier threshold accepted")
 print(
-    "Installed wheel: 237 old raw HTML selections/metrics, 12 threshold/call-order policies and 10 real CPU Paddle+Qanything/UNET/SLANet routes (5 forced comparisons) passed"
+    "Installed wheel: 237 old raw HTML selections/metrics, 12 threshold/call-order policies and 10 real CPU Paddle/UNET/SLANet routes (5 forced comparisons) passed"
 )

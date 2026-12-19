@@ -147,7 +147,7 @@ fn office_formats_use_the_same_public_entry_without_pdf_or_model_runtimes() {
         allow_download: false,
         ..Default::default()
     };
-    let mut engine = RapidDoc::new(RapidDocConfig::default(), resources);
+    let engine = RapidDoc::new(RapidDocConfig::default(), resources);
     for (name, data) in inputs {
         let doc = engine
             .parse_bytes(data, &ParseOptions::default(), &mut |_| Ok(()))
@@ -157,6 +157,38 @@ fn office_formats_use_the_same_public_entry_without_pdf_or_model_runtimes() {
         assert_eq!(doc.middle_json.page_count(), doc.source_page_count);
         assert!(engine.loaded_model_roles().is_empty());
     }
+}
+
+#[test]
+fn engine_defaults_and_overrides_are_isolated_by_model_family() {
+    let mut config = RapidDocConfig::default();
+    let defaults = config.model_plan().unwrap();
+    for role in ["layout_model", "formula_model", "detector", "recognizer"] {
+        // Zero lets ORT choose the thread count (Python's -1).
+        assert_eq!(defaults.models[role].threads, 0, "{role}");
+    }
+    // Native orientation has always used the table resource settings.
+    for role in ["table_model", "wired_model", "classifier", "orientation"] {
+        assert_eq!(defaults.models[role].threads, 4, "{role}");
+    }
+    // Only V3 has the uint8 mask rewrite. V4 must keep its original graph.
+    assert!(!defaults.models["layout_model"].optimize);
+    config = config.layout_model("pp_doclayoutv3").table_model("slanet_plus");
+    assert!(config.model_plan().unwrap().models["layout_model"].optimize);
+    assert!(defaults.models["table_model"].partition_table);
+
+    config.layout_config["engine_cfg"] = json!({"mask_uint8": false});
+    config.table_config["engine_cfg"] =
+        json!({"intra_op_num_threads": 2, "slanet_partition": false});
+    config.ocr_config["engine_cfg"] = json!({"intra_op_num_threads": 3});
+    config.ocr_config["EngineConfig.onnxruntime.intra_op_num_threads"] = json!(5);
+    let plan = config.model_plan().unwrap();
+    assert!(!plan.models["layout_model"].optimize);
+    assert!(!plan.models["table_model"].partition_table);
+    assert_eq!(plan.models["table_model"].threads, 2);
+    assert_eq!(plan.models["recognizer"].threads, 5);
+    assert_eq!(plan.models["detector"].threads, 5);
+    assert_eq!(plan.models["formula_model"], defaults.models["formula_model"]);
 }
 
 #[test]
@@ -173,7 +205,6 @@ fn table_warmup_does_not_load_unrelated_models() {
     assert!(roles.contains(&"table_model"));
     for role in [
         "classifier",
-        "secondary_classifier",
         "wired_model",
         "formula_model",
         "seal_detector",
@@ -186,7 +217,6 @@ fn table_warmup_does_not_load_unrelated_models() {
     let roles = plan.warmup_roles(&request);
     for role in [
         "classifier",
-        "secondary_classifier",
         "wired_model",
         "fallback_table_model",
     ] {
@@ -269,7 +299,7 @@ fn public_defaults_and_selection_aliases_match_python() {
 #[test]
 fn model_validation_and_resolution_are_lazy_for_office() {
     let config = RapidDocConfig::default().layout_model("invalid-model");
-    let mut engine = RapidDoc::new(config, RuntimeResources::default());
+    let engine = RapidDoc::new(config, RuntimeResources::default());
     assert!(engine
         .parse_bytes(
             include_bytes!("../../../tests/migration/inputs/synthetic.docx"),
@@ -340,7 +370,12 @@ fn device_selection_is_shared_across_model_roles() {
         let config = RapidDocConfig { device: requested.into(), ..Default::default() };
         let plan = config.model_plan().unwrap();
         for model in plan.models.values() {
-            assert_eq!(model.device, expected, "{}", model.role);
+            let device = if model.role == "formula" && expected == "dml" {
+                "cpu"
+            } else {
+                expected
+            };
+            assert_eq!(model.device, device, "{}", model.role);
         }
     }
     let mut config = RapidDocConfig { device: "bad-device".into(), ..Default::default() };
@@ -354,4 +389,47 @@ fn device_selection_is_shared_across_model_roles() {
     assert_eq!(plan.models["layout_model"].device, "auto");
     config.table_config = json!({"engine_cfg":{"use_dml":true, "use_cuda":true}});
     assert!(config.model_plan().is_err());
+}
+
+#[test]
+fn ordered_document_batch_and_failure_recovery() {
+    let engine = RapidDoc::new(
+        RapidDocConfig { max_workers: 2, ..Default::default() },
+        RuntimeResources::default(),
+    );
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/migration/inputs");
+    let paths = ["synthetic.docx", "synthetic.pptx", "synthetic.xlsx", "synthetic.docx"]
+        .map(|name| dir.join(name));
+    let options = ParseOptions::default();
+    assert!(engine.parse_batch(&paths[..0], &options).unwrap().is_empty());
+    let bad = [paths[0].clone(), dir.join("missing.docx")];
+    assert!(engine.parse_batch(&bad, &options).err().unwrap().message.contains("missing.docx"));
+    let docs = engine.parse_batch(&paths, &options).unwrap();
+    assert_eq!(docs.len(), paths.len());
+    for (doc, path) in docs.iter().zip(paths) {
+        let serial = engine.parse(path, &options).unwrap();
+        assert_eq!(serde_json::to_value(doc).unwrap(), serde_json::to_value(serial).unwrap());
+    }
+}
+
+#[test]
+fn stage_scheduling_and_dml_are_model_specific() {
+    let mut cfg = RapidDocConfig { device: "dml".into(), ..Default::default() };
+    let opts = ParseOptions::default();
+    let plan = cfg.model_plan().unwrap();
+    assert_eq!(plan.models["formula_model"].device, "cpu");
+    assert_eq!(plan.models["detector"].device, "dml");
+    assert!(!cfg.request(&opts, &plan).unwrap().pipeline_parallel);
+    cfg.pipeline_parallel = Some(true);
+    assert!(cfg.request(&opts, &plan).unwrap().pipeline_parallel);
+    cfg = cfg.formula_model("pp_formulanet_plus_m");
+    assert_eq!(cfg.model_plan().unwrap().models["formula_model"].device, "dml");
+    cfg.device = "cuda".into();
+    cfg.pipeline_parallel = None;
+    let plan = cfg.model_plan().unwrap();
+    assert!(cfg.request(&opts, &plan).unwrap().pipeline_parallel);
+    cfg.pipeline_parallel = Some(false);
+    assert!(!cfg.request(&opts, &plan).unwrap().pipeline_parallel);
+    cfg.max_workers = 0;
+    assert!(cfg.model_plan().is_err());
 }

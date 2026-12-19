@@ -9,5 +9,5 @@ if __name__ == "__main__":
     source = root / "demo/pdfs/示例1-论文模板.pdf"
 
     engine = RapidDoc()
-    result = engine(source, output_dir=root / "output", f_draw_layout_bbox=True, f_draw_span_bbox=True)
+    result = engine(source, output_dir=root / "output", f_draw_layout_bbox=True, f_draw_span_bbox=True, f_dump_orig_pdf=True)
     # print(result.markdown)

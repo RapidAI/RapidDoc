@@ -198,7 +198,7 @@ func TestCallbacksCancellationReentryAndPanic(t *testing.T) {
 func TestCPUOCRAndSessions(t *testing.T) {
 	root := testRoot(t)
 	c := testConfig(t)
-	c.Options["ocr_config"] = map[string]any{"seal_enable": false, "Det.model_path": filepath.Join(root, "rapid_doc/resources/PP-OCRv6_det_small.onnx"), "Rec.model_path": filepath.Join(root, "rapid_doc/resources/PP-OCRv6_rec_small.onnx"), "EngineConfig.onnxruntime.intra_op_num_threads": 1}
+	c.Options["ocr_config"] = map[string]any{"seal_enable": false, "EngineConfig.onnxruntime.intra_op_num_threads": 1}
 	e, err := New(c)
 	if err != nil {
 		t.Fatal(err)

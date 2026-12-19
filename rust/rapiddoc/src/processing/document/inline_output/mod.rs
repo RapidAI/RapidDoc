@@ -400,9 +400,6 @@ pub fn apply(v: &Value) -> Result<Value, Error> {
 pub fn prepare_scripts(v: &Value) -> Result<Value, Error> {
     payloads::prepare(v)
 }
-pub(super) fn prepare_scripts_with_work(v: &Value, w: &mut Work) -> Result<Value, Error> {
-    payloads::prepare_with_work(v, w)
-}
 pub(super) fn prepare_scripts_parts(
     lines: &[Value],
     page: &Value,
@@ -513,27 +510,7 @@ fn core(v: &Value, work: &mut Work, diagnostics: bool) -> Result<(Value, Vec<Val
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn same(a: &Value, b: &Value, path: &str) {
-        match (a, b) {
-            (Value::Array(a), Value::Array(b)) => {
-                assert_eq!(a.len(), b.len(), "{path}/length");
-                for (i, (a, b)) in a.iter().zip(b).enumerate() {
-                    same(a, b, &format!("{path}/{i}"))
-                }
-            }
-            (Value::Object(a), Value::Object(b)) => {
-                assert_eq!(
-                    a.keys().collect::<Vec<_>>(),
-                    b.keys().collect::<Vec<_>>(),
-                    "{path}/keys"
-                );
-                for (k, a) in a {
-                    same(a, &b[k], &format!("{path}/{k}"))
-                }
-            }
-            _ => assert_eq!(a, b, "{path}"),
-        }
-    }
+    use crate::test_json::same;
     #[test]
     fn old_complete_inline_output() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

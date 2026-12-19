@@ -37,7 +37,11 @@ dependencies = [
     "ftfy>=6.3.1,<7",
     "shapely>=2.0.7,<3",
     "tokenizers>=0.13.2",
-    "rapidocr>=3.4.0,<=3.10.0",
+    "pyclipper>=1.2.0",
+    "opencv-python-headless>=4.5.1.48",
+    "PyYAML>=6",
+    "omegaconf!=2.2.1",
+    "colorlog>=4",
     "openai>=1.63",
     "python-docx>=1.2.0,<2",
     'pypptx-with-oxml>=1.0.3,<2',
@@ -53,11 +57,19 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["rapid-doc[cpu]", "pytest", "tomli; python_version < '3.11'", "fuzzywuzzy"]
-
-cpu = [
-    "onnxruntime>=1.18.0",
-    #"openvino>=2024.6.0,<=2026.1.0",
+# Select one ONNX Runtime distribution per environment.
+cpu = ["onnxruntime>=1.18.0"]
+gpu = ["onnxruntime-gpu<=1.23.0"]
+directml = ["onnxruntime-directml>=1.24.4,<2"]
+openvino = ["onnxruntime>=1.23,<2", "onnxruntime-ep-openvino>=1.9,<2"]
+# Keep core and plugin contrib-op schemas aligned.
+webgpu = ["onnxruntime==1.32.0", "onnxruntime-ep-webgpu==0.6.0"]
+npu = [
+    "numpy>=1.21.6,<2",
+    "decorator",
+    "attrs",
+    "psutil",
+    "onnxruntime-cann==1.22.0",
 ]
 
 # DirectML supplies its own CPU EP. Never install two ORT distributions together.
@@ -68,42 +80,19 @@ auto = [
     "onnxruntime-ep-webgpu==0.6.0 ; python_version >= '3.11' and ((sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'win32' and (platform_machine == 'ARM64' or platform_machine == 'arm64')))",
 ]
 
-directml = ["onnxruntime-directml>=1.24.4,<2"]
-# Keep core and plugin contrib-op schemas aligned (ORT 1.32 release notes).
-webgpu = ["onnxruntime==1.32.0", "onnxruntime-ep-webgpu==0.6.0"]
-
-gpu = [
-    "onnxruntime-gpu<=1.23.0",
-    #"torch>=2.6.0,<3",
-    #"torchvision",
-    #"safetensors>=0.4.0",
-]
-
+# Optional features
+visualization = ["matplotlib>=3.7,<4"]
+rtl = ["python-bidi>=0.4.2,<1"]
 api = ["fastapi>=0.104.0", "uvicorn[standard]>=0.24.0", "python-multipart>=0.0.6"]
-
 s3 = ["boto3>=1.28.43"]
-
 word = ["pypandoc-binary"]
-
 html = ["markdown-it-py", "mdit-py-plugins", "pygments"]
-
 gradio = [
     "gradio>=5.49.1,!=6.0.0,!=6.0.1,!=6.0.2,!=6.1.0,!=6.2.0,!=6.3.0,!=6.4.0,!=6.5.0,!=6.5.1,!=6.6.0,!=6.7.0,<6.9.0",
     "gradio-pdf>=0.0.22",
 ]
 
-core = ["openvino>=2024.6.0", "onnxruntime-gpu<=1.23.0", "torch>=2.6.0,<3", "torchvision"]
-
-npu = [
-    "numpy>=1.21.6,<2",
-    "decorator",
-    "attrs",
-    "psutil",
-    "onnxruntime-cann==1.22.0",
-    #    "torch==2.5.1",
-    #    "torch-npu==2.5.1",
-    #    "torchvision",
-]
+test = ["rapid-doc[cpu]", "pytest", "tomli; python_version < '3.11'", "fuzzywuzzy"]
 
 [project.urls]
 homepage = "https://github.com/RapidAI"
@@ -120,9 +109,9 @@ namespaces = false
 [tool.setuptools.package-data]
 rapid_doc = [
     "**/*.yaml",
-    "resources/*.onnx",
-    "resources/*.safetensors",
-    "resources/*.txt",
+    "model/ocr/runtime/LICENSE",
+    "model/ocr/runtime/NOTICE.txt",
+    "model/ocr/runtime/MODEL_LICENSES.md",
     "resources/*.html",
     "model/magika/config/*.json",
     "model/magika/models/**/*.json",

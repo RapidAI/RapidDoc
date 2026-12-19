@@ -32,7 +32,7 @@ def do_parse(
     layout_config = {
         # "model_type": LayoutModelType.PP_DOCLAYOUTV3,
     }
-    from rapidocr import EngineType as OCREngineType
+    from rapid_doc.model.ocr.runtime import EngineType as OCREngineType
     ocr_config = {
     }
     formula_config = {

@@ -5,7 +5,7 @@ import requests,yaml
 from common import ROOT
 
 def main():
-    cfg=yaml.safe_load((ROOT/'rapid_doc/model/formula/rapid_formula_self/configs/default_models.yaml').read_text())['onnxruntime']['pp_formulanet_plus_m']
+    cfg=yaml.safe_load((ROOT/'rapid_doc/model/common/default_models.yaml').read_text())['formula']['onnxruntime']['pp_formulanet_plus_m']
     target=ROOT/'build/migration/models/pp_formulanet_plus_m.onnx'
     target.parent.mkdir(parents=True,exist_ok=True)
     if target.exists():

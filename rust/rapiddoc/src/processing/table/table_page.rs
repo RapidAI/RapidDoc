@@ -1,4 +1,5 @@
 //! 正式页准备的表格事务链；上游非表格认领证据显式传入，不注入候选或恢复结论。
+use crate::processing::metrics::finite_median as median;
 use super::{
     closed_rule_pipeline as detect,
     path_graphics::{area, array, bbox, integer, num, overlap_first, overlap_smaller, Box4},
@@ -22,15 +23,7 @@ fn ids(v: &Value) -> Result<BTreeSet<i64>, Error> {
         .map(|v| v.as_i64().ok_or_else(invalid))
         .collect()
 }
-fn median(mut a: Vec<f64>) -> f64 {
-    a.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let n = a.len();
-    if n % 2 == 1 {
-        a[n / 2]
-    } else {
-        (a[n / 2 - 1] + a[n / 2]) / 2.
-    }
-}
+
 fn numeric(text: &str) -> bool {
     let c: Vec<_> = text.trim_matches(python_space).chars().collect();
     let mut i = usize::from(c.first().is_some_and(|c| "+-".contains(*c)));

@@ -1,4 +1,5 @@
 //! 旧完整原生柱图候选；含图题行副作用、两轮扩框和实际有字网格排除。
+use crate::processing::path_graphics::box_distance as distance;
 use super::path_graphics::{area, array, bbox, integer, num, overlap_smaller, union, Box4};
 use crate::legacy_page::{invalid, limit, validate_tree, Work};
 use rapiddoc_core::Error;
@@ -6,12 +7,6 @@ use rapiddoc_native::text_boundary::python_space;
 use serde_json::{json, Value};
 fn optional<'a>(v: &'a Value, key: &str, max: usize) -> Result<&'a [Value], Error> {
     v.get(key).map_or(Ok(&[]), |v| array(v, max))
-}
-fn distance(a: &Box4, b: &Box4) -> f64 {
-    rapiddoc_pdf::legacy_vectors::hypot(
-        (a.n[0] - b.n[2]).max(b.n[0] - a.n[2]).max(0.),
-        (a.n[1] - b.n[3]).max(b.n[1] - a.n[3]).max(0.),
-    )
 }
 struct Line {
     b: Box4,

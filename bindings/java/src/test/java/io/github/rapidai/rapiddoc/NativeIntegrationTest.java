@@ -274,9 +274,17 @@ class NativeIntegrationTest {
     }
   }
 
+  private static Path modelCache() {
+    for (String key : Arrays.asList("RAPID_MODELS_DIR", "RAPIDDOC_MODEL_DIR")) {
+      String directory = System.getenv(key);
+      if (directory != null && !directory.isEmpty()) return java.nio.file.Paths.get(directory);
+    }
+    return java.nio.file.Paths.get(System.getProperty("user.home"), ".cache", "rapid_doc", "models");
+  }
+
   @Test
   void scannedPdfRunsCpuOcrAndReusesSessions() {
-    Path models = root.resolve("rapid_doc/resources");
+    Path models = modelCache();
     org.junit.jupiter.api.Assumptions.assumeTrue(
         Files.isRegularFile(models.resolve("PP-OCRv6_det_small.onnx"))
             && Files.isRegularFile(models.resolve("PP-OCRv6_rec_small.onnx")),
@@ -303,7 +311,7 @@ class NativeIntegrationTest {
 
   @Test
   void cpuOcrSessionsCanBeCreatedOnDifferentThreads() throws Exception {
-    Path models = root.resolve("rapid_doc/resources");
+    Path models = modelCache();
     org.junit.jupiter.api.Assumptions.assumeTrue(
         Files.isRegularFile(models.resolve("PP-OCRv6_det_small.onnx"))
             && Files.isRegularFile(models.resolve("PP-OCRv6_rec_small.onnx")));

@@ -91,3 +91,19 @@ def test_missing_plugin_only_skipped_for_implicit_cuda(monkeypatch, engine, expl
     rapid_ocr.RapidOcrModel(ocr_config={"onnx_ops": True} if explicit else {})
     assert constructor.call_args.kwargs["params"]["EngineConfig.onnxruntime.use_cuda"]
     assert (install.call_args.args[1] is not None) == explicit
+
+
+def test_auto_cuda_preserves_explicit_limit(monkeypatch, engine):
+    from rapid_doc.model.ocr import gpu_session as installer
+
+    factory = Mock()
+    monkeypatch.setattr(installer, "auto_device", lambda: "cuda")
+    monkeypatch.setattr(installer, "create_model_session", factory)
+    engine.cfg.Det.engine_cfg = {"cuda_ep_cfg": {"gpu_mem_limit": 1024**3}}
+    engine.cfg.Rec.engine_cfg = {"use_coreml": True}
+    original = engine.text_rec.session.session
+    original.get_providers.return_value = ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+    install_gpu_sessions(engine, "auto")
+    assert factory.call_count == 1
+    assert factory.call_args.kwargs["cfg"]["cuda_ep_cfg"]["gpu_mem_limit"] == 1024**3
+    assert engine.text_rec.session.session is original

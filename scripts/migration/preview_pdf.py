@@ -46,7 +46,6 @@ def load_models(runtime, threads, *, native_only=False):
         table_variant='unet-slanet-plus',
         wired_model=session(routing['unet_model'], routing['unet_sha256']),
         classifier=session(cls['model'], cls['sha256']),
-        secondary_classifier=session(cls['qmodel'], cls['qsha256']),
     )
 
 

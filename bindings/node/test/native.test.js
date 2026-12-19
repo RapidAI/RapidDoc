@@ -278,14 +278,6 @@ test(
         crop_sampling: "opencv4",
         ocr_config: {
           seal_enable: false,
-          "Det.model_path": path.join(
-            root,
-            "rapid_doc/resources/PP-OCRv6_det_small.onnx",
-          ),
-          "Rec.model_path": path.join(
-            root,
-            "rapid_doc/resources/PP-OCRv6_rec_small.onnx",
-          ),
           "EngineConfig.onnxruntime.intra_op_num_threads": 1,
         },
       },

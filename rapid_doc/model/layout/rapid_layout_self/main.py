@@ -7,10 +7,10 @@ from tqdm import tqdm
 
 from .inference_engine.base import get_engine
 from .model_handler import ModelHandler, ModelProcessor
-from .utils.load_image import LoadImage
+from rapid_doc.model.common.image import LoadImage
 from .utils.typings import ModelType, RapidLayoutInput, RapidLayoutOutput, PP_DOCLAYOUT_L_Threshold, \
     PP_DOCLAYOUT_PLUS_L_Threshold, PP_DOCLAYOUTV2_Threshold
-from .utils.utils import is_url
+from rapid_doc.model.common.utils import is_url
 
 
 class RapidLayout:

@@ -13,7 +13,7 @@ def main():
     from rapid_doc.model.ocr.rapid_ocr import RapidOcrModel
     from rapid_doc.model.table.rapid_table import RapidTableModel
     from rapid_doc.model.table.rapid_table_self import ModelType
-    from rapidocr.ch_ppocr_rec.main import TextRecognizer
+    from rapid_doc.model.ocr.runtime.ch_ppocr_rec.main import TextRecognizer
     from rapid_doc.model.table.utils import normalize_table_ocr_text
     source='build/migration/table-text/pixels.png';rgb=np.asarray(Image.open(ROOT/source).convert('RGB'));bgr=rgb[:,:,::-1].copy()
     def quad(x,y,w,h):return [[float(x),float(y)],[float(x+w),float(y)],[float(x+w),float(y+h)],[float(x),float(y+h)]]
@@ -61,7 +61,7 @@ def main():
             try:model.predict(arr.copy(),ocr_result=copy.deepcopy(ocr),fill_image_res=copy.deepcopy(ims),mfd_res=copy.deepcopy(ms),skip_table_orientation=True)
             finally:worker.ocr=saved
             resolved.append(dict(source=path,source_sha256=digest((ROOT/path).read_bytes()),request=dict(ocr_result=ocr,fill_images=ims,formulas=ms),expected=dict(ocr_result=captured[0]['ocr_result']if captured else None,needs_ocr=False,can_infer=bool(captured),full_ocr_used=bool(calls)),image=captured[0]['image']if captured else pixel(arr)))
-    refs=['rapid_doc/model/ocr/rapid_ocr.py','rapid_doc/model/ocr/ocr_patch.py','rapid_doc/utils/ocr_utils.py','rapid_doc/model/table/rapid_table.py','rapid_doc/model/table/utils.py']
+    refs=['rapid_doc/model/ocr/rapid_ocr.py','rapid_doc/model/ocr/runtime/ch_ppocr_det/utils.py','rapid_doc/utils/ocr_utils.py','rapid_doc/model/table/rapid_table.py','rapid_doc/model/table/utils.py']
     models={k:prior[k]for k in ['det_model','det_sha256','rec_model','rec_sha256']}
     write_json(target,dict(cases=cases,applies=applies,real=real,resolved=resolved,sources={p:digest((ROOT/p).read_bytes())for p in refs},**models,scope='Actual old RapidOcrModel.__call__ full OCR at default 0.5 and no merge/white padding/pre-mask; fixed rec isolates score/crop policy. Real direct TextRecognizer CPU cases separately. Already selected orientation / skip_table_orientation=True only. Structure network captures input and is not run. Default ch language, no RTL/seal/word boxes or old batch-retry contract.'))
     print(f'Frozen {len(cases)} full-OCR policies/{len(applies)} score policies/{len(real)} real CPU full-OCR/{len(resolved)} real model-input resolutions')

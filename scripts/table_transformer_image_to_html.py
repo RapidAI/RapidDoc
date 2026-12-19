@@ -30,14 +30,10 @@ def main():
                   [t['bbox'][2],t['bbox'][3]],[t['bbox'][0],t['bbox'][3]]] for t in tokens]
         texts, scores = [t['text'] for t in tokens], [1.0]*len(tokens)
     else:
-        from rapidocr import RapidOCR
-        resources = ROOT/'rapid_doc/resources'
-        files = [resources/'PP-OCRv6_det_small.onnx',resources/'PP-OCRv6_rec_small.onnx',resources/'ppocrv6_dict.txt']
-        for path in files:
-            if not path.is_file():
-                parser.error(f'Missing local OCR file: {path}; alternatively pass --words-json')
-        ocr = RapidOCR(params={'Global.use_cls':False,'Det.model_path':str(files[0]),
-                              'Rec.model_path':str(files[1]),'Rec.rec_keys_path':str(files[2]),
+        from rapid_doc.model.ocr.runtime import RapidOCR
+        from rapid_doc.model.common.registry import model_path
+        ocr = RapidOCR(params={'Det.model_path':str(model_path("det")),
+                              'Rec.model_path':str(model_path("rec")),
                               'Det.mean':[.485,.456,.406],'Det.std':[.229,.224,.225],
                               'EngineConfig.onnxruntime.intra_op_num_threads':args.threads})
         recognized = ocr(image)

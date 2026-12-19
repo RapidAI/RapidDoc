@@ -31,11 +31,9 @@ def test_default_downloads(downloader, monkeypatch, tmp_path, device):
 
     monkeypatch.setattr(downloader.DownloadFile, "_should_skip_download", staticmethod(cached))
     assert downloader.download_pipeline_models()
-    expected = {"lynxtsr_eyes_splitter.onnx", "lynxtsr_head.onnx", "rapid_formula_m.onnx"}
-    if device != "npu:0":
-        expected.add("pp_doclayoutv4.onnx")
-    if device in ("npu:0", "all"):
-        expected.add("doclayout_yolo_docstructbench_imgsz1024.onnx")
+    expected = {"PP-OCRv6_det_small.onnx", "PP-OCRv6_rec_small.onnx",
+                "rapid_orientation.onnx", "pp-ocrv4_mobile_seal_det.onnx", "lynxtsr_eyes_splitter.onnx", "lynxtsr_head.onnx", "rapid_formula_m.onnx"}
+    expected.add("pp_doclayoutv4.onnx")
     assert set(seen) == expected
 
 

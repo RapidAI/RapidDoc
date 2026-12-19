@@ -206,14 +206,9 @@ async def parse_doc(doc_path, output_dir, end_page_id, is_ocr, formula_enable, t
             env_name = parse_method
 
         local_image_dir, local_md_dir = prepare_env(output_dir, file_name, env_name)
-        from rapidocr import EngineType as OCREngineType, OCRVersion, ModelType as OCRModelType
-        ocr_config = {
-            # "Det.model_type": OCRModelType.SERVER,
-            # "Rec.model_type": OCRModelType.SERVER,
-        }
+        ocr_config = {}
         table_config = {
             # "use_word_box": False,  # 使用单字坐标匹配单元格，默认 False
-            # "model_type": TableModelType.UNITABLE,
         }
         await aio_do_parse(
             output_dir=output_dir,

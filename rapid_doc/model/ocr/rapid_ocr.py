@@ -1,14 +1,11 @@
 import json
 from typing import List, Dict, Any
 
-from rapid_doc.model.ocr.ocr_patch import apply_ocr_patch
 from rapid_doc.model.ocr.seal_crop import SortPolyBoxes, CropByPolys
 from rapid_doc.model.ocr.onnx_ops_session import (
     ops_settings, install_onnx_ops, configure_cuda_onnx,
 )
 
-# 应用所有 OCR 相关补丁
-apply_ocr_patch()
 
 import os
 import cv2
@@ -18,23 +15,14 @@ import warnings
 import numpy as np
 from pathlib import Path
 from loguru import logger
-from rapidocr import RapidOCR, EngineType, OCRVersion
-from rapidocr.ch_ppocr_rec import TextRecInput, TextRecOutput
+from rapid_doc.model.ocr.runtime import RapidOCR, EngineType
+from rapid_doc.model.ocr.runtime.utils.process_img import map_boxes_to_original
+from rapid_doc.model.ocr.runtime.ch_ppocr_rec import TextRecInput, TextRecOutput
 from tqdm import tqdm
 
 from rapid_doc.utils.config_reader import get_device
 from rapid_doc.utils.ocr_utils import check_img, preprocess_image, sorted_boxes, merge_det_boxes, update_det_boxes, get_rotate_crop_image
-from rapidocr.inference_engine.base import InferSession
-from importlib.metadata import version
-from packaging.version import Version
-rapidocr_version = Version(version("rapidocr"))
-models_dir = os.getenv('RAPID_MODELS_DIR', None)
-models_root_path = Path(models_dir) if models_dir else None
-if models_dir:
-    # 从指定的文件夹内寻找模型文件
-    InferSession.DEFAULT_MODEL_PATH = models_root_path # <v3.8.0
-    from rapidocr.ch_ppocr_rec import main as rec_main
-    rec_main.DEFAULT_MODEL_PATH = models_root_path
+from rapid_doc.model.common.registry import model_directory, model_path
 
 root_dir = os.path.join(Path(__file__).resolve().parent.parent, 'utils')
 DEFAULT_SEAL_DEBUG_DIR = os.path.join(
@@ -54,14 +42,8 @@ class RapidOcrModel(object):
         device = get_device()
         # 默认配置
         default_params = {
-            "Global.use_cls": False,
-            "engine_type": EngineType.ONNXRUNTIME,
             "Det.engine_type": EngineType.ONNXRUNTIME,
             "Rec.engine_type": EngineType.ONNXRUNTIME,
-            "Det.ocr_version": OCRVersion.PPOCRV5,
-            "Rec.ocr_version": OCRVersion.PPOCRV5,
-            # "Det.model_type": ModelType.SERVER,
-            # "Rec.model_type": ModelType.SERVER,
             "Det.limit_side_len": 960,
             "Det.limit_type": 'max',
             "Det.std": [0.229, 0.224, 0.225],
@@ -70,73 +52,35 @@ class RapidOcrModel(object):
             "Det.use_dilation": use_dilation,
             "Det.unclip_ratio": det_db_unclip_ratio,
         }
-        if models_root_path and rapidocr_version >= Version("3.8.0"):
-            default_params["Global.model_root_dir"] = models_root_path
+        directory = model_directory(ocr_config.get("Global.model_root_dir"))
+        default_params["Global.model_root_dir"] = directory
 
-        # 获取用户传入的 engine_type
-        engine_type = ocr_config.get('engine_type') if ocr_config else None
-        rapid_doc_dir = Path(os.path.abspath(__file__)).parent.parent.parent
-        if device.startswith('cpu') and not engine_type:
-            default_params["Det.engine_type"] = EngineType.ONNXRUNTIME
-            default_params["Rec.engine_type"] = EngineType.ONNXRUNTIME
-        if engine_type == EngineType.TORCH:
-            default_params["Det.engine_type"] = EngineType.TORCH
-            default_params["Rec.engine_type"] = EngineType.TORCH
-
-        # 如果传入了 ocr_config，则覆盖参数
-        if ocr_config is not None:
-            for key, value in ocr_config.items():
-                default_params[key] = value
-
-        if device.startswith('cuda'):
-            if not engine_type:
-                # The plugin opt-in selects ONNX; otherwise keep the Torch default.
-                cuda_engine = EngineType.ONNXRUNTIME if onnx_ops_settings else EngineType.TORCH
-                for task in ("Det", "Rec"):
-                    if not onnx_ops_settings or f"{task}.engine_type" not in ocr_config:
-                        default_params[f"{task}.engine_type"] = cuda_engine
-            gpu_id = int(device.split(':')[1]) if ':' in device else 0 # GPU 编号
-            if default_params.get('Det.engine_type') == EngineType.TORCH:
-                default_params['EngineConfig.torch.use_cuda'] = True
-                if rapidocr_version <= Version("3.4.2"):
-                    default_params['EngineConfig.torch.gpu_id'] = gpu_id
-                else:
-                    default_params['EngineConfig.torch.cuda_ep_cfg.device_id'] = gpu_id
-        elif device.startswith('npu'):
-            if not engine_type:
-                # npu 环境默认使用 torch
-                default_params["Det.engine_type"] = EngineType.TORCH
-                default_params["Rec.engine_type"] = EngineType.TORCH
-            npu_id = int(device.split(':')[1]) if ':' in device else 0  # npu 编号
-            if default_params.get('Det.engine_type') == EngineType.TORCH:
-                default_params['EngineConfig.torch.use_npu'] = True
-                if rapidocr_version <= Version("3.4.2"):
-                    default_params['EngineConfig.torch.npu_id'] = npu_id
-                else:
-                    default_params['EngineConfig.torch.npu_ep_cfg.device_id'] = npu_id
-        default_params.pop('engine_type', None)
+        engine = ocr_config.pop("engine_type", None) or EngineType.ONNXRUNTIME
+        for task in ("Det", "Rec"):
+            key = f"{task}.engine_type"
+            value = ocr_config.pop(key, engine)
+            selected = EngineType(getattr(value, "value", value))
+            if selected not in (EngineType.ONNXRUNTIME, EngineType.OPENVINO):
+                raise ValueError(f"Unsupported OCR engine: {selected.value}")
+            default_params[key] = selected
+        default_params.update(ocr_config)
+        if device.startswith("npu"):
+            device_id = int(device.partition(":")[2] or 0)
+            default_params.setdefault("EngineConfig.onnxruntime.use_cann", True)
+            default_params.setdefault("EngineConfig.onnxruntime.cann_ep_cfg.device_id", device_id)
         default_params.pop('use_det_mode', None)
         default_params.pop('custom_model', None)
         default_params.pop('seal_enable', None)
 
-        configure_cuda_onnx(default_params, device, rapidocr_version)
+        configure_cuda_onnx(default_params, device)
 
-        if default_params["Det.engine_type"] in [EngineType.ONNXRUNTIME, EngineType.OPENVINO]:
-            if not default_params.get("Det.model_path"):
-                v6_det_small_path = os.path.join(rapid_doc_dir, 'resources', 'PP-OCRv6_det_small.onnx')
-                default_params["Det.model_path"] = v6_det_small_path
-            if not default_params.get("Rec.model_path"):
-                v6_rec_small_path = os.path.join(rapid_doc_dir, 'resources', 'PP-OCRv6_rec_small.onnx')
-                default_params["Rec.model_path"] = v6_rec_small_path
-        elif default_params["Det.engine_type"] in [EngineType.TORCH]:
-            if not default_params.get("Det.model_path"):
-                v6_det_small_path = os.path.join(rapid_doc_dir, 'resources', 'PP-OCRv6_det_small.safetensors')
-                default_params["Det.model_path"] = v6_det_small_path
-            if not default_params.get("Rec.model_path"):
-                v6_rec_small_path = os.path.join(rapid_doc_dir, 'resources', 'PP-OCRv6_rec_small.safetensors')
-                default_params["Rec.model_path"] = v6_rec_small_path
-                v6_dict_path = os.path.join(rapid_doc_dir, 'resources', 'ppocrv6_dict.txt')
-                default_params["Rec.rec_keys_path"] = v6_dict_path
+        if not self.is_seal:
+            for task in ("Det", "Rec"):
+                key = f"{task}.model_path"
+                if default_params.get(key) or default_params.get(f"{task}.session") is not None:
+                    continue
+                if not any(f"{task}.{field}" in ocr_config for field in ("lang_type", "ocr_version", "model_type")):
+                    default_params[key] = str(model_path(task.lower(), directory))
 
         if self.is_seal:
             # 印章识别参数
@@ -148,21 +92,11 @@ class RapidOcrModel(object):
             default_params['Det.unclip_ratio'] = 0.5
             default_params['Det.box_type'] = 'poly'
             default_params['Det.use_dilation'] = False
-            default_params['Det.ocr_version'] = OCRVersion.PPOCRV4
-            # default_params['Rec.ocr_version'] = OCRVersion.PPOCRV4 #印章使用v4的rec模型效果更好
             default_params["Det.engine_type"] = EngineType.ONNXRUNTIME
             default_params["Rec.engine_type"] = EngineType.ONNXRUNTIME
 
-            seal_det_model_path = os.path.join(rapid_doc_dir, 'resources', 'pp-ocrv4_mobile_seal_det.onnx')
-            default_params['Det.model_path'] = seal_det_model_path
-            if default_params["Rec.engine_type"] in [EngineType.ONNXRUNTIME, EngineType.OPENVINO]:
-                v6_rec_small_path = os.path.join(rapid_doc_dir, 'resources', 'PP-OCRv6_rec_small.onnx')
-                default_params["Rec.model_path"] = v6_rec_small_path
-            elif default_params["Rec.engine_type"] == EngineType.TORCH:
-                v6_rec_small_path = os.path.join(rapid_doc_dir, 'resources', 'PP-OCRv6_rec_small.safetensors')
-                default_params["Rec.model_path"] = v6_rec_small_path
-                v6_dict_path = os.path.join(rapid_doc_dir, 'resources', 'ppocrv6_dict.txt')
-                default_params["Rec.rec_keys_path"] = v6_dict_path
+            default_params["Det.model_path"] = str(model_path("seal_det", directory))
+            default_params["Rec.model_path"] = str(model_path("rec", directory))
             self.enable_merge_det_boxes = False
 
         self.ocr_engine = RapidOCR(params=default_params)
@@ -346,48 +280,18 @@ class RapidOcrModel(object):
         raw_h: int,
         raw_w: int,
     ) -> Any:
-        rec_res = self.ocr_engine.cal_rec_boxes(
-            img, dt_boxes, rec_res, self.ocr_engine.return_single_char_box
-        )
+        words = self.ocr_engine.calc_word_boxes(img, dt_boxes, rec_res)
+        result = []
+        for line in words:
+            points = np.asarray([box for _, _, box in line], dtype=np.float64)
+            mapped = self.map_boxes_to_original(points, op_record, raw_h, raw_w)
+            result.append(tuple((text, score, box) for (text, score, _), box
+                                in zip(line, mapped.astype(np.int32).tolist())))
+        return tuple(result)
 
-        origin_words = []
-        for word_line in rec_res.word_results:
-            origin_words_item = []
-            for txt, score, bbox in word_line:
-                if bbox is None:
-                    continue
+    map_boxes_to_original = staticmethod(map_boxes_to_original)
 
-                origin_words_points = self.map_boxes_to_original(
-                    np.array([bbox]).astype(np.float64), op_record, raw_h, raw_w
-                )
-                origin_words_points = origin_words_points.astype(np.int32).tolist()[0]
-                origin_words_item.append((txt, score, origin_words_points))
-
-            if origin_words_item:
-                origin_words.append(tuple(origin_words_item))
-        return tuple(origin_words)
-
-    def map_boxes_to_original(
-            self, dt_boxes: np.ndarray, op_record: Dict[str, Any], ori_h: int, ori_w: int
-    ) -> np.ndarray:
-        for op in reversed(list(op_record.keys())):
-            v = op_record[op]
-            if "padding" in op:
-                top, left = v.get("top"), v.get("left")
-                dt_boxes[:, :, 0] -= left
-                dt_boxes[:, :, 1] -= top
-            elif "preprocess" in op:
-                ratio_h = v.get("ratio_h")
-                ratio_w = v.get("ratio_w")
-                dt_boxes[:, :, 0] *= ratio_w
-                dt_boxes[:, :, 1] *= ratio_h
-
-        dt_boxes = np.where(dt_boxes < 0, 0, dt_boxes)
-        dt_boxes[..., 0] = np.where(dt_boxes[..., 0] > ori_w, ori_w, dt_boxes[..., 0])
-        dt_boxes[..., 1] = np.where(dt_boxes[..., 1] > ori_h, ori_h, dt_boxes[..., 1])
-        return dt_boxes
-
-    def __call__(self, img, mfd_res=None):
+    def __call__(self, img, mfd_res=None, *, seal_crops=None):
 
         if img is None:
             logger.debug("no valid image provided")
@@ -431,83 +335,25 @@ class RapidOcrModel(object):
             self._dump_seal_debug_artifacts(ori_im, dt_boxes, img_crop_list, rec_res)
 
         filter_boxes, filter_rec_res = [], []
-        for box, rec_result in zip(dt_boxes, rec_res):
+        for index, (box, rec_result) in enumerate(zip(dt_boxes, rec_res)):
             text, score = rec_result
             if score >= self.drop_score:
                 filter_boxes.append(box)
                 filter_rec_res.append(rec_result)
+                if seal_crops is not None and self.is_seal:
+                    seal_crops.append(img_crop_list[index])
 
         return filter_boxes, filter_rec_res
 
 
     def text_recognizer_call(self, args: TextRecInput, tqdm_enable=False, tqdm_desc="OCR-rec Predict") -> TextRecOutput:
-        """
-        复制 TextRecognizer 类 __call__方法，增加进度条显示
-        """
-        img_list = [args.img] if isinstance(args.img, np.ndarray) else args.img
-        return_word_box = args.return_word_box
+        from .recognition_batch import recognize_lines
 
-        width_list = [img.shape[1] / float(img.shape[0]) for img in img_list]
-
-        # Sorting can speed up the recognition process
-        indices = np.argsort(np.array(width_list))
-
-        img_num = len(img_list)
-        rec_res = [("", 0.0)] * img_num
-
-        batch_num = self.text_recognizer.rec_batch_num
-        with tqdm(total=img_num, desc=tqdm_desc, disable=not tqdm_enable) as pbar:
-            elapse = 0
-            from .recognition_batch import batch_ranges
-            _, rec_height, rec_width = self.text_recognizer.rec_image_shape[:3]
-            for beg_img_no, end_img_no in batch_ranges(width_list, indices, batch_num, rec_height, rec_width):
-
-                # Parameter Alignment for PaddleOCR
-                imgC, imgH, imgW = self.text_recognizer.rec_image_shape[:3]
-                max_wh_ratio = imgW / imgH
-                wh_ratio_list = []
-                for ino in range(beg_img_no, end_img_no):
-                    h, w = img_list[indices[ino]].shape[0:2]
-                    wh_ratio = w * 1.0 / h
-                    max_wh_ratio = max(max_wh_ratio, wh_ratio)
-                    wh_ratio_list.append(wh_ratio)
-
-                norm_img_batch = []
-                for ino in range(beg_img_no, end_img_no):
-                    norm_img = self.text_recognizer.resize_norm_img(img_list[indices[ino]], max_wh_ratio)
-                    norm_img_batch.append(norm_img[np.newaxis, :])
-                norm_img_batch = np.concatenate(norm_img_batch).astype(np.float32)
-
-                start_time = time.perf_counter()
-                preds = self.text_recognizer.session(norm_img_batch)
-                line_results, word_results = self.text_recognizer.postprocess_op(
-                    preds,
-                    return_word_box,
-                    wh_ratio_list=wh_ratio_list,
-                    max_wh_ratio=max_wh_ratio,
-                )
-
-                for rno, one_res in enumerate(line_results):
-                    if return_word_box:
-                        rec_res[indices[beg_img_no + rno]] = (one_res, word_results[rno])
-                        continue
-
-                    rec_res[indices[beg_img_no + rno]] = (one_res, None)
-                elapse += time.perf_counter() - start_time
-
-                # 更新进度条，每次增加batch_size，但要注意最后一个batch可能不足batch_size
-                current_batch_size = end_img_no - beg_img_no
-                pbar.update(current_batch_size)
-
-            all_line_results, all_word_results = list(zip(*rec_res))
-            txts, scores = list(zip(*all_line_results))
-        return TextRecOutput(
-            img_list,
-            txts,
-            scores,
-            all_word_results,
-            elapse,
-        )
+        images = [args.img] if isinstance(args.img, np.ndarray) else args.img
+        with tqdm(total=len(images), desc=tqdm_desc, disable=not tqdm_enable) as bar:
+            result = recognize_lines(self.text_recognizer, images, args.return_word_box,
+                                     group_widths=True, progress=bar.update)
+        return TextRecOutput(images, *result)
 
     def det_batch_predict(self, img_list, max_batch_size=8):
         """
@@ -580,12 +426,11 @@ class RapidOcrModel(object):
 
 
 if __name__ == '__main__':
-    from rapidocr import EngineType as OCREngineType, OCRVersion, ModelType as OCRModelType
+    from rapid_doc.model.ocr.runtime import EngineType as OCREngineType
     ocr_config = {
         # 新增的自定义参数
         "engine_type": OCREngineType.ONNXRUNTIME, # 统一设置推理引擎 总运行时间: 5.039876222610474秒
         # "engine_type": OCREngineType.OPENVINO,  # 统一设置推理引擎 总运行时间: 4.724567413330078秒
-        # "engine_type": OCREngineType.TORCH,  # 统一设置推理引擎 总运行时间: 4.724567413330078秒
     }
     rapid_ocr = RapidOcrModel(ocr_config=ocr_config)
     # rapid_ocr = RapidOcrModel()

@@ -30,10 +30,21 @@ fn orientation_matches_cpu() {
         .unwrap()
         .parse::<Device>()
         .unwrap();
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../rapid_doc/resources/rapid_orientation.onnx");
-    let hash = format!("{:x}", Sha256::digest(std::fs::read(&path).unwrap()));
-    let load = |device| Model::load(&runtime, &path, &hash, device, 2, 1_000_000).unwrap();
+    let orientation = rapiddoc_inference::model_store::Catalog::bundled()
+        .unwrap()
+        .resolve("orientation", None, None, true)
+        .unwrap();
+    let load = |device| {
+        Model::load(
+            &runtime,
+            &orientation.path,
+            &orientation.sha256,
+            device,
+            2,
+            1_000_000,
+        )
+        .unwrap()
+    };
     let mut cpu = load(Device::Cpu);
     let mut model = load(requested);
     eprintln!("initial device: {:?}", model.device);

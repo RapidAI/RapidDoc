@@ -1,4 +1,5 @@
 //! 旧栅格坐标图刻度/图体证明和上方同式说明续行归组。
+use crate::processing::metrics::box_union as union;
 use crate::legacy_page::{invalid, limit, validate_tree, Work};
 use rapiddoc_core::Error;
 use rapiddoc_native::{python_decimal, raster_charts::raster_axis_groups, text_boundary::python_space};
@@ -168,26 +169,12 @@ fn in_first(a: B, b: B) -> f64 {
         0.
     }
 }
-fn union(a: B, b: B) -> B {
-    [
-        a[0].min(b[0]),
-        a[1].min(b[1]),
-        a[2].max(b[2]),
-        a[3].max(b[3]),
-    ]
-}
 pub fn group(v: &Value) -> Result<Value, Error> {
     group_with_work(v, &mut Work(0))
 }
 pub(crate) fn group_with_work(v: &Value, work: &mut Work) -> Result<Value, Error> {
-    core_impl(v, work, true)
-}
-pub(super) fn cores_with_work(v: &Value, work: &mut Work) -> Result<Value, Error> {
-    core_impl(v, work, false)
-}
-fn core_impl(v: &Value, work: &mut Work, descriptions: bool) -> Result<Value, Error> {
     validate_tree(v)?;
-    core_source(&v["source"], work, descriptions)
+    core_source(&v["source"], work, true)
 }
 pub(super) fn cores_source(source: &Value, work: &mut Work) -> Result<Value, Error> {
     core_source(source, work, false)

@@ -128,7 +128,7 @@ def main():
                     report['sessions'].append(entry)
                 return value
             LazySession.descriptor = recorded
-        from rapidocr import EngineType
+        from rapid_doc.model.ocr.runtime import EngineType
         cuda = args.device == 'cuda'
         engine_config = dict(engine_cfg=dict(use_cuda=cuda))
         ocr_config = {'engine_type': EngineType.ONNXRUNTIME,

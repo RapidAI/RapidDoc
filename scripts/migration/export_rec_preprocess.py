@@ -1,14 +1,15 @@
 """导出当前 RapidOCR/OpenCV 识别前处理和真实 PNG 行的基线。"""
 
-from pathlib import Path
-import importlib.metadata
 import cv2
 import numpy as np
 import onnxruntime as ort
-from PIL import Image,ImageDraw,ImageFont
-from rapidocr.ch_ppocr_rec.main import TextRecognizer
-from rapidocr.ch_ppocr_rec.utils import CTCLabelDecode
-from common import ROOT,digest,write_json
+from common import fixture_model
+from common import ROOT, digest, write_json
+from PIL import Image, ImageDraw, ImageFont
+
+from rapid_doc.model.ocr.runtime import __version__ as ocr_version
+from rapid_doc.model.ocr.runtime.ch_ppocr_rec.main import TextRecognizer
+from rapid_doc.model.ocr.runtime.ch_ppocr_rec.utils import CTCLabelDecode
 
 
 def main():
@@ -20,7 +21,7 @@ def main():
         image=rng.integers(0,256,(height,width,3),dtype=np.uint8)
         tensor=recognizer.resize_norm_img(image,max(320/48,width/height))
         result.append({"id":f"random-{width}x{height}","width":width,"height":height,"bgr":image.ravel().tolist(),"shape":[1,*tensor.shape],"values":tensor.ravel().tolist()})
-    model=ROOT/"rapid_doc/resources/PP-OCRv6_rec_small.onnx"
+    model=fixture_model("rec")
     options=ort.SessionOptions();options.intra_op_num_threads=1
     session=ort.InferenceSession(str(model),sess_options=options,providers=["CPUExecutionProvider"])
     decoder=CTCLabelDecode(character=session.get_modelmeta().custom_metadata_map["character"].splitlines())
@@ -38,7 +39,7 @@ def main():
         pngs.append({"input":str(path),"text":expected[0][0],"confidence":expected[0][1]})
         result.append({"id":f"png-{index}","width":width,"height":height,"bgr":bgr.ravel().tolist(),"shape":list(tensor.shape),"values":tensor.ravel().tolist()})
         print(path.name,expected)
-    write_json(ROOT/"build/migration/recognition-preprocess.json",{"opencv":cv2.__version__,"rapidocr":importlib.metadata.version("rapidocr"),"model":model.relative_to(ROOT).as_posix(),"sha256":digest(model.read_bytes()),"tensor_cases":result,"png_cases":pngs})
+    write_json(ROOT/"build/migration/recognition-preprocess.json",{"opencv":cv2.__version__,"rapidocr":ocr_version,"model":model.relative_to(ROOT).as_posix(),"sha256":digest(model.read_bytes()),"tensor_cases":result,"png_cases":pngs})
 
 
 if __name__=="__main__":main()

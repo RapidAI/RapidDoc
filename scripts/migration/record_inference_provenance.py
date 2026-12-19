@@ -13,7 +13,7 @@ def main():
         "rapid_doc/utils/magic_model_utils.py",
         "rapid_doc/utils/block_pre_proc.py",
         "rapid_doc/utils/span_block_fix.py",
-        "rapid_doc/model/ocr/rapid_ocr.py","rapid_doc/model/ocr/ocr_patch.py",
+        "rapid_doc/model/ocr/rapid_ocr.py","rapid_doc/model/ocr/runtime/ch_ppocr_det/utils.py",
         "rapid_doc/model/orientation/rapid_orientation/rapid_orientation.py",
         "rapid_doc/model/orientation/rapid_orientation/utils.py",
         "rapid_doc/model/layout/rapid_layout_self/model_handler/pp_doclayout/pre_process.py",

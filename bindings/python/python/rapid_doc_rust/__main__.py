@@ -73,7 +73,7 @@ def main():
     classifier.add_argument("--model", required=True)
     classifier.add_argument("--sha256", required=True)
     classifier.add_argument("--output-type", choices=("probabilities", "logits"))
-    classifier.add_argument("--variant", choices=("paddle", "qanything"), default="paddle")
+    classifier.add_argument("--variant", choices=("paddle",), default="paddle")
     classifier.add_argument("--device", **device_options)
     classifier.add_argument("--threads", type=int, default=1)
     layout = commands.add_parser("layout-png")

@@ -39,12 +39,16 @@ bash evaluation/omnidocbench/omnidocbench-eval.sh /data/OmniDocBench.json /data/
 另见 [Rust 设备对照](rust_providers.md)，包含核显上的整页解析和公式批量测试。
 模型体积、无损压缩和半精度权重对照见[默认模型抽查](model_storage.md)。
 
-OmniDocBench v1.6 全量 1,651 页，各组均在同一张 RTX 4090 上完成解析，失败 0 页。CUDA 耗时仅统计解析。综合分按原始精度计算，取文字得分（1 减页均编辑距离后乘 100）、公式 CDM 和表格 TEDS 的平均值，展示时保留三位小数。
+OmniDocBench v1.6 全量 1,651 页，各组均在同一张 RTX 4090 上完成解析，失败 0 页。耗时不含评分。综合分按原始精度计算，取文字得分（1 减页均编辑距离后乘 100）、公式 CDM 和表格 TEDS 的平均值，展示时保留三位小数。
 
-12 月 19 日的 Rust 评测使用 `710228b`、ORT GPU 1.23.0、PP-DocLayoutV4（OmniDocAI 权重）和 RapidFormula-M 默认 8 路 CUDA 解码。复现时需在 Rust 评测脚本中指定对应的版面权重，设置 `layout_config.docvortex_mode="off"`、`table_config.use_rule_table=False` 和 `table_config.lynxtsr_ocr_refine=True`。这组结果不覆盖原生规则表格路径。Docker 评分另耗时约 16 分 18 秒，页面匹配、CDM 和 TEDS 均无超时。Python 行保留 12 月 18 日的实测成绩。
+12 月 19 日晚的全量复测采用官方 Notebook 口径。Python 逐文件输入，Rust 通过 Python 绑定每批输入 16 份文档，最多同时解析 2 份。Python 在 23:13:08 至 23:49:50 运行，Rust 默认权重全量测试在 23:29:50 至 23:48:06 运行，两者共享同一张 RTX 4090。耗时包含读取、解析、写出 Markdown 和结果哈希校验，不能据此判断独占 GPU 时的性能变化。Rust 六项原始分数与当天早先的记录完全相同，沿用同一份 CSV。
+
+12 月 19 日早先的 Rust 评测使用 `710228b`、ORT GPU 1.23.0、PP-DocLayoutV4（OmniDocAI 权重）和 RapidFormula-M 默认 8 路 CUDA 解码。复现时需在 Rust 评测脚本中指定对应的版面权重，设置 `layout_config.docvortex_mode="off"`、`table_config.use_rule_table=False` 和 `table_config.lynxtsr_ocr_refine=True`。这组结果不覆盖原生规则表格路径。Docker 评分另耗时约 16 分 18 秒，页面匹配、CDM 和 TEDS 均无超时。
 
 | 后端 | 总分 ↑ | 文字编辑距离 ↓ | 公式 CDM ↑ | 表格 TEDS ↑ | TEDS-S ↑ | 阅读顺序编辑距离 ↓ | CUDA 解析耗时 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Rust（2026-12-19 晚，共享 GPU）](results/overall_full_v4_lynxtsr_rust_rapidformula_20261219.csv) | **93.509** | 0.046 | 95.051 | 90.047 | 95.027 | 0.126 | 1,095.93 s |
+| [Python 原生（2026-12-19 晚，共享 GPU）](results/overall_full_v4_lynxtsr_python_rapidformula_20261219.csv) | **93.468** | 0.046 | 95.051 | 89.940 | 95.027 | 0.126 | 2,202.47 s |
 | [Rust（RapidFormula-M，2026-12-19）](results/overall_full_v4_lynxtsr_rust_rapidformula_20261219.csv) | **93.509** | 0.046 | 95.051 | 90.047 | 95.027 | 0.126 | 1,304.78 s |
 | [Rust（RapidFormula-M，2026-12-18）](results/overall_full_v4_lynxtsr_rust_rapidformula_20261218.csv) | **93.509** | 0.046 | 95.051 | 90.048 | 95.027 | 0.126 | 1,353.97 s |
 | [Python 原生（RapidFormula-M，2026-12-18）](results/overall_full_v4_lynxtsr_python_rapidformula_20261218.csv) | **93.379** | 0.046 | 94.816 | 89.940 | 95.027 | 0.126 | 1,724.30 s |

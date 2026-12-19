@@ -1,15 +1,15 @@
 # -*- encoding: utf-8 -*-
 # @Author: SWHL
 # @Contact: liekkaskono@163.com
-import hashlib
-import importlib
 from pathlib import Path
 from typing import List, Tuple, Union
-from urllib.parse import urlparse
 
 import cv2
 import numpy as np
-from omegaconf import DictConfig, OmegaConf
+
+from rapid_doc.model.common.utils import get_file_sha256, import_package, is_url, mkdir, read_yaml
+
+__all__ = ['get_file_sha256', 'import_package', 'is_url', 'mkdir', 'read_yaml', 'format_ocr_results', 'save_img', 'save_txt']
 
 
 def format_ocr_results(
@@ -34,39 +34,3 @@ def save_img(save_path: Union[str, Path], img: np.ndarray):
 def save_txt(save_path: Union[str, Path], txt: str):
     with open(save_path, "w", encoding="utf-8") as f:
         f.write(txt)
-
-
-def import_package(name, package=None):
-    try:
-        module = importlib.import_module(name, package=package)
-        return module
-    except ModuleNotFoundError:
-        return None
-
-
-def mkdir(dir_path):
-    Path(dir_path).mkdir(parents=True, exist_ok=True)
-
-
-def read_yaml(file_path: Union[str, Path]) -> DictConfig:
-    return OmegaConf.load(file_path)
-
-
-def get_file_sha256(file_path: Union[str, Path], chunk_size: int = 65536) -> str:
-    with open(file_path, "rb") as file:
-        sha_signature = hashlib.sha256()
-        while True:
-            chunk = file.read(chunk_size)
-            if not chunk:
-                break
-            sha_signature.update(chunk)
-
-    return sha_signature.hexdigest()
-
-
-def is_url(url: str) -> bool:
-    try:
-        result = urlparse(url)
-        return all([result.scheme, result.netloc])
-    except Exception:
-        return False

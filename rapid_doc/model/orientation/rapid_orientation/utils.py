@@ -2,50 +2,39 @@
 # @Author: SWHL
 # @Contact: liekkaskono@163.com
 import importlib
-from pathlib import Path
-from rapid_doc.backend.ort_runtime import create_model_session
 
 import cv2
 import numpy as np
 
+from rapid_doc.backend.ort_runtime import create_model_session, session_options
+from rapid_doc.model.common.onnx import ONNXRuntimeError as ONNXRuntimeError
+from rapid_doc.model.common.onnx import OnnxSessionMixin
+from rapid_doc.model.common.session import ModelSession, engine_config
+from rapid_doc.utils.device_env import device_from_env
 
-class OrtInferSession():
+
+class OrtInferSession(OnnxSessionMixin, ModelSession):
     def __init__(self, config):
         self._verify_model(config["model_path"])
-        self.session = create_model_session(config["model_path"], cfg={
-            "use_cuda": config["use_cuda"],
-            "cuda_ep_cfg": config.get("CUDAExecutionProvider", {}),
-            "cpu_ep_cfg": {"arena_extend_strategy": "kSameAsRequested"},
-        })
+        overrides = {}
+        if "use_cuda" in config:
+            overrides["use_cuda"] = config["use_cuda"]
+        if "CUDAExecutionProvider" in config:
+            overrides["cuda_ep_cfg"] = config["CUDAExecutionProvider"]
+        overrides.update(config.get("engine_cfg") or {})
+        cfg = engine_config("orientation", overrides)
 
-    def __call__(self, input_content: np.ndarray) -> np.ndarray:
-        input_dict = dict(zip(self.get_input_names(), [input_content]))
-        try:
-            return self.session.run(self.get_output_names(), input_dict)
-        except Exception as e:
-            raise ONNXRuntimeError('ONNXRuntime inferece failed.') from e
+        def options():
+            opts = session_options(cfg)
+            if device_from_env() == "openvino:npu":
+                # RapidOrientation always submits exactly one 224x224 crop.
+                opts.add_free_dimension_override_by_name("DynamicDimension.0", 1)
+            return opts
 
-    def get_input_names(self, ):
-        return [v.name for v in self.session.get_inputs()]
+        self.session = create_model_session(config["model_path"], options, cfg)
 
-    def get_output_names(self,):
-        return [v.name for v in self.session.get_outputs()]
-
-    def get_metadata(self):
-        meta_dict = self.session.get_modelmeta().custom_metadata_map
-        return meta_dict
-
-    @staticmethod
-    def _verify_model(model_path):
-        model_path = Path(model_path)
-        if not model_path.exists():
-            raise FileNotFoundError(f'{model_path} does not exists.')
-        if not model_path.is_file():
-            raise FileExistsError(f'{model_path} is not a file.')
-
-
-class ONNXRuntimeError(Exception):
-    pass
+    def __call__(self, input_content):
+        return self.run_single_input(input_content)
 
 
 def create_operators(params):
@@ -55,12 +44,11 @@ def create_operators(params):
     Args:
         params(list): a dict list, used to create some operators
     """
-    assert isinstance(params, list), ('operator config should be a list')
+    assert isinstance(params, list), "operator config should be a list"
     mod = importlib.import_module(__name__)
     ops = []
     for operator in params:
-        assert isinstance(operator,
-                          dict) and len(operator) == 1, "yaml format error"
+        assert isinstance(operator, dict) and len(operator) == 1, "yaml format error"
         op_name = list(operator)[0]
         param = {} if operator[op_name] is None else operator[op_name]
         op = getattr(mod, op_name)(**param)
@@ -68,7 +56,7 @@ def create_operators(params):
     return ops
 
 
-class ResizeImage():
+class ResizeImage:
     def __init__(self, size=None, resize_short=None):
         if resize_short is not None and resize_short > 0:
             self.resize_short = resize_short
@@ -78,8 +66,10 @@ class ResizeImage():
             self.w = size if isinstance(size, int) else size[0]
             self.h = size if isinstance(size, int) else size[1]
         else:
-            raise ValueError("invalid params for ReisizeImage for '\
-                'both 'size' and 'resize_short' are None")
+            raise ValueError(
+                "invalid params for ReisizeImage for '\
+                'both 'size' and 'resize_short' are None"
+            )
 
     def __call__(self, img: np.ndarray):
         img_h, img_w = img.shape[:2]
@@ -94,15 +84,17 @@ class ResizeImage():
         return cv2.resize(img, (w, h))
 
 
-class NormalizeImage():
-    def __init__(self,):
+class NormalizeImage:
+    def __init__(
+        self,
+    ):
         self.scale = np.float32(1.0 / 255.0)
         mean = [0.485, 0.456, 0.406]
         std = [0.229, 0.224, 0.225]
 
         shape = 1, 1, 3
-        self.mean = np.array(mean).reshape(shape).astype('float32')
-        self.std = np.array(std).reshape(shape).astype('float32')
+        self.mean = np.array(mean).reshape(shape).astype("float32")
+        self.std = np.array(std).reshape(shape).astype("float32")
 
     def __call__(self, img):
         img = np.array(img).astype(np.float32)
@@ -110,7 +102,7 @@ class NormalizeImage():
         return img.astype(np.float32)
 
 
-class ToCHWImage():
+class ToCHWImage:
     def __init__(self):
         pass
 
@@ -119,7 +111,7 @@ class ToCHWImage():
         return img.transpose((2, 0, 1))
 
 
-class CropImage():
+class CropImage:
     def __init__(self, size):
         self.size = size
         if isinstance(size, int):

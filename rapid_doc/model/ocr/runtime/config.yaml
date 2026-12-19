@@ -1,0 +1,46 @@
+# Adapted from RapidOCR 3.10.0 for RapidDoc. See runtime/NOTICE.txt.
+Global:
+  text_score: 0.5
+  use_det: true
+  use_rec: true
+  use_preprocess_img: true
+  min_side_len: 30
+  max_side_len: 2000
+  use_vertical_padding: true
+  min_height: 30
+  width_height_ratio: 8
+  return_word_box: false
+  return_single_char_box: false
+  font_path: null
+  log_level: info
+  model_root_dir: null
+Det:
+  engine_type: onnxruntime
+  lang_type: ch
+  model_path: null
+  limit_side_len: 736
+  limit_type: min
+  std:
+  - 0.5
+  - 0.5
+  - 0.5
+  mean:
+  - 0.5
+  - 0.5
+  - 0.5
+  thresh: 0.3
+  box_thresh: 0.5
+  max_candidates: 1000
+  unclip_ratio: 1.6
+  use_dilation: true
+  score_mode: fast
+Rec:
+  engine_type: onnxruntime
+  lang_type: ch
+  model_path: null
+  rec_keys_path: null
+  rec_img_shape:
+  - 3
+  - 48
+  - 320
+  rec_batch_num: 6

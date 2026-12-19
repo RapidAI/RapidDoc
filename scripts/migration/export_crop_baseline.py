@@ -2,12 +2,13 @@
 import json
 import numpy as np
 import onnxruntime as ort
-from rapidocr.utils.process_img import get_rotate_crop_image
-from rapidocr.ch_ppocr_rec.main import TextRecognizer
-from rapidocr.ch_ppocr_rec.utils import CTCLabelDecode
+from rapid_doc.model.ocr.runtime.utils.process_img import get_rotate_crop_image
+from rapid_doc.model.ocr.runtime.ch_ppocr_rec.main import TextRecognizer
+from rapid_doc.model.ocr.runtime.ch_ppocr_rec.utils import CTCLabelDecode
 from PIL import Image
 from reportlab.pdfgen import canvas
 from reportlab.lib.utils import ImageReader
+from common import fixture_model
 from common import ROOT,write_json,digest
 
 def main():
@@ -20,7 +21,7 @@ def main():
         crop=get_rotate_crop_image(image,np.array(points,np.float32))
         cases.append(dict(id=name,width=64,height=48,bgr=image.ravel().tolist(),points=points,crop=dict(width=crop.shape[1],height=crop.shape[0],bgr=crop.ravel().tolist())))
     fixture=json.loads((ROOT/"build/migration/db-baseline.json").read_text(encoding="utf-8"))
-    model=ROOT/"rapid_doc/resources/PP-OCRv6_rec_small.onnx"
+    model=fixture_model("rec")
     opts=ort.SessionOptions();opts.intra_op_num_threads=1
     session=ort.InferenceSession(str(model),sess_options=opts,providers=["CPUExecutionProvider"])
     decoder=CTCLabelDecode(character=session.get_modelmeta().custom_metadata_map["character"].splitlines())

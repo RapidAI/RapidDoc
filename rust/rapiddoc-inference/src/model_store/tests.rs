@@ -30,7 +30,10 @@ fn lynxtsr_prefers_new_names_and_checks_legacy_weights() {
     let dir = Directory::new();
     let mut catalog = Catalog::bundled().unwrap();
     fs::create_dir(dir.0.join("lynxtsr")).unwrap();
-    for (id, old) in [("lynxtsr_head", "head.onnx"), ("lynxtsr_splitter", "eyes_splitter.onnx")] {
+    for (id, old) in [
+        ("lynxtsr_head", "head.onnx"),
+        ("lynxtsr_splitter", "eyes_splitter.onnx"),
+    ] {
         let model = catalog.models.get_mut(id).unwrap();
         let name = format!("lynxtsr_{old}");
         assert_eq!(model.filename, name);
@@ -54,13 +57,30 @@ fn defaults_and_variants_are_separate() {
     assert!(c.model("pp_doclayoutv3").is_ok());
     assert_eq!(c.model("layout").unwrap().0, "pp_doclayoutv4");
     assert_eq!(c.model("formula").unwrap().0, "rapid_formula_m");
-    assert_eq!(c.model("formula").unwrap().1.filename, "rapid_formula_m.onnx");
-    assert_eq!(c.model("pp_formulanet_plus_m").unwrap().1.filename, "pp_formulanet_plus_m.onnx");
+    assert_eq!(
+        c.model("formula").unwrap().1.filename,
+        "rapid_formula_m.onnx"
+    );
+    assert_eq!(
+        c.model("pp_formulanet_plus_m").unwrap().1.filename,
+        "pp_formulanet_plus_m.onnx"
+    );
     assert_eq!(c.model("table").unwrap().0, "slanet_plus");
     assert!(c.model("table_transformer_v1_1_all").is_ok());
     for model in c.models.values() {
         assert!(model.url.starts_with("https://www.modelscope.cn/"));
     }
+}
+
+#[test]
+fn cache_aliases_must_identify_the_same_weights() {
+    let mut c = catalog();
+    let mut alias = c.models["rapid_orientation"].clone();
+    alias.filename.make_ascii_uppercase();
+    c.models.insert("alias".into(), alias);
+    assert!(Catalog::from_json(&serde_json::to_string(&c).unwrap()).is_ok());
+    c.models.get_mut("alias").unwrap().sha256 = "0".repeat(64);
+    assert!(Catalog::from_json(&serde_json::to_string(&c).unwrap()).is_err());
 }
 
 #[test]

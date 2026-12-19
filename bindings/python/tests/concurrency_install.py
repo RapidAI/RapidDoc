@@ -49,7 +49,7 @@ def rss():
     return values.rss
 
 
-with RapidDoc(layout_config={"model_type": "docvortex_rule"},
+with RapidDoc(max_workers=2, layout_config={"model_type": "docvortex_rule"},
               ocr_config={"seal_enable": False},
               formula_enable=False, table_enable=False) as engine:
     if args.record:
@@ -59,6 +59,8 @@ with RapidDoc(layout_config={"model_type": "docvortex_rule"},
         print("Recorded pre-change output for", len(expected), "fixtures")
     else:
         expected = json.loads(args.reference.read_text(encoding="utf-8"))
+        outputs = engine([inputs / name for name in names])
+        assert [signature(output) for output in outputs] == [expected[name] for name in names]
         # Exclude model initialization from all throughput comparisons.
         for name in names:
             assert signature(engine(inputs / name)) == expected[name], name

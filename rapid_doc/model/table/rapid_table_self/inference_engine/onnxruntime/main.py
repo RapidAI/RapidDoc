@@ -2,20 +2,24 @@
 # @Author: SWHL
 # @Contact: liekkaskono@163.com
 import traceback
-from copy import deepcopy
-from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 import numpy as np
 from onnxruntime import InferenceSession
 
+from rapid_doc.backend.ort_runtime import (
+    auto_device,
+    create_model_session,
+    requested_device,
+)
+from rapid_doc.model.common.onnx import ONNXRuntimeError, OnnxSessionMixin
+
 from ...utils.logger import Logger
-from ..base import InferSession
-from rapid_doc.backend.ort_runtime import auto_device, create_model_session, requested_device
 from ...utils.typings import ModelType
+from ..base import InferSession
 
 
-class OrtInferSession(InferSession):
+class OrtInferSession(OnnxSessionMixin, InferSession):
     def __init__(self, cfg: Optional[Dict[str, Any]] = None):
         self.logger = Logger(logger_name=__name__).get_log()
         self.decoder_session = None
@@ -32,14 +36,8 @@ class OrtInferSession(InferSession):
             self.session = session
             return
 
-        model_path = cfg.get("model_dir_or_path", None)
-        self.logger.info(f"Using {model_path}")
-        model_path = Path(model_path)
-        self._verify_model(model_path)
-
-        engine_cfg = self.update_params(
-            deepcopy(self.engine_cfg[cfg["engine_type"].value]), cfg["engine_cfg"]
-        )
+        model_path = self.prepare_model(cfg.get("model_dir_or_path"))
+        engine_cfg = self.runtime_config(cfg["engine_cfg"])
 
         model_type = cfg.get("model_type")
         requested = requested_device(engine_cfg)
@@ -91,24 +89,3 @@ class OrtInferSession(InferSession):
         except Exception as e:
             error_info = traceback.format_exc()
             raise ONNXRuntimeError(error_info) from e
-
-    def get_input_names(self) -> List[str]:
-        return [v.name for v in self.session.get_inputs()]
-
-    def get_output_names(self) -> List[str]:
-        session = self.decoder_session if self.decoder_session is not None else self.session
-        return [v.name for v in session.get_outputs()]
-
-    def get_character_list(self, key: str = "character") -> List[str]:
-        meta_dict = self.session.get_modelmeta().custom_metadata_map
-        return meta_dict[key].splitlines()
-
-    def have_key(self, key: str = "character") -> bool:
-        meta_dict = self.session.get_modelmeta().custom_metadata_map
-        if key in meta_dict.keys():
-            return True
-        return False
-
-
-class ONNXRuntimeError(Exception):
-    pass

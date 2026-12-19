@@ -1,5 +1,6 @@
 //! 旧代码容器完整入口：填充背景、横线清单和算法标题；实际字形/布局证明。
 pub(super) mod text;
+use crate::processing::metrics::finite_median as median;
 use super::path_graphics::{
     area, array, bbox, integer, num, overlap_first, overlap_smaller, union, Box4,
 };
@@ -15,15 +16,6 @@ fn optional<'a>(v: &'a Value, k: &str, max: usize) -> Result<&'a [Value], Error>
     v.get(k)
         .filter(|v| !v.is_null())
         .map_or(Ok(&[]), |v| array(v, max))
-}
-fn median(mut a: Vec<f64>) -> f64 {
-    a.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let n = a.len();
-    if n % 2 == 1 {
-        a[n / 2]
-    } else {
-        (a[n / 2 - 1] + a[n / 2]) / 2.
-    }
 }
 fn cx(b: &Box4) -> f64 {
     (b.n[0] + b.n[2]) / 2.

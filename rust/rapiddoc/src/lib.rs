@@ -17,11 +17,15 @@ pub(crate) use cached_regex;
 #[cfg(test)]
 #[path = "../../test_support/current_python.rs"]
 mod current_python;
+#[cfg(test)]
+#[path = "../../test_support/json.rs"]
+mod test_json;
 pub mod legacy_block_sort;
 pub mod processing;
 /// Compatibility path for the original migration API.
 pub use processing as legacy_model;
 pub mod operations;
+pub mod models;
 pub mod page_assembly;
 pub use rapiddoc_pdf::pagination;
 pub mod pipeline;

@@ -5,10 +5,10 @@ from common import ROOT
 
 def create_models(metadata):
     from rapid_doc.model.ocr.rapid_ocr import RapidOcrModel
-    from rapidocr.ch_ppocr_det.main import TextDetector
-    from rapidocr.ch_ppocr_det.utils import DBPostProcess
-    from rapidocr.ch_ppocr_rec.main import TextRecognizer
-    from rapidocr.ch_ppocr_rec.utils import CTCLabelDecode
+    from rapid_doc.model.ocr.runtime.ch_ppocr_det.main import TextDetector
+    from rapid_doc.model.ocr.runtime.ch_ppocr_det.utils import DBPostProcess
+    from rapid_doc.model.ocr.runtime.ch_ppocr_rec.main import TextRecognizer
+    from rapid_doc.model.ocr.runtime.ch_ppocr_rec.utils import CTCLabelDecode
     from rapid_doc.model.orientation.rapid_orientation_model import RapidOrientationModel
     from rapid_doc.model.orientation.rapid_orientation import RapidOrientation
     from rapid_doc.model.orientation.rapid_orientation.utils import ResizeImage,CropImage,NormalizeImage,ToCHWImage
@@ -27,7 +27,7 @@ def create_models(metadata):
 def create_full_models(metadata):
     """直接det+rec分支必须使用真实TextRecognizer.__call__，不能把旧行级rec适配器当成可调用模型。"""
     worker,orientation=create_models(metadata)
-    from rapidocr.ch_ppocr_rec.main import TextRecognizer
+    from rapid_doc.model.ocr.runtime.ch_ppocr_rec.main import TextRecognizer
     rec=TextRecognizer.__new__(TextRecognizer)
     rec.__dict__.update(worker.text_recognizer.__dict__)
     rec.cfg=SimpleNamespace(lang_type='ch',font_path=None)

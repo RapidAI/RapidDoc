@@ -1,17 +1,24 @@
 """用未修改旧 text_recognizer_call 与真实 CPU 模型冻结共同 padding、还原顺序和输出。"""
-import hashlib,importlib,importlib.metadata,types
+import importlib
+import importlib.metadata
+import types
+
 import numpy as np
 import onnxruntime as ort
-from PIL import Image,ImageDraw,ImageFont
-from rapidocr.ch_ppocr_rec.main import TextRecognizer
-from rapidocr.ch_ppocr_rec.typings import TextRecInput
-from rapidocr.ch_ppocr_rec.utils import CTCLabelDecode
-from common import ROOT,digest,write_json
+from common import fixture_model
+from common import ROOT, digest, write_json
+from PIL import Image, ImageDraw, ImageFont
+
+from rapid_doc.model.ocr.runtime import __version__ as ocr_version
+from rapid_doc.model.ocr.runtime.ch_ppocr_rec.main import TextRecognizer
+from rapid_doc.model.ocr.runtime.ch_ppocr_rec.typings import TextRecInput
+from rapid_doc.model.ocr.runtime.ch_ppocr_rec.utils import CTCLabelDecode
+
 
 def main():
     target=ROOT/'build/migration/recognition-batch.json'
     if target.exists():raise FileExistsError('Frozen baseline exists')
-    old=importlib.import_module('rapid_doc.model.ocr.rapid_ocr');model=ROOT/'rapid_doc/resources/PP-OCRv6_rec_small.onnx'
+    old=importlib.import_module('rapid_doc.model.ocr.rapid_ocr');model=fixture_model("rec")
     options=ort.SessionOptions();options.intra_op_num_threads=1
     session=ort.InferenceSession(str(model),sess_options=options,providers=['CPUExecutionProvider'])
     rec=TextRecognizer.__new__(TextRecognizer);rec.rec_image_shape=[3,48,320]
@@ -44,7 +51,7 @@ def main():
     refs=['rapid_doc/model/ocr/rapid_ocr.py','rapid_doc/backend/pipeline/model_json_to_middle_json.py']
     write_json(target,dict(cases=cases,model=model.relative_to(ROOT).as_posix(),model_sha256=digest(model.read_bytes()),
         inputs={p:digest((ROOT/p).read_bytes())for c in cases for p in c['sources']},sources={p:digest((ROOT/p).read_bytes())for p in refs},
-        rapidocr=importlib.metadata.version('rapidocr'),numpy=np.__version__,profile='实际旧批调用＋真实 CPU ONNX；每个原始图片的共同 padding 张量 FP32 位模式和结果顺序；同分批内置换仅按原始图片对照，同分跨批改变 padding 的案例明确 unsupported，不归一化得分'))
+        rapidocr=ocr_version,numpy=np.__version__,profile='实际旧批调用＋真实 CPU ONNX；每个原始图片的共同 padding 张量 FP32 位模式和结果顺序；同分批内置换仅按原始图片对照，同分跨批改变 padding 的案例明确 unsupported，不归一化得分'))
     print(f'Frozen {len(cases)} old CPU recognition batches')
 
 if __name__=='__main__':main()

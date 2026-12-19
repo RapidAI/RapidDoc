@@ -335,6 +335,11 @@ def load_images_from_pdf_core(
     return images_list
 
 
+def _crop_filename(prefix, page_num, bbox):
+    coords = "_".join(str(int(value)) for value in bbox[:4])
+    return str_sha256(f"{prefix}_{page_num}_{coords}") + ".png"
+
+
 def cut_image(span, ori_image_list, extract_original_image, extract_original_image_iou_thresh, page_num: int, page_pil_img, return_path, image_writer: FileBasedDataWriter, scale=2):
     """从第page_num页的page中，根据bbox进行裁剪出一张png图片，返回图片路径 save_path：需要同时支持s3和本地,
     图片存放在save_path下，文件名是:
@@ -347,15 +352,7 @@ def cut_image(span, ori_image_list, extract_original_image, extract_original_ima
             if calculate_iou(bbox, ori_image['bbox']) >= extract_original_image_iou_thresh:
                 crop_img = ori_image['pil_image']
 
-    # 拼接文件名
-    filename = f"{page_num}_{int(bbox[0])}_{int(bbox[1])}_{int(bbox[2])}_{int(bbox[3])}"
-
-    # 老版本返回不带bucket的路径
-    img_path = f"{return_path}_{filename}" if return_path is not None else None
-
-    # 新版本生成平铺路径
-    img_hash256_path = f"{str_sha256(img_path)}.png"
-    # img_hash256_path = f'{img_path}.png'
+    img_hash256_path = _crop_filename(return_path, page_num, bbox)
     if not crop_img:
         crop_img = get_crop_img(bbox, page_pil_img, scale=scale)
 
@@ -502,18 +499,11 @@ def get_ori_image(
     return images_list
 
 def save_table_fill_image(layout_dets: list[dict], table_fill_image_list: list[dict], page_img_md5, page_num, image_writer: FileBasedDataWriter):
-    if not table_fill_image_list:
-        return
-    """保存表格里的图片，图片路径 save_path：需要同时支持s3和本地,
-    图片存放在save_path下，文件名是:
-    {page_num}_{bbox[0]}_{bbox[1]}_{bbox[2]}_{bbox[3]}.png , bbox内数字取整。"""
-
-    if not image_writer:
+    """Use the same stable table_fill namespace as the Rust asset writer."""
+    if not table_fill_image_list or not image_writer:
         return
 
-    def return_path(path_type):
-        return f"{path_type}/{page_img_md5}"
-
+    prefix = f"table_fill/{page_img_md5}"
     try:
         for layout_det in layout_dets:
             if layout_det['category_id'] != CategoryId.TableBody or not layout_det.get('html'):
@@ -523,15 +513,7 @@ def save_table_fill_image(layout_dets: list[dict], table_fill_image_list: list[d
                     continue
                 bbox = fill_image['bbox']
                 pil_image = fill_image['pil_image']
-                # 拼接文件名
-                filename = f"{page_num}_{int(bbox[0])}_{int(bbox[1])}_{int(bbox[2])}_{int(bbox[3])}"
-
-                # 老版本返回不带bucket的路径
-                img_path = f"{return_path}_{filename}" if return_path is not None else None
-
-                # 新版本生成平铺路径
-                img_hash256_path = f"{str_sha256(img_path)}.png"
-                # img_hash256_path = f'{img_path}.png'
+                img_hash256_path = _crop_filename(prefix, page_num, bbox)
                 img_bytes = image_to_bytes(pil_image, image_format="PNG")
                 image_writer.write(img_hash256_path, img_bytes)
 

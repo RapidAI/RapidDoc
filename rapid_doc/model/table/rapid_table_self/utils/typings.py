@@ -8,27 +8,20 @@ from typing import Dict, List, Optional, Tuple, Union
 
 import numpy as np
 
+from rapid_doc.model.common.session import EngineType
+
 from .utils import mkdir
 from .vis import VisTable
 
 
-class EngineType(Enum):
-    ONNXRUNTIME = "onnxruntime"
-    TORCH = "torch"
-    OPENVINO = "openvino"
-
 class ModelType(Enum):
-    TABLE_TRANSFORMER = "table_transformer"
     LYNXTSR = "lynxtsr"
-    SLANETPLUS = "slanet_plus"
-    UNITABLE = "unitable"
-    UNET = "unet" # 有线表格unet
     UNET_SLANET_PLUS = "unet_slanet_plus"  # 有线表格使用unet，无线表格使用slanet_plus
+    SLANETPLUS = "slanet_plus"
+    UNET = "unet" # 有线表格unet
+    TABLE_TRANSFORMER = "table_transformer"
     UNET_TATR = "unet_tatr"  # 有线表格使用 UNet，无线表格使用 Table Transformer
-    UNET_UNITABLE = "unet_unitable"  # 有线表格使用unet，无线表格使用unitable
     PADDLE_CLS = "paddle_cls" # paddle表格分类
-    Q_CLS = "q_cls" # Qanything 表格分类
-    PADDLE_Q_CLS = "paddle_q_cls"  # paddle + Qanything 表格分类（如果两个模型分类结果不一致，则视为无线表格）
 
 
 @dataclass

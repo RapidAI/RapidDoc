@@ -154,7 +154,15 @@ class RapidDoc:
         pdf_pages_batch=64,
         cpu_spinning=None,
         cpu_dynamic_block_base=None,
+        max_workers=1,
+        pipeline_parallel="auto",
     ):
+        if type(max_workers) is not int or max_workers < 1:
+            raise ValueError("max_workers must be a positive integer")
+        if type(pipeline_parallel) is not bool and pipeline_parallel != "auto":
+            raise ValueError("pipeline_parallel must be True, False or 'auto'")
+        self.max_workers = max_workers
+        self.pipeline_parallel = pipeline_parallel
         self.layout_config = dict(layout_config or {})
         self.ocr_config = dict(ocr_config or {})
         self.formula_config = dict(formula_config or {})
@@ -284,6 +292,7 @@ class RapidDoc:
             cpu_dynamic_block_base=self.cpu_dynamic_block_base,
             doc_orientation_classify=_doc_orientation_enabled(),
             crop_sampling=reference_crop_sampling(),
+            pipeline_parallel=None if self.pipeline_parallel == "auto" else self.pipeline_parallel,
         )
 
     def _get_native_engine(self):
@@ -329,6 +338,8 @@ class RapidDoc:
         f_dump_content_list=True,
         f_draw_layout_bbox=False,
         f_draw_span_bbox=False,
+        f_draw_line_sort_bbox=False,
+        f_dump_orig_pdf=False,
     ):
         from ._native import ParseProgress
         from ._runtime import resource_hints, prepare_device, log_model_event
@@ -362,8 +373,9 @@ class RapidDoc:
         )
         if len(languages) != len(items):
             raise ValueError("The length of lang list must match the number of inputs.")
-        results = []
-        for index, (item, language) in enumerate(zip(items, languages)):
+
+        def parse_one(entry):
+            index, (item, language) = entry
             started = time.perf_counter()
             name, data, empty_format = _read_input(item, index)
             loaded_at = time.perf_counter()
@@ -529,6 +541,8 @@ class RapidDoc:
                     latex_delimiters=json.loads(delimiters) if delimiters else None,
                     draw_layout=bool(f_draw_layout_bbox and (outdir or mw)),
                     draw_span=bool(f_draw_span_bbox and (outdir or mw)),
+                    draw_line_sort=bool(f_draw_line_sort_bbox and (outdir or mw)),
+                    dump_orig_pdf=bool(f_dump_orig_pdf and (outdir or mw)),
                 )
                 stage = "office" if office else "parse"
                 invoke = time.perf_counter()
@@ -638,7 +652,7 @@ class RapidDoc:
                 )
                 if outdir:
                     logger.info("local output dir is {}", Path(outdir) / name / destination_method)
-                results.append(output)
+                return output
             except Exception as e:
                 if progress_view is not None:
                     progress_view.clear()
@@ -654,6 +668,28 @@ class RapidDoc:
                         f"RapidDoc source={name}, stage={stage}, page={None if current is None else current + 1}"
                     )
                 raise
+        entries = enumerate(zip(items, languages))
+        workers = min(len(items), self.max_workers)
+        # Streams and caller-provided writers may carry mutable state. Avoid
+        # concurrent writes for ambiguous destinations (URLs or equal stems).
+        if workers > 1 and outdir:
+            names = [
+                Path(item).stem.casefold() if isinstance(item, (str, Path))
+                else f"document_{i + 1}"
+                for i, item in enumerate(items)
+            ]
+            if len(set(names)) != len(names) or any(
+                str(item).startswith(("http://", "https://"))
+                for item in items if isinstance(item, str)
+            ):
+                workers = 1
+        if workers > 1 and not (iw or mw) and not any(hasattr(x, "read") for x in items):
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                results = list(pool.map(parse_one, entries))
+        else:
+            results = list(map(parse_one, entries))
         return results if batch else results[0]
 
     @staticmethod

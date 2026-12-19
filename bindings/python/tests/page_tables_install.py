@@ -46,7 +46,6 @@ with ThreadPoolExecutor(max_workers=3) as pool:
 runtime = root / ".venv/Lib/site-packages/onnxruntime/capi/onnxruntime.dll"
 layout = OnnxSession(runtime, root / fixture["model"], fixture["sha256"])
 classifier = OnnxSession(runtime, root / cls["model"], cls["sha256"])
-secondary = OnnxSession(runtime, root / cls["qmodel"], cls["qsha256"])
 unet = OnnxSession(runtime, root / wired["unet_model"], wired["unet_sha256"])
 detector = OnnxSession(runtime, root / wired["det_model"], wired["det_sha256"])
 recognizer = OnnxSession(runtime, root / wired["rec_model"], wired["rec_sha256"])
@@ -54,7 +53,6 @@ case = next(v for v in wireless["png_cases"] if v["variant"] == "slanet-plus")
 slanet = OnnxSession(runtime, root / case["model"], case["sha256"])
 table_options = dict(
     classifier=classifier,
-    secondary_classifier=secondary,
     wired_model=unet,
     wireless_model=slanet,
     detector=detector,

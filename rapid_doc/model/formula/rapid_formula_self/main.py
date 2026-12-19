@@ -7,9 +7,9 @@ from tqdm import tqdm
 
 from .inference_engine.base import get_engine
 from .model_handler import ModelHandler, ModelProcessor
-from .utils.load_image import LoadImage
+from rapid_doc.model.common.image import LoadImage
 from .utils.typings import EngineType, ModelType, RapidFormulaInput, RapidFormulaOutput
-from .utils.utils import is_url
+from rapid_doc.model.common.utils import is_url
 
 
 class RapidFormula:
@@ -19,8 +19,6 @@ class RapidFormula:
 
         cfg.engine_type = EngineType(cfg.engine_type)
         cfg.model_type = ModelType(cfg.model_type)
-        if cfg.engine_type == EngineType.TORCH and cfg.model_type == ModelType.RAPID_FORMULA_M:
-            cfg.model_type = ModelType.PP_FORMULANET_PLUS_M
         if not cfg.model_dir_or_path:
             cfg.model_dir_or_path = ModelProcessor.get_model_path(cfg.model_type, cfg.engine_type)
 

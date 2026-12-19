@@ -41,7 +41,7 @@ pub fn from_png(bytes: &[u8], config: &RecognitionConfig) -> Result<PreparedTens
 }
 
 /// 解码白底 BGR；调用方可在解码后选择检测或识别前处理。
-pub(crate) fn decode_png(
+pub fn decode_png(
     bytes: &[u8],
     max_pixels: usize,
 ) -> Result<(Vec<u8>, usize, usize), Error> {

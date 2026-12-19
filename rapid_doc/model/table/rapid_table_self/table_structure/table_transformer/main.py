@@ -1,4 +1,4 @@
-"""Single-table TATR ONNX adapter; runtime requires no torch/transformers."""
+"""Single-table TATR ONNX adapter."""
 from copy import deepcopy
 from xml.etree import ElementTree as ET
 

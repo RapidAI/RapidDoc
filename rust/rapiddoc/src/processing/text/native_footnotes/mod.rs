@@ -1,6 +1,7 @@
 //! Original image/page footnotes and parallel table-end field protection.
 mod groups;
 mod lane;
+use crate::processing::path_graphics::axis_overlap_ratio as axis;
 use super::{
     page_containers::{coerce, combined, height, median, optional, size},
     path_graphics::{array, bbox, integer, num, Box4},
@@ -45,14 +46,6 @@ fn cy(b: &Box4) -> f64 {
 }
 fn cx(b: &Box4) -> f64 {
     (b.n[0] + b.n[2]) * 0.5
-}
-fn axis(a: &Box4, b: &Box4, k: usize) -> f64 {
-    let d = (a.n[k + 2] - a.n[k]).min(b.n[k + 2] - b.n[k]);
-    if d > 0. {
-        (a.n[k + 2].min(b.n[k + 2]) - a.n[k].max(b.n[k])).max(0.) / d
-    } else {
-        0.
-    }
 }
 fn overlap(a: &Box4, b: &Box4) -> bool {
     a.n[2].min(b.n[2]) > a.n[0].max(b.n[0]) && a.n[3].min(b.n[3]) > a.n[1].max(b.n[1])
@@ -387,9 +380,6 @@ pub(super) fn deferred_image(p: &Value, body: f64, w: &mut Work) -> Result<Value
         w,
     )?;
     Ok(json!(ls))
-}
-pub(super) fn auxiliary(v: &Value, w: &mut Work) -> Result<Value, Error> {
-    auxiliary_lines_owned(array(&v["lines"], 4096)?.to_vec(), v, w)
 }
 pub(super) fn auxiliary_lines_owned(
     mut ls: Vec<Value>,

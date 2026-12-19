@@ -1,15 +1,8 @@
 //! Existing Python metric, resolved-title and post-semantic text mergers.
+use crate::processing::path_graphics::axis_overlap_ratio as axis;
 use super::super::{native_layout, native_titles::reference_height as eff};
 use super::*;
 use unicode_normalization::UnicodeNormalization;
-fn axis(a: &Box4, b: &Box4, k: usize) -> f64 {
-    let d = (a.n[k + 2] - a.n[k]).min(b.n[k + 2] - b.n[k]);
-    if d <= 0. {
-        0.
-    } else {
-        (a.n[k + 2].min(b.n[k + 2]) - a.n[k].max(b.n[k])).max(0.) / d
-    }
-}
 fn cy(b: &Box4) -> f64 {
     (b.n[1] + b.n[3]) * 0.5
 }

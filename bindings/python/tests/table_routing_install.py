@@ -29,11 +29,6 @@ options = dict(
 result = recognize_table_auto_png(case["input"], wired_model=unet, wireless_model=None, **options)
 assert result["route"] == result["classification"]["label"] == "wired"
 assert result["html"] == case["html"] and result["matches"]["cell_lines"] == case["cell_lines"]
-ensemble = recognize_table_auto_png(
-    case["input"], wired_model=unet, wireless_model=None, secondary_classifier=secondary, **options
-)
-assert ensemble["route"] == "wired" and ensemble["html"] == case["html"]
-assert len(ensemble["classification"]["members"]) == 2
 variant = "slanet-plus"
 case = next(
     v
@@ -54,15 +49,6 @@ assert result["cell_texts"] == [
     " ".join(case["ocr_lines"][i]["text"] for i in indices)
     for indices in case["expected"]["cells"]
 ]
-ensemble = recognize_table_auto_png(
-    case["input"],
-    wired_model=None,
-    wireless_model=slanet,
-    wireless_variant=variant,
-    secondary_classifier=secondary,
-    **options,
-)
-assert ensemble["route"] == "wireless" and ensemble["html"] == result["html"]
 blank = next(
     v
     for v in wireless["png_cases"]
@@ -81,5 +67,5 @@ except RapidDocError as e:
 else:
     raise AssertionError("bad blank structure became successful routed table")
 print(
-    "Installed wheel: Paddle and Paddle+Qanything→UNET/SLANet-plus routing, unused-model isolation and blank errors passed"
+    "Installed wheel: Paddle→UNET/SLANet-plus routing, unused-model isolation and blank errors passed"
 )

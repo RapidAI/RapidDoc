@@ -14,7 +14,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('images',nargs='+',type=Path)
     parser.add_argument('--words-json',type=Path,help='Fixed OCR token list for one image; text must be unescaped')
-    parser.add_argument('--ocr-model-dir',type=Path,default=ROOT/'rapid_doc/resources')
+    parser.add_argument('--ocr-model-dir',type=Path)
     parser.add_argument('--output-dir',type=Path,default=ROOT/'tmp/docvortex-ocr-validation')
     parser.add_argument('--word-box',action='store_true',help='Use OCR word/character boxes instead of default text-line boxes')
     args = parser.parse_args()
@@ -36,23 +36,27 @@ def main():
             source = 'fixed OCR; absent confidence uses 1.0 (not an OCR accuracy measurement)'
         else:
             if ocr is None:
-                from rapidocr import RapidOCR
+                from rapid_doc.model.ocr.runtime import RapidOCR
                 files=[]
                 for preferred,legacy in [('PP-OCRv6_det_small.onnx','det.onnx'),
-                                         ('PP-OCRv6_rec_small.onnx','rec.onnx'),('ppocrv6_dict.txt','dict.txt')]:
+                                         ('PP-OCRv6_rec_small.onnx','rec.onnx')]:
+                    if args.ocr_model_dir is None:
+                        from rapid_doc.model.common.registry import model_path
+                        files.append(model_path(legacy.split(".")[0]))
+                        continue
                     model_file=args.ocr_model_dir/preferred
                     if not model_file.is_file():model_file=args.ocr_model_dir/legacy
                     if not model_file.is_file():
                         parser.error(f'Missing OCR file: {args.ocr_model_dir/preferred}; use --ocr-model-dir')
                     files.append(model_file)
-                ocr = RapidOCR(params={'Global.use_cls':False,
+                ocr = RapidOCR(params={
                                       'Det.model_path':str(files[0]),
                                       'Rec.model_path':str(files[1]),
-                                      'Rec.rec_keys_path':str(files[2]),
+                                      'Rec.rec_keys_path':str(args.ocr_model_dir/'dict.txt') if args.ocr_model_dir else None,
                                       'Det.mean':[.485,.456,.406],'Det.std':[.229,.224,.225],
                                       'EngineConfig.onnxruntime.intra_op_num_threads':4})
             output = ocr(image[:,:,::-1].copy(),return_word_box=args.word_box)
-            from rapidocr.main import flatten_word_results
+            from rapid_doc.model.ocr.runtime.main import flatten_word_results
             word_items = flatten_word_results(output.word_results) if args.word_box else []
             if word_items:
                 texts,scores,boxes = zip(*word_items)

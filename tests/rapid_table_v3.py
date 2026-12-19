@@ -1,18 +1,13 @@
-from rapidocr import RapidOCR
+from rapid_doc.model.ocr.runtime import RapidOCR
 
 # from rapid_table import ModelType, RapidTable, RapidTableInput
-from rapidocr import RapidOCR, EngineType, OCRVersion
+from rapid_doc.model.ocr.runtime import RapidOCR, EngineType
 
 from rapid_doc.model.table.rapid_table_self import ModelType, RapidTable, RapidTableInput, EngineType as TableEngineType
 
 default_params = {
-    "Global.use_cls": False,
     "Det.engine_type": EngineType.OPENVINO,
     "Rec.engine_type": EngineType.OPENVINO,
-    "Det.ocr_version": OCRVersion.PPOCRV5,
-    "Rec.ocr_version": OCRVersion.PPOCRV5,
-    # "Det.model_type": ModelType.SERVER,
-    # "Rec.model_type": ModelType.SERVER,
     "Det.limit_side_len": 960,
     "Det.limit_type": 'max',
     "Det.std": [0.229, 0.224, 0.225],

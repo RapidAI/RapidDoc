@@ -68,14 +68,6 @@ for name in ["wired", "wireless"]:
     )
 case = wired["cases"][0]
 counted.calls = 0
-result = recognize_table_auto_png(
-    case["input"], wireless_model=slanet, secondary_classifier=secondary, **options
-)
-assert result["comparison"] is not None and counted.calls == 1
-assert len(result["classification"]["members"]) == 2
-assert result["classification"]["score"] < 0.9
-case = wired["cases"][0]
-counted.calls = 0
 high = recognize_table_auto_png(case["input"], wireless_model=None, **options)
 assert high["comparison"] is None and high["route"] == "wired" and counted.calls == 1
 counted.calls = 0

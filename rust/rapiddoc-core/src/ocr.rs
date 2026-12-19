@@ -8,3 +8,25 @@ pub struct TextLine {
     pub confidence: f64,
     pub detection_score: f64,
 }
+
+/// NumPy-compatible FP64 reduction for OCR confidence and text geometry.
+/// Keep the grouping stable near decision thresholds. See licenses/NUMPY-PAIRWISE.txt.
+pub fn pairwise(values: &[f64]) -> f64 {
+    if values.len() < 8 {
+        return values.iter().fold(-0., |a, b| a + b);
+    }
+    if values.len() > 128 {
+        let middle = (values.len() / 2) / 8 * 8;
+        return pairwise(&values[..middle]) + pairwise(&values[middle..]);
+    }
+    let mut sums: [f64; 8] = values[..8].try_into().unwrap();
+    let full = values.len() / 8 * 8;
+    for chunk in values[8..full].as_chunks::<8>().0 {
+        for i in 0..8 {
+            sums[i] += chunk[i];
+        }
+    }
+    let sum =
+        ((sums[0] + sums[1]) + (sums[2] + sums[3])) + ((sums[4] + sums[5]) + (sums[6] + sums[7]));
+    values[full..].iter().fold(sum, |a, b| a + b)
+}

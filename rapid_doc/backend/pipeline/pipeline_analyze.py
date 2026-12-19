@@ -17,7 +17,6 @@ from ...model.docvortex_adapter import analyze_docvortex_layout, get_docvortex_m
 from ...utils import PyPDFium2Parser
 from ...utils.pdfium_guard import close_pdfium_child, close_pdfium_document
 
-os.environ['PYTORCH_ENABLE_MPS_FALLBACK'] = '1'  # 让mps可以fallback
 os.environ['NO_ALBUMENTATIONS_UPDATE'] = '1'  # 禁止albumentations检查更新
 
 class ModelSingleton:
@@ -101,7 +100,7 @@ def doc_analyze(
         formula_config=None,
         table_config=None,
         checkbox_config=None,
-        start_page_id=None, end_page_id=None, pdf_pages_batch=None, image_config=None
+        start_page_id=None, end_page_id=None, pdf_pages_batch=None, image_config=None, pipeline_parallel="auto"
 ):
     file_end_list = []
     if pdf_pages_batch:
@@ -139,7 +138,8 @@ def doc_analyze(
     min_batch_inference_size = int(os.environ.get('MINERU_MIN_BATCH_INFERENCE_SIZE', 384))
 
     # 收集所有页面信息
-    all_pages_info = []  # 存储(dataset_index, page_index, img, ocr, lang, width, height)
+    images_with_extra_info = []
+
 
     all_image_lists = []
     all_pdf_docs = []
@@ -244,32 +244,28 @@ def doc_analyze(
 
         all_image_lists.append(images_list)
         all_pdf_docs.append(all_pdf_dict)
-        for page_idx in range(len(images_list)):
-            img_dict = images_list[page_idx]
-            all_pages_info.append((
-                pdf_idx, page_idx,
+        for page_idx, img_dict in enumerate(images_list):
+            images_with_extra_info.append((
                 img_dict['img_pil'], img_dict['scale'],
-                _ocr_enable if page_ocr_enabled is None else page_ocr_enabled[page_idx], _lang,
+                _ocr_enable if page_ocr_enabled is None else page_ocr_enabled[page_idx],
+                _lang, all_pdf_dict[page_idx],
             ))
 
-    # 准备批处理
-    images_with_extra_info = [(info[2], info[3], info[4], info[5], all_pdf_docs[info[0]][info[1]]) for info in all_pages_info]
     batch_size = min_batch_inference_size
-    batch_images = [
-        images_with_extra_info[i:i + batch_size]
-        for i in range(0, len(images_with_extra_info), batch_size)
-    ]
-
-    # 执行批处理
+    total = len(images_with_extra_info)
+    offsets = range(0, total, batch_size)
     results = []
-    processed_images_count = 0
-    for index, batch_image in enumerate(batch_images):
-        processed_images_count += len(batch_image)
+    for index, offset in enumerate(offsets):
+        batch_image = images_with_extra_info[offset:offset + batch_size]
         logger.info(
-            f'Batch {index + 1}/{len(batch_images)}: '
-            f'{processed_images_count} pages/{len(images_with_extra_info)} pages'
+            f'Batch {index + 1}/{len(offsets)}: '
+            f'{offset + len(batch_image)} pages/{total} pages'
         )
-        batch_results = batch_image_analyze(batch_image, formula_enable, table_enable, layout_config, ocr_config, formula_config, table_config, checkbox_config, image_config)
+        batch_results = batch_image_analyze(
+            batch_image, formula_enable, table_enable, layout_config, ocr_config,
+            formula_config, table_config, checkbox_config, image_config,
+            **({} if pipeline_parallel == "auto" else {"pipeline_parallel": pipeline_parallel}),
+        )
         results.extend(batch_results)
 
     for document_pages in all_pdf_docs:
@@ -281,25 +277,24 @@ def doc_analyze(
             page_dict.pop('_source_page_index', None)
 
     # 构建返回结果
-    infer_results = []
+    infer_results = [[] for _ in pdf_bytes_list]
+    if len(results) != total:
+        raise RuntimeError(f"Expected {total} page predictions, got {len(results)}")
+    predictions = iter(results)
+    for pdf_idx, images in enumerate(all_image_lists):
+        for page_idx, image in enumerate(images):
+            pil_img = image["img_pil"]
+            result = next(predictions)
+            page_info_dict = {'page_no': page_idx, 'width': pil_img.width, 'height': pil_img.height}
+            source_page = all_pdf_docs[pdf_idx][page_idx]
+            quarter_turns = source_page.pop("_layout_quarter_turns", 0)
+            if quarter_turns:
+                page_info_dict["_layout_quarter_turns"] = quarter_turns
+            if source_page.pop("_layout_preserve_v4_regions", False):
+                page_info_dict["_layout_preserve_v4_regions"] = True
+            page_dict = {'layout_dets': result, 'page_info': page_info_dict}
 
-    for _ in range(len(pdf_bytes_list)):
-        infer_results.append([])
-
-    for i, page_info in enumerate(all_pages_info):
-        pdf_idx, page_idx, pil_img, _, _, _ = page_info
-        result = results[i]
-
-        page_info_dict = {'page_no': page_idx, 'width': pil_img.width, 'height': pil_img.height}
-        source_page = all_pdf_docs[pdf_idx][page_idx]
-        quarter_turns = source_page.pop("_layout_quarter_turns", 0)
-        if quarter_turns:
-            page_info_dict["_layout_quarter_turns"] = quarter_turns
-        if source_page.pop("_layout_preserve_v4_regions", False):
-            page_info_dict["_layout_preserve_v4_regions"] = True
-        page_dict = {'layout_dets': result, 'page_info': page_info_dict}
-
-        infer_results[pdf_idx].append(page_dict)
+            infer_results[pdf_idx].append(page_dict)
 
     if pdf_pages_batch:
         return infer_results, all_image_lists, all_pdf_docs, lang_list, ocr_enabled_list, file_end_list
@@ -314,7 +309,7 @@ def batch_image_analyze(
         ocr_config=None,
         formula_config=None,
         table_config=None,
-        checkbox_config=None, image_config=None):
+        checkbox_config=None, image_config=None, pipeline_parallel="auto"):
 
     from .batch_analyze import BatchAnalyze
 
@@ -323,23 +318,8 @@ def batch_image_analyze(
     batch_ratio = 1
     device = get_device()
 
-    if str(device).startswith('npu'):
-        try:
-            import torch_npu
-            if torch_npu.npu.is_available():
-                torch_npu.npu.set_compile_mode(jit_compile=False)
-        except Exception as e:
-            raise RuntimeError(
-                "NPU is selected as device, but torch_npu is not available. "
-                "Please ensure that the torch_npu package is installed correctly."
-            ) from e
-
-    if str(device).startswith('npu') or str(device).startswith('cuda'):
-        if str(device).startswith('npu'):
-            # onnxruntime-cann要在torch-npu之前初始化
-            vram = int(os.getenv('MINERU_VIRTUAL_VRAM_SIZE', -1))
-        else:
-            vram = get_vram(device)
+    if str(device).startswith(("npu", "cuda")):
+        vram = get_vram(device)
         if vram is not None and vram > 0:
             gpu_memory = int(os.getenv('MINERU_VIRTUAL_VRAM_SIZE', round(vram)))
             if gpu_memory >= 16:
@@ -358,7 +338,7 @@ def batch_image_analyze(
             batch_ratio = 1
             logger.info(f'Could not determine GPU memory, using default batch_ratio: {batch_ratio}')
 
-    batch_model = BatchAnalyze(model_manager, batch_ratio, formula_enable, table_enable, layout_config, ocr_config, formula_config, table_config, checkbox_config, image_config)
+    batch_model = BatchAnalyze(model_manager, batch_ratio, formula_enable, table_enable, layout_config, ocr_config, formula_config, table_config, checkbox_config, image_config, pipeline_parallel=pipeline_parallel)
     results = batch_model(images_with_extra_info)
 
     clean_batch_memory(device, len(images_with_extra_info))

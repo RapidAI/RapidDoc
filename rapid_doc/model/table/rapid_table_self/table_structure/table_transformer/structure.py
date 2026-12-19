@@ -4,18 +4,7 @@ from statistics import median
 
 from .geometry import Rect
 from . import postprocess
-
-def iob(bbox1, bbox2):
-    """
-    Compute the intersection area over box area, for bbox1.
-    """
-    intersection = Rect(bbox1).intersect(bbox2)
-    
-    bbox1_area = Rect(bbox1).get_area()
-    if bbox1_area > 0:
-        return intersection.get_area() / bbox1_area
-    
-    return 0
+from .postprocess import iob
 
 
 def align_headers(headers, rows):

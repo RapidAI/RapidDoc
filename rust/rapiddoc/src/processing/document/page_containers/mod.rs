@@ -7,6 +7,7 @@ mod index;
 mod late_images;
 pub(super) mod media;
 mod roles;
+pub(super) use crate::processing::metrics::finite_median as median;
 use super::path_graphics::{array, bbox, num, union, Box4};
 use crate::legacy_page::{invalid, limit, validate_tree, Work};
 use rapiddoc_core::Error;
@@ -15,15 +16,6 @@ pub(super) fn optional<'a>(v: &'a Value, k: &str, max: usize) -> Result<&'a [Val
     v.get(k)
         .filter(|v| !v.is_null())
         .map_or(Ok(&[]), |v| array(v, max))
-}
-pub(super) fn median(mut v: Vec<f64>) -> f64 {
-    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let n = v.len();
-    if n % 2 == 1 {
-        v[n / 2]
-    } else {
-        (v[n / 2 - 1] + v[n / 2]) / 2.
-    }
 }
 pub(super) fn combined<'a>(v: impl IntoIterator<Item = &'a Box4>) -> Result<Box4, Error> {
     let mut it = v.into_iter();
@@ -530,7 +522,7 @@ mod tests {
         let mut bad = bad;
         bad["image_bboxes"] = json!([]);
         bad["table_bboxes"] = json!([]);
-        assert!(late_images::split_with_sources(&bad, &mut Work(0)).is_err());
+        assert!(late_images::split_owned(bad, &mut Work(0)).is_err());
     }
     #[test]
     fn old_calibrated_page_continuation() {

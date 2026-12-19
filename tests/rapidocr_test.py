@@ -1,29 +1,10 @@
-# from rapidocr import RapidOCR
+# from rapid_doc.model.ocr.runtime import RapidOCR
 import cv2
 import numpy as np
-from rapidocr import RapidOCR, EngineType, OCRVersion, ModelType
-from rapidocr.ch_ppocr_rec import TextRecInput, TextRecOutput
-from rapidocr.ch_ppocr_det import TextDetector
-from rapidocr.ch_ppocr_det.utils import DetPreProcess
-
-
-# 定义新的方法实现
-def new_get_preprocess(self, max_wh: int) -> DetPreProcess:
-    limit_side_len = self.limit_side_len
-    return DetPreProcess(limit_side_len, self.limit_type, self.mean, self.std)
-
-# 绑定到类上，覆盖原方法
-TextDetector.get_preprocess = new_get_preprocess
-
-# 默认配置
+from rapid_doc.model.ocr.runtime import RapidOCR, EngineType
 default_params = {
-    # "Global.use_cls": False,
     "Det.engine_type": EngineType.ONNXRUNTIME,
     "Rec.engine_type": EngineType.ONNXRUNTIME,
-    "Det.ocr_version": OCRVersion.PPOCRV5,
-    "Rec.ocr_version": OCRVersion.PPOCRV5,
-    # "Det.model_type": ModelType.SERVER,
-    # "Rec.model_type": ModelType.SERVER,
     "Det.limit_side_len": 960,
     "Det.limit_type": 'max',
     "Det.std": [0.229, 0.224, 0.225],
@@ -61,4 +42,7 @@ def preprocess_image(image_path):
 # result = engine(preprocess_image(img_url))
 result = engine(img_url, return_word_box=False)
 
-result.vis("vis_result.jpg")
+image = cv2.imread(img_url)
+for box in result.boxes if result.boxes is not None else ():
+    cv2.polylines(image, [np.asarray(box, dtype=np.int32)], True, (0, 180, 0), 2)
+cv2.imwrite("vis_result.jpg", image)

@@ -1,4 +1,7 @@
 //! 旧异常CJK图形尺度校准和堆叠柱系列核心；不替代完整强图形仲裁。
+use crate::processing::metrics::box_union as union;
+use crate::processing::metrics::sort_work_factor as log;
+use crate::processing::metrics::finite_median as median;
 use crate::legacy_page::{invalid, limit, validate_tree, Work};
 use rapiddoc_core::Error;
 use rapiddoc_native::{python_decimal, text_boundary::python_space};
@@ -37,23 +40,7 @@ fn boolean(v: &Value, k: &str) -> Result<bool, Error> {
     v.get(k)
         .map_or(Ok(false), |v| v.as_bool().ok_or_else(invalid))
 }
-fn median(mut a: Vec<f64>) -> f64 {
-    a.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let n = a.len();
-    if n % 2 == 1 {
-        a[n / 2]
-    } else {
-        (a[n / 2 - 1] + a[n / 2]) / 2.
-    }
-}
-fn union(a: B, b: B) -> B {
-    [
-        a[0].min(b[0]),
-        a[1].min(b[1]),
-        a[2].max(b[2]),
-        a[3].max(b[3]),
-    ]
-}
+
 fn overlap(a: B, b: B) -> f64 {
     let short = (a[2] - a[0]).min(b[2] - b[0]);
     if short > 0. {
@@ -306,13 +293,6 @@ pub(super) fn detect_source(source: &Value, v: &Value, work: &mut Work) -> Resul
         return Err(limit());
     }
     Ok(out)
-}
-fn log(n: usize) -> usize {
-    if n < 2 {
-        1
-    } else {
-        usize::BITS as usize - (n - 1).leading_zeros() as usize + 1
-    }
 }
 #[cfg(test)]
 mod tests {

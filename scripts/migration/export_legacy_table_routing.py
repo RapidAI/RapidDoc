@@ -48,7 +48,7 @@ def main():
     cfg=dict(engine_type=EngineType.ONNXRUNTIME,use_ocr=False,engine_cfg={'intra_op_num_threads':1})
     model.wired_table_model=RapidTable(RapidTableInput(model_type=ModelType.UNET,model_dir_or_path=str(ROOT/unet['model']),**cfg))
     model.wireless_table_model=RapidTable(RapidTableInput(model_type=ModelType.SLANETPLUS,model_dir_or_path=str(ROOT/slanet['model']),**cfg))
-    model.table_cls=TableCls(RapidTableInput(model_type=ModelType.PADDLE_Q_CLS,model_dir_or_path={'paddle_cls':str(ROOT/cls['model']),'q_cls':str(ROOT/cls['qmodel'])},**cfg))
+    model.table_cls=TableCls(RapidTableInput(model_type=ModelType.PADDLE_CLS,model_dir_or_path=str(ROOT/cls['model']),**cfg))
     real=[]
     for c in unet['real']:
         with Image.open(ROOT/c['source'])as im:image=np.asarray(im.convert('RGB'))
@@ -56,6 +56,6 @@ def main():
         real.append(dict(source=c['source'],source_sha256=c['source_sha256'],ocr_result=c['ocr_result'],html=pred))
     refs=['rapid_doc/model/table/rapid_table.py','rapid_doc/model/table/utils.py','rapid_doc/model/table/rapid_table_self/table_cls/main.py']
     write_json(target,dict(selection=selection,policy=policy,real=real,classifiers=cls,unet_model=unet['model'],unet_sha256=unet['sha256'],slanet_model=slanet['model'],slanet_sha256=slanet['sha256'],
-        sources={p:digest((ROOT/p).read_bytes())for p in refs},scope='Actual old raw HTML selection and RapidTableModel call order/threshold policies, five real Paddle+Qanything/UNET/SLANet candidates with provided OCR. Default blank-cell rec disabled; does not prove native rule-table shortcut or complete production parser parity.'))
+        sources={p:digest((ROOT/p).read_bytes())for p in refs},scope='Actual old raw HTML selection and RapidTableModel call order/threshold policies, five real Paddle/UNET/SLANet candidates with provided OCR. Default blank-cell rec disabled; does not prove native rule-table shortcut or complete production parser parity.'))
     print(f'Frozen {len(selection)} old HTML selections, {len(policy)} routing policies and {len(real)} actual CPU dual-model routes')
 if __name__=='__main__':main()

@@ -412,7 +412,7 @@ pub fn run(operation: &str, value: Value) -> Result<Value, Error> {
                 }
             })?
         }
-        "apply_post_ocr" => crate::legacy_post_ocr::apply(&value)?,
+        "apply_post_ocr" => crate::legacy_post_ocr::apply(value)?,
         _ => {
             return Err(rapiddoc_core::Error {
                 code: rapiddoc_core::ErrorCode::Unsupported,

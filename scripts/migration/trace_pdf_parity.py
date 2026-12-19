@@ -6,7 +6,7 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from rapid_doc.main import RapidDoc
 from rapid_doc.model.ocr.rapid_ocr import RapidOcrModel
-from rapidocr.ch_ppocr_rec.utils import CTCLabelDecode
+from rapid_doc.model.ocr.runtime.ch_ppocr_rec.utils import CTCLabelDecode
 import importlib
 middle=importlib.import_module('rapid_doc.backend.pipeline.model_json_to_middle_json')
 p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);p.add_argument('--only',nargs='+',required=True);args=p.parse_args()

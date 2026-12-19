@@ -22,7 +22,7 @@ from rapid_doc.cli.common import image_suffixes, office_suffixes, prepare_env
 from rapid_doc.data.data_reader_writer import FileBasedDataWriter
 from rapid_doc.data.data_reader_writer.base import DataWriter
 from rapid_doc.pdf_pagination import PreparedLongPagePdf
-from rapid_doc.utils.draw_bbox import draw_layout_bbox, draw_span_bbox
+from rapid_doc.utils.draw_bbox import draw_layout_bbox, draw_span_bbox, draw_line_sort_bbox
 from rapid_doc.utils.empty_office import normalize_empty_office_bytes
 from rapid_doc.utils.enum_class import MakeMode
 from rapid_doc.utils.config_reader import get_processing_window_size
@@ -93,7 +93,15 @@ class RapidDoc:
         image_output_mode: str = "url", # url / data_uri
         preload_model: bool = False,
         pdf_pages_batch: int = 64,
+        max_workers: int = 1,
+        pipeline_parallel: bool | str = "auto",
     ) -> None:
+        if type(max_workers) is not int or max_workers < 1:
+            raise ValueError("max_workers must be a positive integer")
+        if type(pipeline_parallel) is not bool and pipeline_parallel != "auto":
+            raise ValueError("pipeline_parallel must be True, False or 'auto'")
+        self.max_workers = max_workers
+        self.pipeline_parallel = pipeline_parallel
         self.layout_config = layout_config or {}
         self.ocr_config = ocr_config or {}
         self.formula_config = formula_config or {}
@@ -161,6 +169,8 @@ class RapidDoc:
         f_dump_content_list: bool = True,
         f_draw_layout_bbox: bool = False,
         f_draw_span_bbox: bool = False,
+        f_draw_line_sort_bbox: bool = False,
+        f_dump_orig_pdf: bool = False,
     ) -> RapidDocOutput | list[RapidDocOutput]:
         is_batch = self._is_batch_input(inputs)
         normalized_inputs = list(inputs) if is_batch else [inputs]
@@ -205,9 +215,9 @@ class RapidDoc:
             pipeline_name_list.append(doc["name"])
             pipeline_lang_list.append(lang_list[index])
 
-        for index in office_indexes:
+        def parse_office(index):
             doc = normalized_docs[index]
-            outputs[index] = self._parse_office(
+            return self._parse_office(
                 name=doc["name"],
                 file_bytes=doc["raw_bytes"],
                 file_type=doc["suffix"],
@@ -219,6 +229,17 @@ class RapidDoc:
                 f_dump_middle_json=f_dump_middle_json,
                 f_dump_content_list=f_dump_content_list,
             )
+
+        # Shared writers and equal output directories require input order.
+        office_workers = self.max_workers
+        if final_image_writer or final_md_writer or (
+            final_output_dir and len({normalized_docs[i]["name"].casefold() for i in office_indexes})
+            != len(office_indexes)
+        ):
+            office_workers = 1
+        if office_indexes:
+            for index, result in zip(office_indexes, _ordered_map(parse_office, office_indexes, office_workers)):
+                outputs[index] = result
 
         if pipeline_pdf_bytes_list:
             pipeline_outputs = self._parse_pipeline_batch(
@@ -239,6 +260,8 @@ class RapidDoc:
                 f_dump_content_list=f_dump_content_list,
                 f_draw_layout_bbox=f_draw_layout_bbox,
                 f_draw_span_bbox=f_draw_span_bbox,
+                f_draw_line_sort_bbox=f_draw_line_sort_bbox,
+                f_dump_orig_pdf=f_dump_orig_pdf,
                 pdf_pages_batch=self.pdf_pages_batch,
             )
             for output_index, result in zip(pipeline_indexes, pipeline_outputs):
@@ -267,6 +290,8 @@ class RapidDoc:
         f_dump_content_list: bool,
         f_draw_layout_bbox: bool,
         f_draw_span_bbox: bool,
+        f_draw_line_sort_bbox: bool,
+        f_dump_orig_pdf: bool,
         pdf_pages_batch: int,
     ) -> list[RapidDocOutput]:
         from rapid_doc.cli.common import convert_pdf_bytes_to_bytes_by_pypdfium2
@@ -328,6 +353,7 @@ class RapidDoc:
                 end_page_id=None,
                 pdf_pages_batch=pdf_pages_batch,
                 image_config=self.image_config,
+                **({} if self.pipeline_parallel == "auto" else {"pipeline_parallel": self.pipeline_parallel}),
             )
 
             for active_idx, model_list in enumerate(infer_results):
@@ -352,6 +378,11 @@ class RapidDoc:
                     middle_json_list[original_idx]["pdf_info"].extend(tmp_middle_json["pdf_info"])
 
                 if file_end_list[active_idx]:
+                    if f_dump_orig_pdf and md_writers[original_idx] is not None:
+                        md_writers[original_idx].write(
+                            f"{names[original_idx]}_origin.pdf",
+                            self._extract_pdf_bytes(pdf_bytes_list[original_idx]),
+                        )
                     outputs[original_idx] = self._build_pipeline_output(
                         name=names[original_idx],
                         pdf_bytes=sliced_pdf_bytes_list[original_idx],
@@ -364,6 +395,7 @@ class RapidDoc:
                         f_dump_content_list=f_dump_content_list,
                         f_draw_layout_bbox=f_draw_layout_bbox,
                         f_draw_span_bbox=f_draw_span_bbox,
+                        f_draw_line_sort_bbox=f_draw_line_sort_bbox,
                     )
                     finished[original_idx] = True
                 elif not model_list:
@@ -394,6 +426,7 @@ class RapidDoc:
         f_dump_content_list: bool,
         f_draw_layout_bbox: bool,
         f_draw_span_bbox: bool,
+        f_draw_line_sort_bbox: bool = False,
     ) -> RapidDocOutput:
         markdown = pipeline_union_make(
             middle_json["pdf_info"],
@@ -434,6 +467,7 @@ class RapidDoc:
             f_dump_content_list=f_dump_content_list,
             f_draw_layout_bbox=f_draw_layout_bbox,
             f_draw_span_bbox=f_draw_span_bbox,
+            f_draw_line_sort_bbox=f_draw_line_sort_bbox,
         )
         return output
 
@@ -515,6 +549,7 @@ class RapidDoc:
         f_dump_content_list: bool,
         f_draw_layout_bbox: bool,
         f_draw_span_bbox: bool,
+        f_draw_line_sort_bbox: bool = False,
     ) -> None:
         if md_writer is None:
             return
@@ -535,6 +570,8 @@ class RapidDoc:
             draw_layout_bbox(output.middle_json["pdf_info"], pdf_bytes, md_writer, f"{name}_layout.pdf")
         if f_draw_span_bbox:
             draw_span_bbox(output.middle_json["pdf_info"], pdf_bytes, md_writer, f"{name}_span.pdf")
+        if f_draw_line_sort_bbox:
+            draw_line_sort_bbox(output.middle_json["pdf_info"], pdf_bytes, md_writer, f"{name}_line_sort.pdf")
 
     def _build_image_writer(
         self,
@@ -548,11 +585,13 @@ class RapidDoc:
         self,
         inputs: list[DocumentInput],
     ) -> list[dict[str, Any]]:
-        normalized_docs: list[dict[str, Any]] = []
-        for index, item in enumerate(inputs):
-            doc = self._normalize_single_input(item, index)
-            normalized_docs.append(doc)
-        return normalized_docs
+        # PDFium and the model manager stay on the calling thread. File-like
+        # objects may share a cursor, so read those sequentially too.
+        workers = 1 if any(hasattr(item, "read") for item in inputs) else self.max_workers
+        return _ordered_map(
+            lambda pair: self._normalize_single_input(pair[1], pair[0]),
+            list(enumerate(inputs)), workers,
+        )
 
     def _normalize_single_input(
         self,
@@ -753,3 +792,11 @@ if __name__ == '__main__':
     outputs = engine(doc_path_list, output_dir=output_dir)
     for output in outputs:
         print(output.markdown)
+
+def _ordered_map(function, items, workers):
+    if workers <= 1 or len(items) <= 1:
+        return list(map(function, items))
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=min(workers, len(items))) as pool:
+        return list(pool.map(function, items))

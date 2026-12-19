@@ -1,13 +1,11 @@
 import cv2
-from rapidocr.utils.load_image import LoadImage
+from rapid_doc.model.ocr.runtime.utils.load_image import LoadImage
 
 from rapid_doc.model.ocr.rapid_ocr import RapidOcrModel
-from rapidocr import EngineType as OCREngineType, OCRVersion, ModelType as OCRModelType
+from rapid_doc.model.ocr.runtime import EngineType as OCREngineType
 
 if __name__ == '__main__':
     ocr_config = {
-        "Det.ocr_version": OCRVersion.PPOCRV4,
-        "Rec.ocr_version": OCRVersion.PPOCRV4,
     }
     ocr_model = RapidOcrModel(ocr_config=ocr_config, is_seal=True)
     seal_img = cv2.imread('009d4472250f4f4f0c6ba5bda35a5a86.png')

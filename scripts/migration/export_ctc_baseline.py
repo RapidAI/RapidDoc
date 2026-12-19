@@ -1,17 +1,19 @@
 """用已有识别模型导出中英文、空白和批量的 CTC 差分输入。"""
 
-import importlib.metadata
-from pathlib import Path
+
 import numpy as np
 import onnxruntime as ort
-from PIL import Image,ImageDraw,ImageFont
-from rapidocr.ch_ppocr_rec.utils import CTCLabelDecode
-from common import ROOT,digest,write_json
+from common import fixture_model
+from common import ROOT, digest, write_json
+from PIL import Image, ImageDraw, ImageFont
+
+from rapid_doc.model.ocr.runtime import __version__ as ocr_version
+from rapid_doc.model.ocr.runtime.ch_ppocr_rec.utils import CTCLabelDecode
 
 
 def main():
     """图像原本就是 48x320，不掩盖尚未移植的 resize/padding 行为。"""
-    model=ROOT/"rapid_doc/resources/PP-OCRv6_rec_small.onnx"
+    model=fixture_model("rec")
     options=ort.SessionOptions();options.intra_op_num_threads=1
     session=ort.InferenceSession(str(model),sess_options=options,providers=["CPUExecutionProvider"])
     dictionary=session.get_modelmeta().custom_metadata_map["character"].splitlines()
@@ -35,7 +37,7 @@ def main():
             outputs.append({"text":text,"confidence":confidence,"token_indices":row[selected].tolist(),"timesteps":np.where(selected)[0].tolist()})
         result.append({"id":name,"shape":list(tensor.shape),"values":tensor.ravel().tolist(),"expected":outputs})
         print(name,[(item["text"],item["confidence"])for item in outputs])
-    write_json(ROOT/"build/migration/ctc-fixtures.json",{"model":model.relative_to(ROOT).as_posix(),"sha256":digest(model.read_bytes()),"python_ort":ort.__version__,"rapidocr":importlib.metadata.version("rapidocr"),"scope":"CTC and normalized original-size BGR lines only; resize/padding, detection, word boxes and bidi are not covered","cases":result})
+    write_json(ROOT/"build/migration/ctc-fixtures.json",{"model":model.relative_to(ROOT).as_posix(),"sha256":digest(model.read_bytes()),"python_ort":ort.__version__,"rapidocr":ocr_version,"scope":"CTC and normalized original-size BGR lines only; resize/padding, detection, word boxes and bidi are not covered","cases":result})
 
 
 if __name__=="__main__":main()

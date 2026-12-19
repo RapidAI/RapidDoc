@@ -9,6 +9,8 @@ mod materialize;
 mod prepared;
 mod recovery;
 mod tail;
+use crate::processing::path_graphics::axis_overlap_ratio as axis;
+use crate::processing::path_graphics::intersects;
 use super::{
     native_marginals::local,
     page_containers::{clip, coerce, combined, median, optional, size},
@@ -130,17 +132,6 @@ fn cx(b: &Box4) -> f64 {
 }
 fn cy(b: &Box4) -> f64 {
     (b.n[1] + b.n[3]) * 0.5
-}
-fn axis(a: &Box4, b: &Box4, k: usize) -> f64 {
-    let den = (a.n[k + 2] - a.n[k]).min(b.n[k + 2] - b.n[k]);
-    if den <= 0. {
-        0.
-    } else {
-        (a.n[k + 2].min(b.n[k + 2]) - a.n[k].max(b.n[k])).max(0.) / den
-    }
-}
-fn intersects(a: &Box4, b: &Box4) -> bool {
-    a.n[2].min(b.n[2]) > a.n[0].max(b.n[0]) && a.n[3].min(b.n[3]) > a.n[1].max(b.n[1])
 }
 fn crosses(p: &Page, a: &Row, b: &Row) -> Result<bool, Error> {
     let a = bbox(&p.l(a)["bbox"])?;

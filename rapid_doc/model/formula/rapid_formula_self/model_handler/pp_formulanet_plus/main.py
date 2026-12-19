@@ -6,9 +6,10 @@ from typing import List
 import cv2
 import numpy as np
 
+from rapid_doc.model.common.model_handler import BaseModelHandler
+
 from ...inference_engine.base import InferSession
 from ...utils.typings import RapidFormulaOutput
-from ..base import BaseModelHandler
 from .post_process import PPPostProcess
 from .pre_process import PPPreProcess
 

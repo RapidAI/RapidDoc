@@ -4,6 +4,8 @@ from pathlib import Path
 import onnx
 import pytest
 
+from rapid_doc.model.common.registry import model_directory
+
 from rapid_doc.model.formula.rapid_formula_self.inference_engine.onnxruntime.rapidformula import (
     IDENTITY,
     is_supported,
@@ -24,7 +26,7 @@ def test_labels_alone_never_enable_decoder(tmp_path):
 
 def test_training_revision_and_incompatible_graph(tmp_path):
     path = Path(os.getenv("RAPID_DOC_TEST_FORMULA_MODEL",
-                          "rapid_doc/model/formula/rapid_formula_self/models/rapid_formula_m.onnx"))
+                          model_directory() / "rapid_formula_m.onnx"))
     if not path.exists():
         pytest.skip("Requires the RapidFormula-M ONNX export")
     model = load_supported(path)

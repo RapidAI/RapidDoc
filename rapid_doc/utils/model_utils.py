@@ -1,27 +1,15 @@
 import os
-import time
+import ctypes
+from functools import lru_cache
 import gc
 import uuid
 import platform
 
 import cv2
 from PIL import Image
-import importlib
 import numpy as np
-from loguru import logger
 
-try:
-    import torch
-    import torch_npu
-except ImportError:
-    pass
-
-def import_package(name, package=None):
-    try:
-        module = importlib.import_module(name, package=package)
-        return module
-    except ModuleNotFoundError:
-        return None
+from rapid_doc.model.common.utils import import_package
 
 
 def _cpu_vendor_from_text(text):
@@ -176,48 +164,49 @@ def clean_batch_memory(device, pages):
     if os.getenv("MINERU_DONOT_CLEAN_MEM") is not None:
         return
     _pages_since_cleanup += pages
-    if _pages_since_cleanup >= 16 or (str(device).startswith("cuda") and (get_vram(device) or 0) <= 8):
+    if _pages_since_cleanup >= 16 or _low_vram(device):
         _pages_since_cleanup = 0
         clean_memory(device)
 
 
+def _low_vram(device, threshold=8):
+    total = get_vram(device)
+    if total is None:
+        return str(device).startswith("cuda")
+    return round(total) <= int(os.getenv("MINERU_VRAM_THRESHOLD", threshold))
+
+
 def clean_memory(device='cuda'):
-    if device == 'cuda':
-        torch_ = import_package("torch")
-        if torch_ and torch.cuda.is_available():
-            torch.cuda.empty_cache()
-            torch.cuda.ipc_collect()
-    elif str(device).startswith("npu"):
-        torch_npu_ = import_package("torch_npu")
-        if torch_npu_ and torch_npu.npu.is_available():
-            torch_npu.npu.empty_cache()
-    elif str(device).startswith("mps"):
-        torch_ = import_package("torch")
-        if torch_:
-            torch.mps.empty_cache()
     gc.collect()
 
+
 def clean_vram(device, vram_threshold=8):
-    vram_threshold = int(os.getenv('MINERU_VRAM_THRESHOLD', vram_threshold))
-    total_memory = get_vram(device)
-    if total_memory is not None:
-        total_memory = int(os.getenv('MINERU_VIRTUAL_VRAM_SIZE', round(total_memory)))
-    if total_memory and total_memory <= vram_threshold:
-        gc_start = time.time()
+    if _low_vram(device, vram_threshold):
         clean_memory(device)
-        gc_time = round(time.time() - gc_start, 2)
-        logger.info(f"gc time: {gc_time}")
+
+
+@lru_cache(maxsize=None)
+def _cuda_memory_gib(index):
+    """Query the visible CUDA ordinal without creating a CUDA context."""
+    try:
+        driver = (ctypes.WinDLL("nvcuda.dll") if os.name == "nt"
+                  else ctypes.CDLL("libcuda.so.1"))
+        device = ctypes.c_int()
+        size = ctypes.c_size_t()
+        if (driver.cuInit(0) == 0
+                and driver.cuDeviceGet(ctypes.byref(device), index) == 0
+                and driver.cuDeviceTotalMem_v2(ctypes.byref(size), device) == 0):
+            return size.value / (1024 ** 3)
+    except (OSError, AttributeError):
+        pass
+    return None
 
 
 def get_vram(device):
-    torch_ = import_package("torch")
-    if torch_ and torch.cuda.is_available() and str(device).startswith("cuda"):
-        total_memory = torch.cuda.get_device_properties(device).total_memory / (1024 ** 3)  # 将字节转换为 GB
-        return total_memory
-    elif str(device).startswith("npu"):
-        torch_npu_ = import_package("torch_npu")
-        if torch_npu_ and torch_npu.npu.is_available():
-            total_memory = torch_npu.npu.get_device_properties(device).total_memory / (1024 ** 3)  # 转为 GB
-            return total_memory
-    else:
+    kind, _, ordinal = str(device).partition(":")
+    if kind not in ("cuda", "npu"):
         return None
+    override = os.getenv("MINERU_VIRTUAL_VRAM_SIZE")
+    if override:
+        return int(override)
+    return _cuda_memory_gib(int(ordinal or 0)) if kind == "cuda" else None

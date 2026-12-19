@@ -3,15 +3,16 @@ import cv2,copy,html,json
 import numpy as np
 import onnxruntime as ort
 from PIL import Image
-from rapidocr.ch_ppocr_det.utils import DetPreProcess,DBPostProcess
-from rapidocr.ch_ppocr_rec.main import TextRecognizer
-from rapidocr.ch_ppocr_rec.utils import CTCLabelDecode
-from rapidocr.utils.process_img import get_rotate_crop_image
+from rapid_doc.model.ocr.runtime.ch_ppocr_det.utils import DetPreProcess,DBPostProcess
+from rapid_doc.model.ocr.runtime.ch_ppocr_rec.main import TextRecognizer
+from rapid_doc.model.ocr.runtime.ch_ppocr_rec.utils import CTCLabelDecode
+from rapid_doc.model.ocr.runtime.utils.process_img import get_rotate_crop_image
 from rapid_doc.model.table.rapid_table_self.table_structure.unet.unet_table_rec import UnetTableRecognition
 from rapid_doc.model.table.utils import normalize_table_ocr_text
 from rapid_doc.utils.span_pre_proc import calculate_contrast
 from rapid_doc.model.table.rapid_table_self.table_structure.unet.utils.utils_table_recover import plot_html_table
 from export_wired_match import capture,ccw
+from common import fixture_model
 from common import ROOT,write_json,digest
 
 def blank_crop(image,p):
@@ -23,7 +24,7 @@ def blank_crop(image,p):
 
 def main():
     options=ort.SessionOptions();options.intra_op_num_threads=1
-    detector_path=ROOT/'rapid_doc/resources/PP-OCRv6_det_small.onnx';recognizer_path=ROOT/'rapid_doc/resources/PP-OCRv6_rec_small.onnx'
+    detector_path=fixture_model("det");recognizer_path=fixture_model("rec")
     detector=ort.InferenceSession(str(detector_path),sess_options=options,providers=['CPUExecutionProvider'])
     session=ort.InferenceSession(str(recognizer_path),sess_options=options,providers=['CPUExecutionProvider'])
     decoder=CTCLabelDecode(character=session.get_modelmeta().custom_metadata_map['character'].splitlines())

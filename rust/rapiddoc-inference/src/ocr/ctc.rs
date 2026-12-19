@@ -1,4 +1,5 @@
 //! CTC 贪心解码；blank 隔开重复字符，概率相同时保留首个 token。
+use rapiddoc_core::ocr::pairwise;
 use rapiddoc_core::{Error, ErrorCode};
 use serde::Serialize;
 
@@ -133,26 +134,6 @@ fn decode_selected(
     Ok(results)
 }
 
-// NumPy 2.4 的连续 FP64 pairwise reduction 次序，许可见 licenses/NUMPY-PAIRWISE.txt。
-fn pairwise(values: &[f64]) -> f64 {
-    if values.len() < 8 {
-        return values.iter().fold(-0., |a, b| a + b);
-    }
-    if values.len() > 128 {
-        let middle = (values.len() / 2) / 8 * 8;
-        return pairwise(&values[..middle]) + pairwise(&values[middle..]);
-    }
-    let mut sums: [f64; 8] = values[..8].try_into().unwrap();
-    let full = values.len() / 8 * 8;
-    for chunk in values[8..full].as_chunks::<8>().0 {
-        for i in 0..8 {
-            sums[i] += chunk[i];
-        }
-    }
-    let sum =
-        ((sums[0] + sums[1]) + (sums[2] + sums[3])) + ((sums[4] + sums[5]) + (sums[6] + sums[7]));
-    values[full..].iter().fold(sum, |a, b| a + b)
-}
 /// 当前 Python 后处理使用五位小数置信度，文字与 token 另做精确比较。
 fn round5(value: f64) -> f64 {
     (value * 100_000.).round_ties_even() / 100_000.

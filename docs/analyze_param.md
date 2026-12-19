@@ -1,5 +1,23 @@
 # 参数使用
 
+## 文档并发与流水线
+
+```python
+from rapid_doc import RapidDoc  # 也可使用 rapid_doc_rust
+
+engine = RapidDoc(max_workers=2, pipeline_parallel="auto")
+results = engine(["demo/pdfs/03.pdf", "demo/pdfs/05.pdf"])
+```
+
+`max_workers=1` 默认按一个工作线程调度。设置为 2 后按输入顺序返回结果，内存占用会随并发文档数增加。使用不同的文件主名，避免导出时覆盖同名文件。
+
+- Python 主包并发读取文件、下载 URL、转换图片和解析独立 Office 文件。PDF 共用原有页面批次和模型，避免多线程同时调用 PDFium。可能改变公式框的行内重试会先于 OCR 完成。
+- Rust 引擎并发解析完整文档并共享模型。单个 PDF 窗口有多个公式分组时，可以在处理下一组公式的同时检测上一组文字。自定义写入器、文件流或可能冲突的输出名会让 Python 绑定退回串行。
+
+`pipeline_parallel="auto"` 在设备配置为 CUDA 且批次允许时自动重叠公式识别和 OCR 检测。要确保启用 CUDA 调度，可设置 `RAPID_DOC_DEVICE_MODE=cuda`。设备配置本身为 `auto` 时，调度保持串行。传入 `True` 可以在其他设备上试用，`False` 关闭。保留原有公式和 OCR 批次、页码及跨页合并。DirectML 下 RapidFormula-M 整体使用 CPU，其他模型沿用各自的设备配置。
+
+## 底层解析参数
+
 ```python
 from rapid_doc.backend.pipeline.pipeline_analyze import doc_analyze as pipeline_doc_analyze
 
@@ -169,35 +187,26 @@ layout_config = {
 ```
 
 #### 3、ocr_config OCR识别参数说明如下：
-在rapidocr配置基础上新增如下参数
+Python 版已内置基于 RapidOCR 3.10.0 的推理代码，无需安装 `rapidocr`。正文 OCR 优先使用显式指定的 `Det.model_path` 和 `Rec.model_path`。默认的 PP-OCRv6 检测和识别模型、印章检测模型及方向模型按需下载并校验 SHA256。缓存目录优先使用 `RAPID_MODELS_DIR`，其次为 `RAPIDDOC_MODEL_DIR`，默认使用 `~/.cache/rapid_doc/models`。正文 OCR 也可单独设置 `Global.model_root_dir`。印章识别独立使用默认权重。
+
+正文和独立 RapidTable 的 OCR 只执行检测与识别。已移除文本行方向分类，旧配置请删除 `Global.use_cls` 和 `Cls.*`。页面方向检测与表格类型分类仍可独立使用。表格的 `use_word_box` 按需启用文字坐标计算。正文默认使用 PP-OCRv6 small。其他版本或语言需通过 `Det.model_path` 或 `Rec.model_path` 指定本地 ONNX 文件，不按语言下载模型。自定义阿拉伯语识别模型可设置 `Rec.lang_type="arabic"` 并安装 `rapid-doc[rtl]`。
 
 |        参数名        |            说明            |                      默认值                      |                                             备注                                              |
 |:-----------------:|:------------------------:|:---------------------------------------------:|:-------------------------------------------------------------------------------------------:|
 |   custom_model    |          自定义模型           |                                               |                                                                                             |
 |    engine_type    |       det和rec的推理引擎       |           ONNXRUNTIME            |      
 |   use_det_mode    | 文本检测框模式：auto（默认）、txt、ocr |                     auto                      | 1、txt只会从pypdfium2获取文本框，保留pdf中的图片<br/>2、ocr只会从OCR-det获取文本框<br/>3、auto先从pypdfium2获取文本框，提取不到再使用OCR-det提取 |
-| Det.rec_batch_num |         rec批处理大小         |                       1                       |                                                                                             |
-> [ocr_config想更深入了解，请移步rapidocr config.yaml参数解释](https://rapidai.github.io/RapidOCRDocs/install_usage/api/RapidOCR/)
+| Rec.rec_batch_num |         识别批处理大小         |                       6                       |                                                                                             |
+
+更多选项见[内置 OCR 配置](../rapid_doc/model/ocr/runtime/config.yaml)。自定义识别模型如果没有内嵌字符表，请通过 `Rec.rec_keys_path` 指定对应的字典文件。
 
 示例：
 ```python
-from rapidocr import EngineType as OCREngineType, OCRVersion, ModelType
-
 ocr_config = {
-    # "Det.model_path": r"C:\ocr\models\ppmodel\ocr\v4\ch_PP-OCRv4_det_infer\openvino\ch_PP-OCRv4_det_infer.onnx",
-    # "Rec.model_path": r"C:\ocr\models\ppmodel\ocr\v4\ch_PP-OCRv4_rec_infer\openvino\ch_PP-OCRv4_rec_infer.onnx",
-    # "Rec.rec_batch_num": 1,
-
-    # "Det.ocr_version": OCRVersion.PPOCRV5,
-    # "Rec.ocr_version": OCRVersion.PPOCRV5,
-    # "Det.model_type": OCRModelType.SERVER,
-    # "Rec.model_type": OCRModelType.SERVER,
-
-    # 新增的自定义参数
-    # "engine_type": OCREngineType.ONNXRUNTIME, # 统一设置推理引擎
-    # "Det.rec_batch_num": 1, # Det批处理大小
-
-    # "use_det_mode": 'auto' # 文本检测框模式：auto（默认）、txt、ocr
+    "Det.model_path": "/models/custom_det.onnx",
+    "Rec.model_path": "/models/custom_rec.onnx",
+    # "Rec.rec_keys_path": "/models/keys.txt",
+    "Rec.rec_batch_num": 6,
 }
 ```
 
@@ -211,7 +220,6 @@ ocr_config = {
 |   formula_level   | 公式识别等级  |          0           | 公式识别等级，默认为0，全识别。1:仅识别行间公式，行内公式不识别 |
 |     batch_num     |  公式批处理大小  | RapidFormula-M 原生 CUDA 默认 8，其他默认 1 | 同时控制 [CUDA 解码并行数](rapidformula.md)，最多 32 路，优先于环境变量 `RAPIDDOC_FORMULA_CUDA_BATCH` |
 | model_dir_or_path |  模型路径   |         None         |              不设置自动下载              |
-|  dict_keys_path   | yml字典路径 |         None         |         torch推理使用，不设置自动下载         |
 示例：
 
 ```python
@@ -237,17 +245,16 @@ formula_config = {
 |           rule_table_score_threshold         | 规则 HTML 低于该分数时回退当前配置的表格模型 |             0.90              | 原生规则表格低于阈值时回退当前配置的表格模型 |
 | model_type | 表格结构模型 | lynxtsr | LynxTSR FP32，可显式选择 unet_slanet_plus 等模型 |
 | lynxtsr_ocr_refine | 跨列文字拆分和空单元格补识别 | True | 使用 LynxTSR 时生效 |
-|                 engine_type                  |           推理引擎            | ONNXRUNTIME |                             None                              |  torch仅支持UNITABLE模型   |
+|                 engine_type                  |           推理引擎            | ONNXRUNTIME |                             None                              |  ONNX Runtime / OpenVINO (LynxTSR, Table Transformer: ONNX Runtime) |
 |                 use_word_box                 |        使用单字坐标匹配单元格        |              False              |                                                               |
 |              use_compare_table               |   启用表格结果比较（同时跑有线/无线并比对）   |             False              |       如果开启，分类判断为有线表格时，也会用无线表格模型识别，然后比较两个模型选择有效单元格识别结果多的       |
 |             table_formula_enable             |          表格内公式识别          |              True              | Python 和 Rust 会在公式识别前复用表格方向判断，将确认旋转的表内公式裁图转正；单元格匹配使用同步旋转后的公式坐标，原页坐标保持不变。 |
 |              table_image_enable              |          表格内图片识别          |              True              |                                                               |
 |            extract_original_image            |        是否提取表格内原始图片        |             False              |                                                               |
-|              model_dir_or_path               |           模型地址            |              None              |                 单个模型使用。如SLANET_PLUS、UNITABLE                  |
-|                cls.model_type                |          表格分类模型           |             Q_CLS              |                                                               |
+|              model_dir_or_path               |           模型地址            |              None              |                 单个模型使用。如SLANET_PLUS                  |
+|                cls.model_type                |          表格分类模型           |             PADDLE_CLS              |                                                               |
 |            cls.model_dir_or_path             |         表格分类模型地址          |              None              |                                                               |
 |            unet.model_dir_or_path            |        UNET表格模型地址         |              None              |                                                               |
-|          unitable.model_dir_or_path          |      UNITABLE表格模型地址       |              None              |                                                               |
 |        slanet_plus.model_dir_or_path         |     SLANET_PLUS表格模型地址     |              None              |                                                               |
 |         wired_cell.model_dir_or_path         |         有线单元格模型地址         |              None              |                         配置SLANEXT时使用                          |
 |       wireless_cell.model_dir_or_path        |         无线单元格模型地址         |              None              |                         配置SLANEXT时使用                          |
@@ -266,18 +273,15 @@ table_config = {
     # "model_type": TableModelType.SLANETPLUS,
     # "model_type": TableModelType.LYNXTSR,  # 默认
     # "model_type": TableModelType.UNET_SLANET_PLUS,  # 有线表格使用unet，无线表格使用slanet_plus
-    # "model_type": TableModelType.UNET_UNITABLE, # 有线表格使用unet，无线表格使用unitable
-    # "model_type": TableModelType.UNITABLE,
-    # "model_dir_or_path": "", #单个模型使用。如SLANET_PLUS、UNITABLE
+    # "model_dir_or_path": "", #单个模型使用。如SLANET_PLUS
 
     # "use_compare_table": False,  # 启用表格结果比较（同时跑有线/无线并比对），默认 False
     # "table_formula_enable": False, # 表格内公式识别
     # "table_image_enable": False, # 表格内图片识别
     # "extract_original_image": False # 是否提取表格内原始图片，默认 False
-    # "cls.model_type": TableModelType.PADDLE_Q_CLS, # 表格分类模型
+    # "cls.model_type": TableModelType.PADDLE_CLS, # 表格分类模型
     # "cls.model_dir_or_path": "", # 表格分类模型地址
     # "unet.model_dir_or_path": "", # UNET表格模型地址
-    # "unitable.model_dir_or_path": "", # UNITABLE表格模型地址
     # "slanet_plus.model_dir_or_path": "", # SLANET_PLUS表格模型地址
 
     # "engine_type": TableEngineType.ONNXRUNTIME,  # 统一设置推理引擎

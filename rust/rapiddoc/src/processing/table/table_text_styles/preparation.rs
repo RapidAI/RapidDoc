@@ -1,4 +1,7 @@
 //! 旧表格脚本的字符索引、视觉行、排版度量及非网格分数线准备。
+use crate::processing::metrics::box_union as union;
+use crate::processing::metrics::rotate_box as rotate;
+use crate::processing::metrics::total_median as median;
 use super::{numeric, spatial};
 use crate::legacy_page::{invalid, limit, validate_tree, Work};
 use rapiddoc_core::Error;
@@ -31,14 +34,6 @@ fn json_bytes(v: &Value) -> usize {
     let mut count = Counter(0);
     serde_json::to_writer(&mut count, v).expect("JSON Value serialization cannot fail");
     count.0
-}
-fn median(mut a: Vec<f64>) -> f64 {
-    a.sort_by(f64::total_cmp);
-    if a.len() % 2 == 1 {
-        a[a.len() / 2]
-    } else {
-        (a[a.len() / 2 - 1] + a[a.len() / 2]) / 2.
-    }
 }
 fn bbox(v: &Value) -> Result<Option<Box4>, Error> {
     let Some(a) = v.as_array().filter(|a| a.len() == 4) else {
@@ -90,22 +85,6 @@ fn angle(v: &Value) -> Result<i64, Error> {
         return Err(invalid());
     }
     Ok(n)
-}
-fn rotate(b: Box4, p: [f64; 2], a: i64) -> Box4 {
-    match a {
-        90 => [b[1], p[0] - b[2], b[3], p[0] - b[0]],
-        180 => [p[0] - b[2], p[1] - b[3], p[0] - b[0], p[1] - b[1]],
-        270 => [p[1] - b[3], b[0], p[1] - b[1], b[2]],
-        _ => b,
-    }
-}
-fn union(a: Box4, b: Box4) -> Box4 {
-    [
-        a[0].min(b[0]),
-        a[1].min(b[1]),
-        a[2].max(b[2]),
-        a[3].max(b[3]),
-    ]
 }
 fn flags(v: &Value) -> Result<Value, Error> {
     if v.is_null() {

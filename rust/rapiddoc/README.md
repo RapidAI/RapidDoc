@@ -7,6 +7,8 @@
 本页对应 SDK `0.1.2`，各渠道上架和六平台 CPU 验收状态见[发布说明](../../docs/publishing.md)。
 发布后可通过 crates.io 使用下方版本依赖，并从 [SDK Release](https://github.com/RapidAI/RapidDoc/releases/tag/sdk-v0.1.2) 下载配套原生运行库。
 
+独立图片识别使用 `rapiddoc::models::ImageModel`，支持单图、批量、JSON、文本与 SVG 导出。见[模型级 SDK 示例](../../docs/image-models.md)。
+
 ## 默认运行库
 
 带发布哈希的 crate 默认启用 `bundled-runtime`。直接引用 `rapiddoc` 即可在构建时获取当前目标平台的完整原生包，包含 ORT、PDFium 和 GEOS，不需要 Python。离线构建可将 `RAPIDDOC_NATIVE_ARCHIVE` 指向匹配发布版哈希的本地 ZIP。部署到其他机器时将解压后的原生包随可执行文件放入同级 `runtime` 目录。自行提供运行库可设置 `default-features = false`。未写入发布哈希的源码工作区不会下载未发布的文件。
@@ -76,6 +78,18 @@ println!("{}", result.markdown.as_str().unwrap_or(""));
 原生 CUDA 构建需启用 `rapiddoc/cuda`，并提供 GPU ORT 和 CUDA 运行库。
 
 ## 并发与实例复用
+
+```rust
+let config = RapidDocConfig {
+    max_workers: 2,
+    pipeline_parallel: None,
+    ..Default::default()
+};
+let engine = RapidDoc::new(config, RuntimeResources::default());
+let docs = engine.parse_batch(&["a.pdf", "b.docx"], &ParseOptions::default())?;
+```
+
+`parse_batch` 按输入顺序返回，默认 `max_workers = 1`。批量解析失败时返回错误。单个 PDF 按原始页序分组，`pipeline_parallel = None` 仅在 OCR 检测配置为 CUDA 时自动重叠公式和检测阶段。使用 `Some(true)` 或 `Some(false)` 显式控制。DirectML 下 RapidFormula-M 自动使用 CPU。
 
 `parse` / `parse_bytes` / `warmup` 接收 `&self`，因此可以通过 `Arc<RapidDoc>` 服务并发请求。Office 处理使用请求独立的数据；PDFium 保留并发保护，每个共享模型会话分别串行推理。OCR 正文预处理和解码在模型会话锁之外执行，不复制完整 logits。
 

@@ -94,12 +94,12 @@ def resolve_parse_dir(output_dir: str, pdf_name: str, backend: str, parse_method
 
 def _convert_value_to_enum(config):
     """
-      自动将配置 dict 中的字符串枚举（如 "OCRVersion.PPOCRV5"）转换为实际枚举对象。
+      自动将配置 dict 中的字符串枚举（如 "LayoutModelType.PP_DOCLAYOUTV4"）转换为实际枚举对象。
       """
     # ⚡ 如果 config 是空字典，直接返回
     if not config:
         return config
-    from rapidocr import EngineType as OCREngineType, OCRVersion, ModelType as OCRModelType, LangDet, LangRec
+    from rapid_doc.model.ocr.runtime import EngineType as OCREngineType
     from rapid_doc.model.layout.rapid_layout_self import ModelType as LayoutModelType
     from rapid_doc.model.formula.rapid_formula_self import ModelType as FormulaModelType, EngineType as FormulaEngineType
     from rapid_doc.model.table.rapid_table_self import ModelType as TableModelType
@@ -107,10 +107,6 @@ def _convert_value_to_enum(config):
     # 可识别的枚举类映射表（可扩展）
     enum_map = {
         "OCREngineType": OCREngineType,
-        "OCRVersion": OCRVersion,
-        "OCRModelType": OCRModelType,
-        "LangDet": LangDet,
-        "LangRec": LangRec,
         "LayoutModelType": LayoutModelType,
         "FormulaModelType": FormulaModelType,
         "FormulaEngineType": FormulaEngineType,

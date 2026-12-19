@@ -1,5 +1,7 @@
 //! 旧 PDF 表格块准备：字符框修复、嵌入脚注分离和投影成员扩展。
 //! 不提交输出块或认领；failed_annotations 是后续注释物化阶段的显式输入。
+use crate::processing::metrics::rotate_box as rotate;
+use crate::processing::metrics::total_median as median;
 use crate::legacy_page::{eq, invalid, limit, validate_tree, Work};
 use rapiddoc_core::Error;
 use rapiddoc_native::text_boundary::{python_alnum, python_space};
@@ -105,29 +107,12 @@ fn center(b: Box4) -> (f64, f64) {
 fn inside(p: (f64, f64), b: Box4) -> bool {
     b[0] <= p.0 && p.0 <= b[2] && b[1] <= p.1 && p.1 <= b[3]
 }
-fn rotate(b: Box4, p: [f64; 2], a: i64) -> Box4 {
-    match a {
-        90 => [b[1], p[0] - b[2], b[3], p[0] - b[0]],
-        180 => [p[0] - b[2], p[1] - b[3], p[0] - b[0], p[1] - b[1]],
-        270 => [p[1] - b[3], b[0], p[1] - b[1], b[2]],
-        _ => b,
-    }
-}
 fn overlap(a: Box4, b: Box4) -> f64 {
     let shorter = (a[2] - a[0]).min(b[2] - b[0]);
     if shorter <= 0. {
         0.
     } else {
         (a[2].min(b[2]) - a[0].max(b[0])).max(0.) / shorter
-    }
-}
-fn median(mut values: Vec<f64>) -> f64 {
-    values.sort_by(f64::total_cmp);
-    let i = values.len() / 2;
-    if values.len() % 2 == 1 {
-        values[i]
-    } else {
-        (values[i - 1] + values[i]) / 2.
     }
 }
 fn flag(v: &Value, key: &str) -> Result<bool, Error> {

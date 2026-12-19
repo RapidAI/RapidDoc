@@ -298,7 +298,7 @@ impl Source {
             if text.trim().is_empty() || confidence < 0.5 || excluded.iter().any(|e| e == text) {
                 continue;
             }
-            let points: Vec<[f64; 2]> = serde_json::from_value(points.clone()).map_err(error)?;
+            let points: Vec<[f64; 2]> = Deserialize::deserialize(points).map_err(error)?;
             let [x, y, r, b] = bounds(&points);
             if x < r && y < b {
                 legacy_tokens.push(Token {
@@ -1036,13 +1036,13 @@ pub(super) fn crop_vectors(
     scale: f64,
     rotation: &str,
 ) -> Result<Vec<Segment>, Error> {
-    let coords: Vec<f64> = serde_json::from_value(crop.clone()).map_err(error)?;
+    let coords: Vec<f64> = Deserialize::deserialize(crop).map_err(error)?;
     let [px, py, x0, y0, x1, y1, width, height] = coords.as_slice() else {
         return Err(error("Invalid table crop"));
     };
     let mut result = Vec::new();
     for line in array(lines)? {
-        let b: Box4 = serde_json::from_value(line["bbox"].clone()).map_err(error)?;
+        let b: Box4 = Deserialize::deserialize(&line["bbox"]).map_err(error)?;
         if b[2] < x0 / scale - 3.
             || b[0] > x1 / scale + 3.
             || b[3] < y0 / scale - 3.
@@ -1248,10 +1248,10 @@ mod tests {
                 .zip(raw[1].as_array().unwrap())
                 .enumerate()
                 .map(|(i, (b, l))| {
-                    let b: Vec<f64> = serde_json::from_value(b.clone()).unwrap();
+                    let b: Vec<f64> = Deserialize::deserialize(b).unwrap();
                     GridCell {
                         bbox: cell_bounds(&b).unwrap(),
-                        logic: serde_json::from_value(l.clone()).unwrap(),
+                        logic: Deserialize::deserialize(l).unwrap(),
                         tokens: tokens
                             .as_object()
                             .into_iter()

@@ -5,7 +5,7 @@ use rapiddoc_core::pillow_resize::Rgb;
 
 fn bounds(item: &Value) -> Result<[f64; 4], Error> {
     if item["category_id"] != 5 && item["bbox"].is_array() {
-        serde_json::from_value(item["bbox"].clone()).map_err(error)
+        Deserialize::deserialize(&item["bbox"]).map_err(error)
     } else {
         let p = &item["poly"];
         serde_json::from_value(json!([p[0], p[1], p[4], p[5]])).map_err(error)

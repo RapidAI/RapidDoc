@@ -1,8 +1,9 @@
 //! 旧公式文字恢复；行首分式复用完整 inline 物化和视觉行连接。
+use crate::processing::path_graphics::axis_overlap_ratio as axis;
 use super::{
     native_lines,
     page_containers::{coerce, height, media, size},
-    path_graphics::{array, bbox, integer, Box4},
+    path_graphics::{array, bbox, integer},
     table_text_styles::clusters,
 };
 use crate::legacy_page::{invalid, limit, validate_tree, Work};
@@ -12,14 +13,6 @@ use serde_json::{json, Value};
 use std::borrow::Cow;
 fn greek(c: char) -> bool {
     ('α'..='ω').contains(&c) || ('Α'..='Ω').contains(&c)
-}
-fn axis(a: &Box4, b: &Box4, k: usize) -> f64 {
-    let d = (a.n[k + 2] - a.n[k]).min(b.n[k + 2] - b.n[k]);
-    if d > 0. {
-        (a.n[k + 2].min(b.n[k + 2]) - a.n[k].max(b.n[k])).max(0.) / d
-    } else {
-        0.
-    }
 }
 pub fn restore_leading(v: &Value) -> Result<Value, Error> {
     validate_tree(v)?;

@@ -13,6 +13,7 @@ from tqdm import tqdm
 from .model_processor.main import ModelProcessor
 from .table_matcher import TableMatch
 from .utils import (
+    EngineType,
     InputType,
     LoadImage,
     Logger,
@@ -20,7 +21,6 @@ from .utils import (
     RapidTableInput,
     RapidTableOutput,
     format_ocr_results,
-    import_package,
     is_url,
 )
 
@@ -34,10 +34,10 @@ class RapidTable:
         if cfg is None:
             cfg = RapidTableInput()
 
-        if cfg.model_type == ModelType.TABLE_TRANSFORMER.value:
-            cfg.model_type = ModelType.TABLE_TRANSFORMER
-        elif cfg.model_type == ModelType.LYNXTSR.value:
-            cfg.model_type = ModelType.LYNXTSR
+        if cfg.model_type is not None:
+            cfg.model_type = ModelType(cfg.model_type)
+        if cfg.engine_type is not None:
+            cfg.engine_type = EngineType(cfg.engine_type)
 
         if not cfg.model_dir_or_path and cfg.model_type is not None:
             cfg.model_dir_or_path = ModelProcessor.get_model_path(cfg.model_type)
@@ -54,14 +54,9 @@ class RapidTable:
         self.load_img = LoadImage()
 
     def _init_ocr_engine(self, params: Dict[Any, Any]):
-        rapidocr_ = import_package("rapidocr")
-        if rapidocr_ is None:
-            logger.warning("rapidocr package is not installed, only table rec")
-            return None
+        from rapid_doc.model.ocr.runtime import RapidOCR
 
-        if not params:
-            return rapidocr_.RapidOCR()
-        return rapidocr_.RapidOCR(params=params)
+        return RapidOCR(params=params)
 
     def _init_table_structer(self):
         if self.cfg.model_type == ModelType.LYNXTSR:
@@ -72,11 +67,6 @@ class RapidTable:
             from .table_structure.table_transformer import TableTransformerRecognition
 
             return TableTransformerRecognition(asdict(self.cfg))
-        if self.cfg.model_type == ModelType.UNITABLE:
-            from .table_structure.unitable import UniTableStructure
-
-            return UniTableStructure(asdict(self.cfg))
-
         if self.cfg.model_type == ModelType.UNET:
             from .table_structure.unet import UnetTableRecognition
             return UnetTableRecognition(asdict(self.cfg))

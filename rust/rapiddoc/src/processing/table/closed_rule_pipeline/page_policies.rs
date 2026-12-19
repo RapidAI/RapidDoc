@@ -1,4 +1,5 @@
 //! 旧整页候选后处理；坐标原始数值类型、稳定顺序和注释字典顺序均保留。
+use crate::processing::metrics::finite_median as median;
 use super::*;
 use crate::legacy_model::{
     graphic_captions::{axis, words},
@@ -23,15 +24,6 @@ struct Source {
 }
 fn union(a: &Box4, b: &Box4) -> Box4 {
     super::union(a.clone(), b)
-}
-fn median(mut a: Vec<f64>) -> f64 {
-    a.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let n = a.len();
-    if n % 2 == 1 {
-        a[n / 2]
-    } else {
-        (a[n / 2 - 1] + a[n / 2]) / 2.
-    }
 }
 fn parse(s: &Value, w: &mut Work) -> Result<Source, Error> {
     s.as_object().ok_or_else(invalid)?;

@@ -7,13 +7,14 @@ from xml.etree import ElementTree as ET
 import numpy as np
 import pytest
 
+from rapid_doc.model.common.registry import model_directory
 from rapid_doc.model.table.rapid_table_self import RapidTable, RapidTableInput, ModelType, EngineType
 from rapid_doc.model.table.rapid_table_self.model_processor.main import ModelProcessor
 from rapid_doc.model.table.rapid_table_self.utils import DownloadFile
 from rapid_doc.model.table.rapid_table_self.table_structure.table_transformer import main as tatr
 
 ROOT = Path(__file__).resolve().parents[1]
-MODEL = ROOT/'rapid_doc/model/table/rapid_table_self/models/table_transformer_v1_1_all.onnx'
+MODEL = model_directory() / 'table_transformer_v1_1_all.onnx'
 
 
 def predictions(merge=False):
@@ -135,7 +136,7 @@ def test_model_lookup_and_engine_checks(tmp_path,monkeypatch):
     assert params.sha256=='2c361306169b92b8fdf1ae677b0bbcc5111503729b598c388e5ef20237dc9085'
     assert (tmp_path/MODEL.name).read_bytes()==b'onnx-placeholder'
     with pytest.raises(ValueError,match='ONNXRUNTIME'):
-        tatr.TableTransformerRecognition({'engine_type':EngineType.TORCH})
+        tatr.TableTransformerRecognition({'engine_type':EngineType.OPENVINO})
     session=Mock()
     session.get_output_names.return_value=['wrong']
     monkeypatch.setattr(tatr,'get_engine',lambda _:lambda cfg:session)

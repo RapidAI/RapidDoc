@@ -1,27 +1,12 @@
 //! 旧_collect_document_sources的局部段落及薄图片/装饰文字线阶段。
+use crate::processing::metrics::total_median as median;
 use super::native_lines;
 use crate::legacy_page::{eq, invalid, limit, validate_tree, Work};
 use rapiddoc_core::Error;
 use rapiddoc_native::{python_decimal, python_printable, text_boundary::python_space};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-type Box4 = [f64; 4];
-fn number(v: &Value) -> Result<f64, Error> {
-    let n = v.as_f64().filter(|n| n.is_finite()).ok_or_else(invalid)?;
-    if n.abs() > 1e9 {
-        return Err(limit());
-    }
-    Ok(n)
-}
-fn rect(v: &Value) -> Result<Box4, Error> {
-    let a = v.as_array().filter(|a| a.len() == 4).ok_or_else(invalid)?;
-    Ok([
-        number(&a[0])?,
-        number(&a[1])?,
-        number(&a[2])?,
-        number(&a[3])?,
-    ])
-}
+use super::metrics::{number, rect, Box4};
 fn array(v: &Value, max: usize) -> Result<&Vec<Value>, Error> {
     let a = v.as_array().ok_or_else(invalid)?;
     let max = if max > 8 {
@@ -46,15 +31,7 @@ fn local(b: Box4, p: [f64; 2], a: i64) -> Box4 {
         _ => b,
     }
 }
-fn median(mut a: Vec<f64>) -> f64 {
-    a.sort_by(f64::total_cmp);
-    let n = a.len();
-    if n % 2 == 1 {
-        a[n / 2]
-    } else {
-        (a[n / 2 - 1] + a[n / 2]) / 2.
-    }
-}
+
 fn lower(s: &str) -> bool {
     s.len() == 1 && s.as_bytes()[0].is_ascii_lowercase()
 }
@@ -583,27 +560,7 @@ mod tests {
             }
         }
     }
-    fn same(a: &Value, b: &Value, path: &str) {
-        match (a, b) {
-            (Value::Array(a), Value::Array(b)) => {
-                assert_eq!(a.len(), b.len(), "{path}/length");
-                for (i, (a, b)) in a.iter().zip(b).enumerate() {
-                    same(a, b, &format!("{path}/{i}"))
-                }
-            }
-            (Value::Object(a), Value::Object(b)) => {
-                assert_eq!(
-                    a.keys().collect::<Vec<_>>(),
-                    b.keys().collect::<Vec<_>>(),
-                    "{path}/keys"
-                );
-                for (k, a) in a {
-                    same(a, &b[k], &format!("{path}/{k}"))
-                }
-            }
-            _ => assert_eq!(a, b, "{path}"),
-        }
-    }
+    use crate::test_json::same;
     #[test]
     fn old_source_line_preparation() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

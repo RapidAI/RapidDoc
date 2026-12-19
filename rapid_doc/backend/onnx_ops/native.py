@@ -11,7 +11,7 @@ _dependencies = []
 _dll_directories = []
 
 def _preload():
-    # Resolve NVIDIA pip libraries without importing PyTorch. System libraries
+    # Resolve NVIDIA pip libraries directly. System libraries
     # remain supported through the normal OS loader search path.
     roots = [Path(p) / 'nvidia' for p in sys.path if p]
     for component, pattern in [('cuda_runtime','cudart64*.dll' if os.name=='nt' else 'libcudart.so.12'),

@@ -158,6 +158,66 @@ impl RapidDoc {
         })?;
         Ok(self.loaded_model_roles())
     }
+    /// Parse independent documents with shared models, preserving input order.
+    pub fn parse_batch<P: AsRef<Path> + Sync>(
+        &self,
+        paths: &[P],
+        options: &ParseOptions,
+    ) -> Result<Vec<Document>, Error> {
+        let workers = self.config.max_workers.min(paths.len());
+        if workers <= 1 {
+            return paths.iter().map(|path| self.parse(path, options)).collect();
+        }
+        let _request = concurrency::Request::enter(&self.identity)?;
+        let limits = crate::legacy_page::budget::host_resources();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            let mut jobs = Vec::new();
+            for _ in 0..workers {
+                jobs.push(
+                    std::thread::Builder::new()
+                        .spawn_scoped(scope, || {
+                            let mut results = Vec::new();
+                            loop {
+                                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                let Some(path) = paths.get(i) else { break };
+                                let result =
+                                    crate::legacy_page::with_host_resources(limits, || {
+                                        self.parse(path, options)
+                                    })
+                                    .map_err(|mut e| {
+                                        e.message = format!(
+                                            "Input {} ({}): {}",
+                                            i,
+                                            path.as_ref().display(),
+                                            e.message
+                                        );
+                                        e
+                                    });
+                                let failed = result.is_err();
+                                results.push((i, result));
+                                if failed {
+                                    next.store(paths.len(), std::sync::atomic::Ordering::Relaxed);
+                                    break;
+                                }
+                            }
+                            results
+                        })
+                        .map_err(|e| invalid(e.to_string()))?,
+                );
+            }
+            let mut ordered = Vec::with_capacity(paths.len());
+            for job in jobs {
+                ordered.extend(
+                    job.join()
+                        .map_err(|_| invalid("Document worker panicked"))?,
+                );
+            }
+            ordered.sort_unstable_by_key(|entry| entry.0);
+            ordered.into_iter().map(|(_, result)| result).collect()
+        })
+    }
+
     pub fn parse(&self, path: impl AsRef<Path>, options: &ParseOptions) -> Result<Document, Error> {
         self.parse_with_progress(path, options, &mut |_| Ok(()))
     }
@@ -322,7 +382,7 @@ impl RapidDoc {
         .collect::<Vec<_>>();
         let start = output.metadata["page_range"][0].as_u64().unwrap() as usize;
         let end = output.metadata["page_range"][1].as_u64().unwrap() as usize;
-        let drawings = rapiddoc_pdf::drawing::draw(
+        let mut drawings: BTreeMap<String, Vec<u8>> = rapiddoc_pdf::drawing::draw(
             data,
             output.metadata["pages"].as_array().unwrap(),
             start,
@@ -332,6 +392,9 @@ impl RapidDoc {
         .into_iter()
         .map(|(kind, bytes)| (kind.name().into(), bytes))
         .collect();
+        if options.dump_orig_pdf {
+            drawings.insert("origin".to_owned(), data.to_vec());
+        }
         let fields = output.metadata.as_object_mut().unwrap();
         let pages = fields.remove("pages").unwrap();
         let markdown = fields.remove("markdown").unwrap();

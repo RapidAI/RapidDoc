@@ -1,4 +1,5 @@
 //! 旧二维复杂路径、填充容器及相交坐标轴候选；最终图形/表格仲裁在后续阶段。
+pub(super) use super::metrics::number as num;
 use crate::legacy_page::{invalid, limit, validate_tree, Work};
 use rapiddoc_core::Error;
 use serde_json::{json, Value};
@@ -7,13 +8,44 @@ pub(super) struct Box4 {
     pub(super) n: [f64; 4],
     pub(super) raw: [Value; 4],
 }
-pub(super) fn num(v: &Value) -> Result<f64, Error> {
-    let n = v.as_f64().filter(|n| n.is_finite()).ok_or_else(invalid)?;
-    if n.abs() > 1e9 {
-        return Err(limit());
+
+#[inline]
+pub(super) fn axis_overlap_ratio(a: &Box4, b: &Box4, k: usize) -> f64 {
+    let shorter = (a.n[k + 2] - a.n[k]).min(b.n[k + 2] - b.n[k]);
+    if shorter > 0. {
+        (a.n[k + 2].min(b.n[k + 2]) - a.n[k].max(b.n[k])).max(0.) / shorter
+    } else {
+        0.
     }
-    Ok(n)
 }
+
+#[inline]
+pub(super) fn box_distance(a: &Box4, b: &Box4) -> f64 {
+    rapiddoc_pdf::legacy_vectors::hypot(
+        (a.n[0] - b.n[2]).max(b.n[0] - a.n[2]).max(0.),
+        (a.n[1] - b.n[3]).max(b.n[1] - a.n[3]).max(0.),
+    )
+}
+
+pub(super) fn intersects(a: &Box4, b: &Box4) -> bool {
+    a.n[2].min(b.n[2]) > a.n[0].max(b.n[0]) && a.n[3].min(b.n[3]) > a.n[1].max(b.n[1])
+}
+
+#[test]
+fn intersection_requires_positive_width_and_height() {
+    let a = bbox(&json!([1, 1, 3, 3])).unwrap();
+    for (other, overlaps) in [
+        ([2, 2, 4, 4], true),
+        ([3, 1, 4, 3], false),
+        ([2, 3, 4, 5], false),
+        ([2, 1, 2, 3], false),
+    ] {
+        let b = bbox(&json!(other)).unwrap();
+        assert_eq!(intersects(&a, &b), overlaps);
+        assert_eq!(intersects(&b, &a), overlaps);
+    }
+}
+
 pub(super) fn array(v: &Value, max: usize) -> Result<&[Value], Error> {
     let a = v.as_array().ok_or_else(invalid)?;
     let max = if max > 8 {
@@ -211,6 +243,18 @@ pub(crate) fn detect_with_work(v: &Value, work: &mut Work) -> Result<Value, Erro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_overlap_and_distance() {
+        let a = bbox(&json!([0, 0, 4, 2])).unwrap();
+        let b = bbox(&json!([2, 0, 6, 1])).unwrap();
+        let c = bbox(&json!([7, 6, 7, 8])).unwrap();
+        assert_eq!(axis_overlap_ratio(&a, &b, 0), 0.5);
+        assert_eq!(axis_overlap_ratio(&a, &b, 1), 1.);
+        assert_eq!(axis_overlap_ratio(&a, &c, 0), 0.);
+        assert_eq!(box_distance(&a, &c), 5.);
+    }
+
     #[test]
     fn old_path_graphics() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

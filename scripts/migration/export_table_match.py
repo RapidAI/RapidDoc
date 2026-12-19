@@ -3,11 +3,12 @@ import json
 import numpy as np
 import onnxruntime as ort
 from PIL import Image
-from rapidocr.ch_ppocr_det.utils import DBPostProcess, DetPreProcess
-from rapidocr.ch_ppocr_rec.main import TextRecognizer
-from rapidocr.ch_ppocr_rec.utils import CTCLabelDecode
-from rapidocr.utils.process_img import get_rotate_crop_image
+from rapid_doc.model.ocr.runtime.ch_ppocr_det.utils import DBPostProcess, DetPreProcess
+from rapid_doc.model.ocr.runtime.ch_ppocr_rec.main import TextRecognizer
+from rapid_doc.model.ocr.runtime.ch_ppocr_rec.utils import CTCLabelDecode
+from rapid_doc.model.ocr.runtime.utils.process_img import get_rotate_crop_image
 from rapid_doc.model.table.rapid_table_self.table_matcher.main import TableMatch, _normalize_cell_bboxes
+from common import fixture_model
 from common import ROOT, write_json
 
 def expected(cells, boxes):
@@ -38,7 +39,7 @@ def main():
     fixture=json.loads((ROOT/"build/migration/table-structure.json").read_text(encoding="utf-8"))
     options=ort.SessionOptions();options.intra_op_num_threads=1
     runtime=lambda path:ort.InferenceSession(str(ROOT/path),sess_options=options,providers=["CPUExecutionProvider"])
-    detector=runtime("rapid_doc/resources/PP-OCRv6_det_small.onnx");recognizer=runtime("rapid_doc/resources/PP-OCRv6_rec_small.onnx")
+    detector=runtime(fixture_model("det").relative_to(ROOT).as_posix());recognizer=runtime(fixture_model("rec").relative_to(ROOT).as_posix())
     decoder=CTCLabelDecode(character=recognizer.get_modelmeta().custom_metadata_map["character"].splitlines())
     rec=TextRecognizer.__new__(TextRecognizer);rec.rec_image_shape=[3,48,320]
     pngs={}

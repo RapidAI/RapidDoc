@@ -1,6 +1,7 @@
 //! 原容器前边缘文字保护、相邻/奇偶页匹配及页眉分隔线确认。
 mod separators;
 mod text;
+use crate::processing::path_graphics::axis_overlap_ratio as axis;
 use super::{
     page_containers::{height, median, optional, size},
     path_graphics::{array, bbox, integer, num, overlap_first, Box4},
@@ -37,14 +38,6 @@ pub(super) fn local(b: &Box4, p: [f64; 2], a: i64) -> Box4 {
 }
 fn center(b: &Box4, a: usize) -> f64 {
     (b.n[a] + b.n[a + 2]) * 0.5
-}
-fn axis(a: &Box4, b: &Box4, k: usize) -> f64 {
-    let d = (a.n[k + 2] - a.n[k]).min(b.n[k + 2] - b.n[k]);
-    if d > 0. {
-        (a.n[k + 2].min(b.n[k + 2]) - a.n[k].max(b.n[k])).max(0.) / d
-    } else {
-        0.
-    }
 }
 fn txt(l: &Value) -> Result<&str, Error> {
     l["text"].as_str().ok_or_else(invalid)
@@ -596,35 +589,7 @@ mod tests {
             assert_eq!(actual, case["expected"], "{}", case["name"]);
         }
     }
-    fn diff(a: &Value, b: &Value, path: &str) -> Option<String> {
-        if a == b {
-            return None;
-        }
-        match (a, b) {
-            (Value::Object(a), Value::Object(b)) => {
-                for k in a.keys().chain(b.keys()) {
-                    if !a.contains_key(k) || !b.contains_key(k) {
-                        return Some(format!("{path}/{k}: missing"));
-                    }
-                    if let Some(d) = diff(&a[k], &b[k], &format!("{path}/{k}")) {
-                        return Some(d);
-                    }
-                }
-            }
-            (Value::Array(a), Value::Array(b)) => {
-                if a.len() != b.len() {
-                    return Some(format!("{path}: length {} vs {}", a.len(), b.len()));
-                }
-                for (i, (a, b)) in a.iter().zip(b).enumerate() {
-                    if let Some(d) = diff(a, b, &format!("{path}/{i}")) {
-                        return Some(d);
-                    }
-                }
-            }
-            _ => return Some(format!("{path}: {a} vs {b}")),
-        }
-        None
-    }
+    use crate::test_json::diff;
     #[test]
     fn old_document_source_prefix() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

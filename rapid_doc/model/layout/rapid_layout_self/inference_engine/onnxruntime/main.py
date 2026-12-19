@@ -1,19 +1,20 @@
-from copy import deepcopy
 import traceback
 from pathlib import Path
-from typing import Any, List
+from typing import Any
 
 import numpy as np
 from onnxruntime import InferenceSession
 
-from ...model_handler.utils import ModelProcessor
-from ...utils.logger import Logger
-from ...utils.typings import RapidLayoutInput, ModelType
-from ..base import InferSession
 from rapid_doc.backend.ort_runtime import create_model_session
+from rapid_doc.model.common.logger import Logger
+from rapid_doc.model.common.onnx import ONNXRuntimeError, OnnxSessionMixin
+
+from ...model_handler.utils import ModelProcessor
+from ...utils.typings import ModelType, RapidLayoutInput
+from ..base import InferSession
 
 
-class OrtInferSession(InferSession):
+class OrtInferSession(OnnxSessionMixin, InferSession):
     def __init__(self, cfg: RapidLayoutInput):
         self.logger = Logger(logger_name=__name__).get_log()
 
@@ -22,12 +23,8 @@ class OrtInferSession(InferSession):
         else:
             model_path = Path(cfg.model_dir_or_path)
 
-        self._verify_model(model_path)
-        self.logger.info(f"Using {model_path}")
-
-        engine_cfg = self.update_params(
-            deepcopy(self.engine_cfg[cfg.engine_type.value]), cfg.engine_cfg
-        )
+        model_path = self.prepare_model(model_path)
+        engine_cfg = self.runtime_config(cfg.engine_cfg)
 
         self.mask_uint8 = False
 
@@ -36,6 +33,7 @@ class OrtInferSession(InferSession):
             if cfg.model_type == ModelType.PP_DOCLAYOUTV3 and engine_cfg.get("mask_uint8", True):
                 try:
                     import onnx
+
                     from .optimization import compact_binary_mask
 
                     model = compact_binary_mask(onnx.load(model_path))
@@ -111,27 +109,3 @@ class OrtInferSession(InferSession):
         except Exception as e:
             error_info = traceback.format_exc()
             raise ONNXRuntimeError(error_info) from e
-
-    def get_input_names(self) -> List[str]:
-        return [v.name for v in self.session.get_inputs()]
-
-    def get_output_names(self) -> List[str]:
-        return [v.name for v in self.session.get_outputs()]
-
-    @property
-    def characters(self):
-        return self.get_character_list()
-
-    def get_character_list(self, key: str = "character") -> List[str]:
-        meta_dict = self.session.get_modelmeta().custom_metadata_map
-        return meta_dict[key].splitlines()
-
-    def have_key(self, key: str = "character") -> bool:
-        meta_dict = self.session.get_modelmeta().custom_metadata_map
-        if key in meta_dict.keys():
-            return True
-        return False
-
-
-class ONNXRuntimeError(Exception):
-    pass

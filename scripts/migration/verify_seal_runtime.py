@@ -11,6 +11,7 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+from common import fixture_model
 
 
 def crop_fixtures(np, cv2):
@@ -44,7 +45,7 @@ def main():
     import pyclipper
     from rapid_doc.model.ocr.rapid_ocr import RapidOcrModel
     from rapid_doc.model.ocr.seal_crop import CropByPolys, SortPolyBoxes
-    from rapidocr.ch_ppocr_det.utils import DBPostProcess, DetPreProcess
+    from rapid_doc.model.ocr.runtime.ch_ppocr_det.utils import DBPostProcess, DetPreProcess
     from rapid_doc_rust import OnnxSession
     from rapid_doc_rust import _native
     from rapid_doc_rust._runtime import geos_runtime, runtime_path
@@ -124,7 +125,7 @@ def main():
         source = ROOT/'demo/images/seal_text_det.png'
         pixels = cv2.imdecode(np.frombuffer(source.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
         expected = original.ocr(pixels, det=True, rec=True)[0]
-        path = ROOT/'rapid_doc/resources/pp-ocrv4_mobile_seal_det.onnx'
+        path = fixture_model("seal_det")
         detector = OnnxSession(str(runtime_path()), str(path), hashlib.sha256(path.read_bytes()).hexdigest(), threads=1)
         boxes = detector.detect_seal_png(source.read_bytes())
         crops = []
@@ -135,7 +136,7 @@ def main():
             ok, encoded = cv2.imencode('.png', image)
             assert ok
             crops.append(encoded.tobytes())
-        path = ROOT/'rapid_doc/resources/PP-OCRv6_rec_small.onnx'
+        path = fixture_model("rec")
         recognizer = OnnxSession(str(runtime_path()), str(path), hashlib.sha256(path.read_bytes()).hexdigest(), threads=1)
         rec = recognizer.recognize_batch_png(crops, batch_size=6) if crops else []
         accepted = [(box, result) for box, result in zip(boxes, rec) if result['confidence'] >= .5]

@@ -43,10 +43,6 @@ fn array(v: &Value, n: usize) -> Result<&Vec<Value>, Error> {
     }
     Ok(a)
 }
-fn optional<'a>(v: &'a Value, k: &str) -> Result<&'a [Value], Error> {
-    v.get(k)
-        .map_or(Ok(&[][..]), |x| array(x, 5000).map(Vec::as_slice))
-}
 fn optional_input(v: Option<&Value>) -> Result<&[Value], Error> {
     v.map_or(Ok(&[][..]), |v| array(v, 5000).map(Vec::as_slice))
 }
@@ -332,27 +328,7 @@ pub(super) fn detect_parts(
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn same(a: &Value, b: &Value, path: &str) {
-        match (a, b) {
-            (Value::Array(a), Value::Array(b)) => {
-                assert_eq!(a.len(), b.len(), "{path}/length");
-                for (i, (a, b)) in a.iter().zip(b).enumerate() {
-                    same(a, b, &format!("{path}/{i}"))
-                }
-            }
-            (Value::Object(a), Value::Object(b)) => {
-                assert_eq!(
-                    a.keys().collect::<Vec<_>>(),
-                    b.keys().collect::<Vec<_>>(),
-                    "{path}/keys"
-                );
-                for (k, a) in a {
-                    same(a, &b[k], &format!("{path}/{k}"))
-                }
-            }
-            _ => assert_eq!(a, b, "{path}"),
-        }
-    }
+    use crate::test_json::same;
     #[test]
     fn old_style_and_link_evidence() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

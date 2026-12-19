@@ -95,7 +95,7 @@ def capture(args):
             save(self.session, dict(image=image, im_shape=shape, scale_factor=scale_factor), result)
         return result
     OrtInferSession.__call__ = layout
-    from rapidocr import EngineType
+    from rapid_doc.model.ocr.runtime import EngineType
     from rapid_doc import RapidDoc
     engine_config = dict(engine_cfg=dict(use_cuda=True))
     ocr = {'engine_type': EngineType.ONNXRUNTIME, 'Det.engine_type': EngineType.ONNXRUNTIME,

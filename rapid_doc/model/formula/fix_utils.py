@@ -6,7 +6,7 @@ LEFT_COUNT_PATTERN = re.compile(r'\\left(?![a-zA-Z])')
 RIGHT_COUNT_PATTERN = re.compile(r'\\right(?![a-zA-Z])')
 LEFT_RIGHT_REMOVE_PATTERN = re.compile(r'\\left\.?|\\right\.?')
 
-def fix_latex_left_right(s):
+def fix_latex_left_right(s, fix_delimiter=True):
     """
     修复LaTeX中的\\left和\\right命令
     1. 确保它们后面跟有效分隔符
@@ -29,8 +29,9 @@ def fix_latex_left_right(s):
     # 使用更精确的模式匹配\left和\right命令
     # 确保它们是独立的命令，不是其他命令的一部分
     # 使用预编译正则和统一回调函数
-    s = LEFT_PATTERN.sub(lambda m: fix_delim(m, True), s)
-    s = RIGHT_PATTERN.sub(lambda m: fix_delim(m, False), s)
+    if fix_delimiter:
+        s = LEFT_PATTERN.sub(lambda m: fix_delim(m, True), s)
+        s = RIGHT_PATTERN.sub(lambda m: fix_delim(m, False), s)
 
     # 更精确地计算\left和\right的数量
     left_count = len(LEFT_COUNT_PATTERN.findall(s))  # 不匹配\lefteqn等
@@ -244,17 +245,18 @@ def process_latex(input_string):
 # 常见的在KaTeX/MathJax中可用的数学环境
 ENV_TYPES = ['array', 'matrix', 'pmatrix', 'bmatrix', 'vmatrix',
              'Bmatrix', 'Vmatrix', 'cases', 'aligned', 'gathered']
-ENV_BEGIN_PATTERNS = {env: re.compile(r'\\begin\{' + env + r'\}') for env in ENV_TYPES}
-ENV_END_PATTERNS = {env: re.compile(r'\\end\{' + env + r'\}') for env in ENV_TYPES}
-ENV_FORMAT_PATTERNS = {env: re.compile(r'\\begin\{' + env + r'\}\{([^}]*)\}') for env in ENV_TYPES}
+PP_ENV_TYPES = ENV_TYPES + ["align", "align*"]
+ENV_BEGIN_PATTERNS = {env: re.compile(r'\\begin\{' + env + r'\}') for env in PP_ENV_TYPES}
+ENV_END_PATTERNS = {env: re.compile(r'\\end\{' + env + r'\}') for env in PP_ENV_TYPES}
+ENV_FORMAT_PATTERNS = {env: re.compile(r'\\begin\{' + env + r'\}\{([^}]*)\}') for env in PP_ENV_TYPES}
 
-def fix_latex_environments(s):
+def fix_latex_environments(s, env_types=ENV_TYPES):
     """
     检测LaTeX中环境（如array）的\\begin和\\end是否匹配
     1. 如果缺少\\begin标签则在开头添加
     2. 如果缺少\\end标签则在末尾添加
     """
-    for env in ENV_TYPES:
+    for env in env_types:
         begin_count = len(ENV_BEGIN_PATTERNS[env].findall(s))
         end_count = len(ENV_END_PATTERNS[env].findall(s))
 
@@ -295,17 +297,28 @@ REPLACEMENTS_PATTERNS = {
 }
 QQUAD_PATTERN = re.compile(r'\\qquad(?!\s)')
 
-def latex_rm_whitespace(s: str):
-    """Remove unnecessary whitespace from LaTeX code."""
-    s = fix_unbalanced_braces(s)
-    s = fix_latex_left_right(s)
-    s = fix_latex_environments(s)
-
-    # 使用预编译的正则表达式
+def remove_up_commands(s: str):
+    """Remove unnecessary up commands from LaTeX code."""
     s = UP_PATTERN.sub(
         lambda m: m.group(0) if m.group(1) in ["arrow", "downarrow", "lus", "silon"] else f"\\{m.group(1)}", s
     )
+    return s
+
+
+def remove_unsupported_commands(s: str):
+    """Remove unsupported LaTeX commands."""
     s = COMMANDS_TO_REMOVE_PATTERN.sub('', s)
+    return s
+
+
+def latex_rm_whitespace(s: str, env_types=ENV_TYPES):
+    """Remove unnecessary whitespace from LaTeX code."""
+    s = fix_unbalanced_braces(s)
+    s = fix_latex_left_right(s)
+    s = fix_latex_environments(s, env_types)
+
+    s = remove_up_commands(s)
+    s = remove_unsupported_commands(s)
 
     # 应用所有替换
     for pattern, replacement in REPLACEMENTS_PATTERNS.items():

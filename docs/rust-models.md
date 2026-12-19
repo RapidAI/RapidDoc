@@ -1,5 +1,11 @@
 # Rust 模型下载与目录
 
+## 同步 Python 和 Rust 的模型配置
+
+Python 运行时统一读取 `rapid_doc/model/common/default_models.yaml`，由 Rust 注册表生成。正文检测和识别共用 PP-OCRv6 small。其他 OCR 模型请提供本地 ONNX 路径。
+
+修改共用 ONNX 模型时，先更新 `rust/rapiddoc-inference/models.json`，再运行 `python scripts/sync_model_catalog.py --write` 同步 Python YAML。不加 `--write` 会检查配置一致性、文件名和校验值格式，不需要本地模型。实际权重在下载及读取缓存时校验。新增模型时还需更新同步脚本的 `GROUPS`。注册表列出可下载的权重，各引擎支持的模型以对应的适配器为准。
+
 ## 设备选择（源码版）
 
 Rust、C、Java、Go、Node.js 共用 SDK 的 `device` 字段。未指定时依次读取 `RAPID_DOC_DEVICE_MODE`、`MINERU_DEVICE_MODE`，默认 `cpu`。Python 绑定可在创建引擎前设置同名环境变量。
@@ -81,7 +87,7 @@ models/
 └── rapid_orientation.onnx
 ```
 
-印章识别默认开启。印章检测使用 `pp-ocrv4_mobile_seal_det.onnx`（约 4.83 MB），文字识别复用 `PP-OCRv6_rec_small.onnx`。原生 Python wheel 已包含普通 OCR、印章检测和方向分类权重，默认还需下载版面、公式与两个表格模型，合计约 325.98 MB。
+印章识别默认开启。印章检测使用 `pp-ocrv4_mobile_seal_det.onnx`（约 4.83 MB），文字识别复用 `PP-OCRv6_rec_small.onnx`。Python 和 Rust 均从模型缓存目录读取权重，缺失时按需下载。
 
 新下载的 LynxTSR 文件直接放在模型根目录。原有的 `eyes_splitter.onnx` 和 `head.onnx` 在根目录或 `lynxtsr/` 子目录中校验通过后仍可复用。
 

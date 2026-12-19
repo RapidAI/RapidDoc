@@ -13,7 +13,7 @@ def test_context_restored_after_failed_and_threaded_session_creation(tmp_path):
     runtime = os.environ.get("RAPIDDOC_TEST_PRIVATE_ORT")
     if not runtime:
         pytest.skip("Set RAPIDDOC_TEST_PRIVATE_ORT to the packaged private ORT DLL")
-    model = Path("rapid_doc/resources/PP-OCRv6_rec_small.onnx").resolve()
+    model = Path(os.getenv("RAPID_MODELS_DIR") or os.getenv("RAPIDDOC_MODEL_DIR") or Path.home()/".cache/rapid_doc/models") / "PP-OCRv6_rec_small.onnx"
     if not model.is_file():
         pytest.skip("Local OCR recognition model not installed")
     # A child process owns its ORT environment, independent of other test runtimes.

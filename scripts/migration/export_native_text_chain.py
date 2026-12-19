@@ -5,8 +5,9 @@ from types import SimpleNamespace
 import numpy as np
 import onnxruntime as ort
 from PIL import Image
-from rapidocr.ch_ppocr_rec.main import TextRecognizer
-from rapidocr.ch_ppocr_rec.utils import CTCLabelDecode
+from rapid_doc.model.ocr.runtime.ch_ppocr_rec.main import TextRecognizer
+from rapid_doc.model.ocr.runtime.ch_ppocr_rec.utils import CTCLabelDecode
+from common import fixture_model
 from common import ROOT,digest,write_json
 
 def main():
@@ -14,7 +15,7 @@ def main():
     if target.exists():raise FileExistsError('Frozen baseline exists')
     old=importlib.import_module('rapid_doc.backend.pipeline.model_json_to_middle_json');sp=importlib.import_module('rapid_doc.utils.span_pre_proc')
     modelmod=importlib.import_module('rapid_doc.model.ocr.rapid_ocr');render=importlib.import_module('rapid_doc.backend.pipeline.pipeline_middle_json_mkcontent')
-    model=ROOT/'rapid_doc/resources/PP-OCRv6_rec_small.onnx';options=ort.SessionOptions();options.intra_op_num_threads=1
+    model=fixture_model("rec");options=ort.SessionOptions();options.intra_op_num_threads=1
     session=ort.InferenceSession(str(model),sess_options=options,providers=['CPUExecutionProvider']);rec=TextRecognizer.__new__(TextRecognizer);rec.rec_image_shape=[3,48,320]
     decoder=CTCLabelDecode(character=session.get_modelmeta().custom_metadata_map['character'].splitlines())
     worker=modelmod.RapidOcrModel.__new__(modelmod.RapidOcrModel)

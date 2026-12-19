@@ -1,4 +1,3 @@
-from rapid_doc.model.layout.rapid_layout_self import ModelType, RapidLayout, RapidLayoutInput
 import numpy as np
 from typing import List
 
@@ -31,7 +30,7 @@ def projection_by_bboxes(boxes: np.ndarray, axis: int) -> np.ndarray:
     return projection
 
 
-def split_projection_profile(arr_values: np.ndarray, min_value: float, min_gap: float):
+def split_projection_profile(arr_values: np.ndarray, min_value: float, min_gap: float, *, exclusive=False):
     """
     Split the projection profile into segments based on specified thresholds.
 
@@ -59,7 +58,7 @@ def split_projection_profile(arr_values: np.ndarray, min_value: float, min_gap: 
         significant_indices[0],
     )
     segment_ends = np.append(
-        significant_indices[gap_indices],
+        significant_indices[gap_indices] + int(exclusive),
         significant_indices[-1] + 1,
     )
 
@@ -67,7 +66,7 @@ def split_projection_profile(arr_values: np.ndarray, min_value: float, min_gap: 
 
 
 def recursive_yx_cut(
-    boxes: np.ndarray, indices: List[int], res: List[int], min_gap: int = 1
+    boxes: np.ndarray, indices: List[int], res: List[int], min_gap: int = 1, *, stable=False
 ):
     """
     Recursively project and segment bounding boxes, starting with Y-axis and followed by X-axis.
@@ -86,13 +85,13 @@ def recursive_yx_cut(
     ), "The length of boxes and indices must be the same."
 
     # Sort by y_min for Y-axis projection
-    y_sorted_indices = boxes[:, 1].argsort()
+    y_sorted_indices = boxes[:, 1].argsort(kind="stable" if stable else "quicksort")
     y_sorted_boxes = boxes[y_sorted_indices]
     y_sorted_indices = np.array(indices)[y_sorted_indices]
 
     # Perform Y-axis projection
     y_projection = projection_by_bboxes(boxes=y_sorted_boxes, axis=1)
-    y_intervals = split_projection_profile(y_projection, 0, 1)
+    y_intervals = split_projection_profile(y_projection, 0, 1, exclusive=stable)
 
     if not y_intervals:
         return
@@ -107,13 +106,13 @@ def recursive_yx_cut(
         y_indices_chunk = y_sorted_indices[y_interval_indices]
 
         # Sort by x_min for X-axis projection
-        x_sorted_indices = y_boxes_chunk[:, 0].argsort()
+        x_sorted_indices = y_boxes_chunk[:, 0].argsort(kind="stable" if stable else "quicksort")
         x_sorted_boxes_chunk = y_boxes_chunk[x_sorted_indices]
         x_sorted_indices_chunk = y_indices_chunk[x_sorted_indices]
 
         # Perform X-axis projection
         x_projection = projection_by_bboxes(boxes=x_sorted_boxes_chunk, axis=0)
-        x_intervals = split_projection_profile(x_projection, 0, min_gap)
+        x_intervals = split_projection_profile(x_projection, 0, min_gap, exclusive=stable)
 
         if not x_intervals:
             continue
@@ -133,12 +132,12 @@ def recursive_yx_cut(
             recursive_yx_cut(
                 x_sorted_boxes_chunk[x_interval_indices],
                 x_sorted_indices_chunk[x_interval_indices],
-                res,
+                res, stable=stable,
             )
 
 
 def recursive_xy_cut(
-    boxes: np.ndarray, indices: List[int], res: List[int], min_gap: int = 1
+    boxes: np.ndarray, indices: List[int], res: List[int], min_gap: int = 1, *, stable=False
 ):
     """
     Recursively performs X-axis projection followed by Y-axis projection to segment bounding boxes.
@@ -158,13 +157,13 @@ def recursive_xy_cut(
     ), "The length of boxes and indices must be the same."
 
     # Sort by x_min to prepare for X-axis projection
-    x_sorted_indices = boxes[:, 0].argsort()
+    x_sorted_indices = boxes[:, 0].argsort(kind="stable" if stable else "quicksort")
     x_sorted_boxes = boxes[x_sorted_indices]
     x_sorted_indices = np.array(indices)[x_sorted_indices]
 
     # Perform X-axis projection
     x_projection = projection_by_bboxes(boxes=x_sorted_boxes, axis=0)
-    x_intervals = split_projection_profile(x_projection, 0, 1)
+    x_intervals = split_projection_profile(x_projection, 0, 1, exclusive=stable)
 
     if not x_intervals:
         return
@@ -181,13 +180,13 @@ def recursive_xy_cut(
         x_indices_chunk = x_sorted_indices[x_interval_indices]
 
         # Sort selected boxes by y_min to prepare for Y-axis projection
-        y_sorted_indices = x_boxes_chunk[:, 1].argsort()
+        y_sorted_indices = x_boxes_chunk[:, 1].argsort(kind="stable" if stable else "quicksort")
         y_sorted_boxes_chunk = x_boxes_chunk[y_sorted_indices]
         y_sorted_indices_chunk = x_indices_chunk[y_sorted_indices]
 
         # Perform Y-axis projection
         y_projection = projection_by_bboxes(boxes=y_sorted_boxes_chunk, axis=1)
-        y_intervals = split_projection_profile(y_projection, 0, min_gap)
+        y_intervals = split_projection_profile(y_projection, 0, min_gap, exclusive=stable)
 
         if not y_intervals:
             continue
@@ -205,7 +204,7 @@ def recursive_xy_cut(
             recursive_xy_cut(
                 y_sorted_boxes_chunk[y_interval_indices],
                 y_sorted_indices_chunk[y_interval_indices],
-                res,
+                res, stable=stable,
             )
 
 def get_bbox_direction(width, height, direction_ratio: float = 1.0) -> str:
@@ -254,7 +253,7 @@ def calculate_text_line_direction(
 def sort_by_xycut(
     block_bboxes: List,
     direction: str = "vertical",
-    min_gap: int = 1,
+    min_gap: int = 1, *, stable=False,
 ) -> List[int]:
     """
     Sort bounding boxes using recursive XY cut method based on the specified direction.
@@ -277,19 +276,19 @@ def sort_by_xycut(
             block_bboxes,
             np.arange(len(block_bboxes)).tolist(),
             res,
-            min_gap,
+            min_gap, stable=stable,
         )
     else:
         recursive_xy_cut(
             block_bboxes,
             np.arange(len(block_bboxes)).tolist(),
             res,
-            min_gap,
+            min_gap, stable=stable,
         )
     return res
 
 
-def xycut_plus_sort(bboxes: List, direction: str = None) -> List[int]:
+def xycut_plus_sort(bboxes: List, direction: str = None, *, stable=False) -> List[int]:
     """
     基于xycut++算法对版面识别结果进行阅读顺序排序，并返回排序索引列表
 
@@ -309,7 +308,7 @@ def xycut_plus_sort(bboxes: List, direction: str = None) -> List[int]:
         # print("xycut_pro_sort direction", direction)
 
     # 使用xycut算法获取排序索引
-    sorted_indices = sort_by_xycut(bboxes, direction=direction)
+    sorted_indices = sort_by_xycut(bboxes, direction=direction, stable=stable)
 
     # 转成Python int列表返回
     return [int(idx) for idx in sorted_indices]
@@ -319,6 +318,8 @@ def xycut_plus_sort(bboxes: List, direction: str = None) -> List[int]:
 
 # 测试xycut++算法
 if __name__ == "__main__":
+    from rapid_doc.model.layout.rapid_layout_self import ModelType, RapidLayout, RapidLayoutInput
+
     cfg = RapidLayoutInput(model_type=ModelType.PP_DOCLAYOUT_PLUS_L)
     layout_engine = RapidLayout(cfg=cfg)
 

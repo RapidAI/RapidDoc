@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import numpy as np
 from PIL import Image,ImageDraw,ImageFont
+from common import fixture_model
 from common import ROOT,digest,write_json
 
 def main():
@@ -12,10 +13,10 @@ def main():
     import rapid_doc.utils.ocr_utils as old
     import rapid_doc.backend.pipeline.analyze_utils as analyze
     from rapid_doc.model.ocr.rapid_ocr import RapidOcrModel
-    from rapidocr.ch_ppocr_det.main import TextDetector
-    from rapidocr.ch_ppocr_det.utils import DBPostProcess
-    from rapidocr.ch_ppocr_rec.main import TextRecognizer
-    from rapidocr.ch_ppocr_rec.utils import CTCLabelDecode
+    from rapid_doc.model.ocr.runtime.ch_ppocr_det.main import TextDetector
+    from rapid_doc.model.ocr.runtime.ch_ppocr_det.utils import DBPostProcess
+    from rapid_doc.model.ocr.runtime.ch_ppocr_rec.main import TextRecognizer
+    from rapid_doc.model.ocr.runtime.ch_ppocr_rec.utils import CTCLabelDecode
     import onnxruntime as ort
     def norm(v):
         if isinstance(v,np.ndarray):return norm(v.tolist())
@@ -82,7 +83,7 @@ def main():
                 finally:analyze.AtomModelSingleton=previous
                 applies.append(dict(request=dict(model=model,results=[[text,score]]),expected=norm(actual)))
     # Real CPU old batch-size1 detector and batch-size6 recognizer, no fixed response.
-    det_path=ROOT/'rapid_doc/resources/PP-OCRv6_det_small.onnx';rec_path=ROOT/'rapid_doc/resources/PP-OCRv6_rec_small.onnx'
+    det_path=fixture_model("det");rec_path=fixture_model("rec")
     options=ort.SessionOptions();options.intra_op_num_threads=1
     det_session=ort.InferenceSession(str(det_path),sess_options=options,providers=['CPUExecutionProvider']);rec_session=ort.InferenceSession(str(rec_path),sess_options=options,providers=['CPUExecutionProvider'])
     detector=TextDetector.__new__(TextDetector);detector.limit_type='max';detector.limit_side_len=960;detector.mean=[.485,.456,.406];detector.std=[.229,.224,.225]

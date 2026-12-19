@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import numpy as np
 from PIL import Image
 import onnxruntime as ort
+from common import fixture_model
 from common import ROOT,digest,write_json
 from export_table_native import adapt
 from export_table_text import norm
@@ -14,17 +15,17 @@ def main():
     import rapid_doc.backend.pipeline.analyze_utils as old
     from rapid_doc.backend.pipeline.model_list import AtomicModel
     from rapid_doc.model.ocr.rapid_ocr import RapidOcrModel
-    from rapidocr.ch_ppocr_det.main import TextDetector
-    from rapidocr.ch_ppocr_det.utils import DBPostProcess
-    from rapidocr.ch_ppocr_rec.main import TextRecognizer
-    from rapidocr.ch_ppocr_rec.utils import CTCLabelDecode
+    from rapid_doc.model.ocr.runtime.ch_ppocr_det.main import TextDetector
+    from rapid_doc.model.ocr.runtime.ch_ppocr_det.utils import DBPostProcess
+    from rapid_doc.model.ocr.runtime.ch_ppocr_rec.main import TextRecognizer
+    from rapid_doc.model.ocr.runtime.ch_ppocr_rec.utils import CTCLabelDecode
     from rapid_doc.model.orientation.rapid_orientation_model import RapidOrientationModel
     from rapid_doc.model.orientation.rapid_orientation import RapidOrientation
     from rapid_doc.model.orientation.rapid_orientation.utils import ResizeImage,CropImage,NormalizeImage,ToCHWImage
     prior=json.loads((ROOT/'build/migration/table-text.json').read_text(encoding='utf-8'));refs=json.loads((ROOT/'build/migration/table-native.json').read_text(encoding='utf-8'))
     opts=ort.SessionOptions();opts.intra_op_num_threads=1
     def session(path):return ort.InferenceSession(str(ROOT/path),sess_options=opts,providers=['CPUExecutionProvider'])
-    ds=session(prior['det_model']);rs=session(prior['rec_model']);op='rapid_doc/resources/rapid_orientation.onnx';os=session(op)
+    ds=session(prior['det_model']);rs=session(prior['rec_model']);op=fixture_model("orientation").relative_to(ROOT).as_posix();os=session(op)
     det=TextDetector.__new__(TextDetector);det.limit_type='max';det.limit_side_len=960;det.mean=[.485,.456,.406];det.std=[.229,.224,.225]
     det.session=lambda t:ds.run(None,{ds.get_inputs()[0].name:t})[0];det.postprocess_op=DBPostProcess(thresh=.3,box_thresh=.5,unclip_ratio=1.6,use_dilation=True)
     worker=RapidOcrModel.__new__(RapidOcrModel);worker.text_detector=det;worker.is_seal=False;worker.enable_merge_det_boxes=False

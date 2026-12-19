@@ -1,6 +1,7 @@
 //! 旧 txt_spans_bbox_extract 与 _extract_text_from_pdf；保留分组、FP64/FP32 和回退语义。
 use super::coordinates;
-use crate::legacy_page::native_text::{pairwise, rotation, START, STOP};
+use rapiddoc_core::ocr::pairwise;
+use crate::legacy_page::native_text::{rotation, START, STOP};
 use crate::legacy_page::{invalid, limit, truth, validate_tree, Work};
 use rapiddoc_core::Error;
 use serde_json::{json, Value};

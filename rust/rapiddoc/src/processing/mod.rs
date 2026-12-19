@@ -1,4 +1,5 @@
 //! 旧 PP-DocLayoutV2/V3 类别转换、BatchAnalyze 重叠过滤；不替代掩码多边形路径。
+pub(crate) mod metrics;
 use crate::legacy_page::{invalid, limit, unsupported, validate_tree};
 use rapiddoc_core::Error;
 use serde_json::{json, Value};

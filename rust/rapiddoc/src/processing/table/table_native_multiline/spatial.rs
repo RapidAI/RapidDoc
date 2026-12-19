@@ -1,4 +1,5 @@
 //! 旧spatial_text.project_pdf_table_text及其紧字框间距，仅用于分组标题复核。
+use crate::processing::metrics::median_or_one as median;
 use super::super::table_native_text::{normalize, normalize_bbox, number, source_index};
 use super::*;
 use rapiddoc_native::{
@@ -280,18 +281,6 @@ impl Segment<'_> {
             }
         }
         *self = Self::default();
-    }
-}
-fn median(mut a: Vec<f64>) -> f64 {
-    if a.is_empty() {
-        return 1.;
-    }
-    a.sort_by(f64::total_cmp);
-    let m = a.len() / 2;
-    if a.len() % 2 == 1 {
-        a[m]
-    } else {
-        (a[m - 1] + a[m]) / 2.
     }
 }
 pub(in crate::processing) fn project(

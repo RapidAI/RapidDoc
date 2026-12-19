@@ -18,6 +18,7 @@ pub(super) fn formula_residue(s: &str) -> String {
 pub(super) fn formula_sentence(s: &str) -> bool {
     text::prose(s)
 }
+use crate::processing::path_graphics::axis_overlap_ratio as axis;
 use super::{
     page_containers::{clip, coerce, combined, height, median, optional, size},
     path_graphics::{array, bbox, integer, num, overlap_first, overlap_smaller, union, Box4},
@@ -61,14 +62,6 @@ fn high(b: &Box4) -> f64 {
 }
 fn center(b: &Box4, a: usize) -> f64 {
     (b.n[a] + b.n[a + 2]) * 0.5
-}
-fn axis(a: &Box4, b: &Box4, k: usize) -> f64 {
-    let d = (a.n[k + 2] - a.n[k]).min(b.n[k + 2] - b.n[k]);
-    if d > 0. {
-        (a.n[k + 2].min(b.n[k + 2]) - a.n[k].max(b.n[k])).max(0.) / d
-    } else {
-        0.
-    }
 }
 fn distance(a: &Box4, b: &Box4) -> f64 {
     (a.n[0] - b.n[2])

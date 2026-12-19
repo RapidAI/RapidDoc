@@ -7,6 +7,7 @@ from pathlib import Path
 import onnxruntime as ort
 from loguru import logger
 
+from rapid_doc.utils.cache import cache_root
 from rapid_doc.utils.device_env import DEFAULT_DEVICE, device_from_env
 
 CPU = "CPUExecutionProvider"
@@ -17,6 +18,38 @@ CANN = "CANNExecutionProvider"
 
 _webgpu_lock = threading.Lock()
 _registered_pid = None
+
+
+_openvino_lock = threading.Lock()
+_openvino_pid = None
+
+
+def _openvino_devices():
+    global _openvino_pid
+    try:
+        import onnxruntime_ep_openvino as plugin
+    except ImportError as exc:
+        raise RuntimeError("Install rapid-doc[openvino] to use the OpenVINO EP") from exc
+    expected = plugin.get_ep_name()
+    with _openvino_lock:
+        if _openvino_pid != os.getpid():
+            ort.register_execution_provider_library("openvino", plugin.get_library_path())
+            _openvino_pid = os.getpid()
+        devices = [ep for ep in ort.get_ep_devices() if ep.ep_name == expected]
+    return expected, devices
+
+
+def _openvino_session(source, options, mode, cfg):
+    target = mode.partition(":")[2].upper() or "CPU"
+    if target not in ("CPU", "GPU", "NPU"):
+        raise ValueError(f"Invalid OpenVINO target: {target}")
+    expected, devices = _openvino_devices()
+    device = next((ep for ep in devices if ep.device.type == getattr(ort.OrtHardwareDeviceType, target)), None)
+    if device is None:
+        raise RuntimeError(f"OpenVINO {target} device unavailable")
+    options.add_provider_for_devices([device], dict(cfg.get("openvino_ep_cfg") or {}))
+    session = ort.InferenceSession(source, sess_options=options)
+    return check_provider(session, expected, mode)
 
 
 def _attach_webgpu(options):
@@ -63,7 +96,15 @@ def auto_device():
         if WEBGPU in available or importlib.util.find_spec("onnxruntime_ep_webgpu") is not None:
             return "webgpu"
     except (ImportError, ValueError) as exc:
-        logger.warning("WebGPU discovery failed, using CPU: {}", exc)
+        logger.warning("WebGPU discovery failed: {}", exc)
+    try:
+        if importlib.util.find_spec("onnxruntime_ep_openvino") is not None:
+            _, devices = _openvino_devices()
+            for target in ("GPU", "CPU"):
+                if any(ep.device.type == getattr(ort.OrtHardwareDeviceType, target) for ep in devices):
+                    return f"openvino:{target.lower()}"
+    except Exception as exc:
+        logger.warning("OpenVINO discovery failed, using CPU: {}", exc)
     return "cpu"
 
 
@@ -87,7 +128,7 @@ def create_gpu_session(path, options, device, cfg=None):
             raise RuntimeError("DirectML unavailable. Install rapid-doc[directml] in a separate Windows environment.")
         options.enable_mem_pattern = False
         options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-        params = dict(cfg.get("dm_ep_cfg") or {})
+        params = dict(cfg.get("dml_ep_cfg") or cfg.get("dm_ep_cfg") or {})
         if index:
             params["device_id"] = int(index)
         providers = [(DML, params) if params else DML, CPU]
@@ -111,7 +152,7 @@ def session_options(cfg):
 
 
 def requested_device(cfg):
-    mode = device_from_env()
+    mode = cfg.get("openvino_device") or device_from_env()
     if mode:
         return mode
     for flag, name in (("use_cann", "npu"), ("use_dml", "dml"), ("use_cuda", "cuda")):
@@ -138,6 +179,17 @@ def create_model_session(path, options_factory=None, cfg=None, *, cuda_factory=N
         if options is None:
             options = make_options()
         kind, _, index = mode.partition(":")
+        if kind == "openvino":
+            return _openvino_session(source, options, mode, cfg)
+        if kind == "coreml":
+            provider = "CoreMLExecutionProvider"
+            if provider in ort.get_available_providers():
+                params = dict(cfg.get("coreml_ep_cfg") or {})
+                # ORT creates this directory. An explicit empty string disables caching.
+                if "ModelCacheDirectory" not in params:
+                    params["ModelCacheDirectory"] = str(cache_root() / "coreml")
+                providers = [(provider, params), *cpu]
+                return ort.InferenceSession(source, sess_options=options, providers=providers)
         if kind in ("dml", "directml", "webgpu"):
             return create_gpu_session(path, options, mode, cfg)
         if kind in ("cuda", "npu"):
@@ -162,7 +214,7 @@ def create_model_session(path, options_factory=None, cfg=None, *, cuda_factory=N
 
     selected = auto_device() if requested == "auto" else requested
     try:
-        if requested == "auto" and selected in ("dml", "webgpu"):
+        if requested == "auto" and selected in ("dml", "webgpu", "openvino:gpu", "openvino:cpu"):
             from rapid_doc.backend.ort_calibration import calibrated_session
 
             options = make_options()

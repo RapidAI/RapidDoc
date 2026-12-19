@@ -1,4 +1,5 @@
 //! 旧native_text字符→视觉行：保留来源字符、排版、跨粗行上下标及稳定索引。
+use crate::processing::metrics::box_union as union;
 use super::table_text_styles::{numeric, preparation};
 use crate::legacy_page::{eq, invalid, limit, validate_tree, Work};
 use rapiddoc_core::Error;
@@ -9,23 +10,7 @@ use rapiddoc_native::{
 };
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::OnceLock};
-type Box4 = [f64; 4];
-fn number(v: &Value) -> Result<f64, Error> {
-    let n = v.as_f64().filter(|n| n.is_finite()).ok_or_else(invalid)?;
-    if n.abs() > 1e9 {
-        return Err(limit());
-    }
-    Ok(n)
-}
-fn rect(v: &Value) -> Result<Box4, Error> {
-    let a = v.as_array().filter(|a| a.len() == 4).ok_or_else(invalid)?;
-    Ok([
-        number(&a[0])?,
-        number(&a[1])?,
-        number(&a[2])?,
-        number(&a[3])?,
-    ])
-}
+use super::metrics::{number, rect, Box4};
 fn local(b: Box4, p: [f64; 2], angle: i64) -> Box4 {
     match angle {
         90 => [b[1], p[0] - b[2], b[3], p[0] - b[0]],
@@ -33,14 +18,6 @@ fn local(b: Box4, p: [f64; 2], angle: i64) -> Box4 {
         270 => [p[1] - b[3], b[0], p[1] - b[1], b[2]],
         _ => b,
     }
-}
-fn union(a: Box4, b: Box4) -> Box4 {
-    [
-        a[0].min(b[0]),
-        a[1].min(b[1]),
-        a[2].max(b[2]),
-        a[3].max(b[3]),
-    ]
 }
 pub(super) fn defaults() -> Value {
     static D: OnceLock<Value> = OnceLock::new();
@@ -354,27 +331,7 @@ fn build_chars_impl(raw_chars: &Value, v: &Value) -> Result<Value, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn same(a: &Value, b: &Value, path: &str) {
-        match (a, b) {
-            (Value::Array(a), Value::Array(b)) => {
-                assert_eq!(a.len(), b.len(), "{path}/length");
-                for (i, (a, b)) in a.iter().zip(b).enumerate() {
-                    same(a, b, &format!("{path}/{i}"))
-                }
-            }
-            (Value::Object(a), Value::Object(b)) => {
-                assert_eq!(
-                    a.keys().collect::<Vec<_>>(),
-                    b.keys().collect::<Vec<_>>(),
-                    "{path}/keys"
-                );
-                for (k, a) in a {
-                    same(a, &b[k], &format!("{path}/{k}"))
-                }
-            }
-            _ => assert_eq!(a, b, "{path}"),
-        }
-    }
+    use crate::test_json::same;
     #[test]
     fn old_complete_visual_lines() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

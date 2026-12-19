@@ -1,5 +1,6 @@
-//! Weight-free templates describe the fixed 15343-vocabulary export. All tensor
-//! data comes from the verified ONNX file and is assembled only in memory.
+//! Templates for the fixed 15343-vocabulary export. Static constants live in
+//! the templates. Model parameters come from the verified ONNX export.
+//! See rapidformula/README.md for the two protobuf formats and replacement rules.
 use super::{
     messages,
     proto::{Bytes, Field, Msg},
@@ -420,5 +421,24 @@ impl Weights {
         }
         m.set_sub(7, &g);
         Ok(m.encode())
+    }
+}
+
+#[test]
+fn templates_keep_their_graph_and_parameter_contracts() {
+    let encoder = Msg::decode(include_bytes!("rapidformula/encoder.pb").to_vec()).unwrap();
+    assert_eq!(encoder.all(1).len(), 1375);
+    assert_eq!(encoder.all(5).len(), 493);
+    for (bytes, nodes, slots) in [
+        (&include_bytes!("rapidformula/cpu.pb")[..], 139, 197),
+        (&include_bytes!("rapidformula/0.pb")[..], 50, 26),
+        (&include_bytes!("rapidformula/128.pb")[..], 310, 118),
+        (&include_bytes!("rapidformula/512.pb")[..], 310, 118),
+        (&include_bytes!("rapidformula/2565.pb")[..], 310, 118),
+    ] {
+        let graph = Msg::decode(bytes.to_vec()).unwrap().sub(7).unwrap();
+        assert_eq!(graph.all(1).len(), nodes);
+        let tensors = messages(&graph, 5).unwrap();
+        assert_eq!(tensors.iter().filter(|t| t.one(12).is_some()).count(), slots);
     }
 }

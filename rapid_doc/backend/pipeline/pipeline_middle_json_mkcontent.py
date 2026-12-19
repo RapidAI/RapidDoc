@@ -2,6 +2,7 @@ import re
 from html import escape
 from loguru import logger
 
+from rapid_doc.utils.char_utils import full_to_half_exclude_marks as full_to_half
 from rapid_doc.utils.config_reader import get_latex_delimiter_config
 from rapid_doc.backend.pipeline.para_split import ListLineTag
 from rapid_doc.utils.enum_class import BlockType, ContentType, MakeMode
@@ -111,25 +112,6 @@ def make_blocks_to_markdown(paras_of_layout,
 
     return page_markdown
 
-
-def full_to_half(text: str) -> str:
-    """Convert full-width characters to half-width characters using code point manipulation.
-
-    Args:
-        text: String containing full-width characters
-
-    Returns:
-        String with full-width characters converted to half-width
-    """
-    result = []
-    for char in text:
-        code = ord(char)
-        # Full-width letters and numbers (FF21-FF3A for A-Z, FF41-FF5A for a-z, FF10-FF19 for 0-9)
-        if (0xFF21 <= code <= 0xFF3A) or (0xFF41 <= code <= 0xFF5A) or (0xFF10 <= code <= 0xFF19):
-            result.append(chr(code - 0xFEE0))  # Shift to ASCII range
-        else:
-            result.append(char)
-    return ''.join(result)
 
 latex_delimiters_config = get_latex_delimiter_config()
 

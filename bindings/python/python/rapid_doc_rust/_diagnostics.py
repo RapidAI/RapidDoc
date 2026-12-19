@@ -146,7 +146,7 @@ class OnnxSession:
         )
 
     def classify_table_png(self, source, *, variant="paddle", output_type=None):
-        """Paddle BGR/Lanczos4 或 Qanything 灰度/Pillow 分类；默认分别按概率/logits 解码。"""
+        """Paddle 表格分类，默认按概率解码。"""
         return json.loads(
             self._native.classify_table_png_json(
                 _read_bytes(source, 256 * 1024 * 1024), variant, output_type

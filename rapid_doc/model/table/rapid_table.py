@@ -18,7 +18,6 @@ from rapid_doc.utils.ocr_utils import points_to_bbox, bbox_to_points
 
 _COMBINED_WIRELESS_MODELS = {
     ModelType.UNET_SLANET_PLUS: ModelType.SLANETPLUS,
-    ModelType.UNET_UNITABLE: ModelType.UNITABLE,
     ModelType.UNET_TATR: ModelType.TABLE_TRANSFORMER,
 }
 
@@ -79,13 +78,10 @@ class RapidTableModel(object):
 
         # 获取用户传入的 engine_type
         self.engine_type = table_config.get('engine_type') if table_config else None
-        # # CPU 上优先使用 OpenVINO（如果可用且用户未指定 engine_type）
-        # if device.startswith('cpu') and check_openvino() and not self.engine_type:
-        #     self.engine_type = EngineType.OPENVINO
 
         if self.model_type in _COMBINED_WIRELESS_MODELS:
             cls_input_args = RapidTableInput(
-                model_type=table_config.get("cls.model_type", ModelType.PADDLE_Q_CLS),
+                model_type=table_config.get("cls.model_type", ModelType.PADDLE_CLS),
                 engine_type=self.engine_type,
                 model_dir_or_path=table_config.get("cls.model_dir_or_path"),
                 engine_cfg=engine_cfg,
@@ -108,7 +104,7 @@ class RapidTableModel(object):
                 wireless_path = table_config.get("model_dir_or_path")
             wireless_input_args = RapidTableInput(
                 model_type=wireless_type,
-                engine_type=EngineType.TORCH if wireless_type == ModelType.UNITABLE else self.engine_type,
+                engine_type=self.engine_type,
                 model_dir_or_path=wireless_path,
                 engine_cfg=engine_cfg,
                 use_ocr=False,
@@ -117,8 +113,6 @@ class RapidTableModel(object):
             if wireless_type in (ModelType.SLANETPLUS, ModelType.TABLE_TRANSFORMER):
                 self.wireless_table_model.cross_cell_ocr = self.ocr_engine
         else:
-            if self.model_type == ModelType.UNITABLE:
-                self.engine_type = EngineType.TORCH
             input_args = RapidTableInput(model_type=self.model_type, engine_type=self.engine_type,
                                          model_dir_or_path=table_config.get("model_dir_or_path"),
                                          engine_cfg=engine_cfg, use_ocr=False)

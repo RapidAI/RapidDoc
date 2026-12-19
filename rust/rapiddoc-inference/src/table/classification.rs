@@ -11,23 +11,20 @@ use serde::Serialize;
 #[derive(Clone, Copy)]
 pub enum Variant {
     Paddle,
-    Qanything,
 }
 impl Variant {
     pub fn parse(value: &str) -> Result<Self, Error> {
         match value {
             "paddle" => Ok(Self::Paddle),
-            "qanything" => Ok(Self::Qanything),
             _ => Err(error(
                 ErrorCode::InvalidInput,
-                "表格分类变体须为 paddle/qanything",
+                "表格分类变体须为 paddle",
             )),
         }
     }
     pub fn output_type(self) -> OutputType {
         match self {
             Self::Paddle => OutputType::Probabilities,
-            Self::Qanything => OutputType::Logits,
         }
     }
     pub fn prepare(
@@ -39,7 +36,6 @@ impl Variant {
     ) -> Result<PreparedTensor, Error> {
         match self {
             Self::Paddle => prepare_bgr(bytes, w, h, max),
-            Self::Qanything => crate::table_classifier_gray::prepare_bgr(bytes, w, h, max),
         }
     }
 }

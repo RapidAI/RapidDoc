@@ -1,5 +1,6 @@
 //! 原容器前首张通讯脚注与附录标题分类。
 mod headings;
+use crate::processing::path_graphics::axis_overlap_ratio as axis;
 use super::{
     page_containers::{combined, height, layout_corridor, layout_lanes, median, optional, size},
     path_graphics::{array, bbox, integer, num, Box4},
@@ -20,14 +21,6 @@ fn mapped(s: &str) -> String {
     s.chars()
         .map(|c| python_decimal(c).map_or(c, |d| (b'0' + d) as char))
         .collect()
-}
-fn axis(a: &Box4, b: &Box4, k: usize) -> f64 {
-    let d = (a.n[k + 2] - a.n[k]).min(b.n[k + 2] - b.n[k]);
-    if d > 0. {
-        (a.n[k + 2].min(b.n[k + 2]) - a.n[k].max(b.n[k])).max(0.) / d
-    } else {
-        0.
-    }
 }
 fn cy(b: &Box4) -> f64 {
     (b.n[1] + b.n[3]) * 0.5

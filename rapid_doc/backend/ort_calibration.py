@@ -17,6 +17,8 @@ import numpy as np
 import onnxruntime as ort
 from loguru import logger
 
+from rapid_doc.utils.cache import cache_root
+
 # Near ties favor the CPU. Do not retain model inputs or outputs in the cache.
 GPU_RATIO = 0.90
 MAX_AGE = 30 * 86400
@@ -58,13 +60,15 @@ def _cache_path(model, mode, config, options):
         stat = file.stat()
         stamp = (str(file), stat.st_size, stat.st_mtime_ns)
     plugin = metadata.version("onnxruntime-ep-webgpu") if mode == "webgpu" else None
+    if mode.startswith("openvino:"):
+        plugin = metadata.version("onnxruntime-ep-openvino")
     fingerprint = (2, mode, stamp, _hardware(), ort.__version__, plugin, str(config),
                    options.intra_op_num_threads, options.inter_op_num_threads,
                    options.enable_cpu_mem_arena, GPU_RATIO,
                    os.getenv("OMP_NUM_THREADS"), os.getenv("CUDA_VISIBLE_DEVICES"))
     key = hashlib.sha256(json.dumps(fingerprint).encode()).hexdigest()
     directory = os.getenv("RAPID_DOC_CALIBRATION_DIR")
-    return (Path(directory) if directory else Path.home() / ".cache/rapid_doc/calibration") / (key + ".json")
+    return (Path(directory) if directory else cache_root() / "calibration") / (key + ".json")
 
 
 def _read(path):

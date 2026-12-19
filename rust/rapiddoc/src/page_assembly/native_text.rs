@@ -1,4 +1,6 @@
 //! 旧 txt_spans_extract/fill_char_in_spans；JSON 坐标替代 pdftext Bbox 对象。
+use rapiddoc_core::ocr::pairwise;
+use crate::processing::metrics::total_median as median;
 use super::*;
 use rapiddoc_native::text_boundary::python_space;
 use std::collections::BTreeMap;
@@ -8,15 +10,7 @@ pub(crate) const STOP: &[&str] = &[
     ">", "》", "、", ",", "，", "-", "—", "–",
 ];
 pub(crate) const START: &[&str] = &["(", "（", "\"", "“", "【", "{", "《", "<", "「", "『", "["];
-fn median(mut a: Vec<f64>) -> f64 {
-    a.sort_by(f64::total_cmp);
-    let n = a.len();
-    if n % 2 == 1 {
-        a[n / 2]
-    } else {
-        (a[n / 2 - 1] + a[n / 2]) / 2.
-    }
-}
+
 fn difference(a: &Value, b: &Value) -> Value {
     if let (Some(a), Some(b)) = (a.as_i64(), b.as_i64()) {
         json!(a - b)
@@ -455,26 +449,6 @@ where
     Ok(())
 }
 
-// NumPy 2.4 的连续 FP64 pairwise reduction 次序，许可见 licenses/NUMPY-PAIRWISE.txt。
-pub(crate) fn pairwise(values: &[f64]) -> f64 {
-    if values.len() < 8 {
-        return values.iter().fold(-0., |a, b| a + b);
-    }
-    if values.len() > 128 {
-        let middle = (values.len() / 2) / 8 * 8;
-        return pairwise(&values[..middle]) + pairwise(&values[middle..]);
-    }
-    let mut sums: [f64; 8] = values[..8].try_into().unwrap();
-    let full = values.len() / 8 * 8;
-    for chunk in values[8..full].as_chunks::<8>().0 {
-        for i in 0..8 {
-            sums[i] += chunk[i];
-        }
-    }
-    let sum =
-        ((sums[0] + sums[1]) + (sums[2] + sums[3])) + ((sums[4] + sums[5]) + (sums[6] + sums[7]));
-    values[full..].iter().fold(sum, |a, b| a + b)
-}
 pub(super) fn contrast(rgb: &[u8]) -> f64 {
     let gray: Vec<_> = rgb
         .as_chunks::<3>()

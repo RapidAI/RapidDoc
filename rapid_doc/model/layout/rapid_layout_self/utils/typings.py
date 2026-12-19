@@ -6,7 +6,9 @@ from typing import List, Optional, Union
 import cv2
 import numpy as np
 
-from .logger import Logger
+from rapid_doc.model.common.logger import Logger
+from rapid_doc.model.common.session import EngineType
+
 from .utils import save_img
 
 logger = Logger(logger_name=__name__).get_log()
@@ -141,21 +143,14 @@ PP_DOCLAYOUTV2_layout_merge_bboxes_mode= {
 
 class ModelType(Enum):
     DOCVORTEX_RULE = "docvortex_rule"
-    PP_DOCLAYOUT_PLUS_L = "pp_doclayout_plus_l"
-    PP_DOCLAYOUTV2 = "pp_doclayoutv2"
-    PP_DOCLAYOUTV3 = "pp_doclayoutv3"
     PP_DOCLAYOUTV4 = "pp_doclayoutv4"
+    PP_DOCLAYOUTV3 = "pp_doclayoutv3"
+    PP_DOCLAYOUTV2 = "pp_doclayoutv2"
+    PP_DOCLAYOUT_PLUS_L = "pp_doclayout_plus_l"
     PP_DOCLAYOUT_L = "pp_doclayout_l"
     PP_DOCLAYOUT_M = "pp_doclayout_m"
     PP_DOCLAYOUT_S = "pp_doclayout_s"
-    DOCLAYOUT_DOCSTRUCTBENCH = "doclayout_docstructbench"
-    RT_DETR_L_WIRED_TABLE_CELL_DET = "rt_detr_l_wired_table_cell_det"
-    RT_DETR_L_WIRELESS_TABLE_CELL_DET = "rt_detr_l_wireless_table_cell_det"
 
-
-class EngineType(Enum):
-    ONNXRUNTIME = "onnxruntime"
-    OPENVINO = "openvino"
 
 
 @dataclass

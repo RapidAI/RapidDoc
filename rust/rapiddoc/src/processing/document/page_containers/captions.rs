@@ -515,6 +515,7 @@ fn heading_floor(
     }
     Ok(floor)
 }
+#[cfg(test)]
 pub(super) fn build(raw: &Value, w: &mut Work) -> Result<Value, Error> {
     build_owned(raw.clone(), w)
 }

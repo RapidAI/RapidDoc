@@ -1,14 +1,12 @@
 import numpy as np
 import pytest
 
-from rapid_doc.model.ocr.ocr_patch import TextDetector, patch_text_detector
+from rapid_doc.model.ocr.runtime.ch_ppocr_det import TextDetector
 
 
 @pytest.mark.parametrize('limit_type', ['min', 'max'])
 @pytest.mark.parametrize('call_style', ['no_argument', 'positional', 'keyword'])
-def test_detector_preprocessing_accepts_old_and_new_call_signatures(monkeypatch, limit_type, call_style):
-    monkeypatch.setattr(TextDetector, 'get_preprocess', TextDetector.get_preprocess)
-    patch_text_detector()
+def test_detector_preprocessing_accepts_old_and_new_call_signatures(limit_type, call_style):
     detector = TextDetector.__new__(TextDetector)
     detector.limit_side_len = 64
     detector.limit_type = limit_type

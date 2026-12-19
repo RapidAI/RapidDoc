@@ -1,4 +1,5 @@
 //! DocVortex 0.6.9: recover centered row labels only with repeated physical bands.
+use crate::processing::metrics::total_median as median;
 use super::{
     table_native_banded_numeric::numeric_value, table_native_candidate,
     table_native_sparse as sparse, table_native_text::Text,
@@ -7,15 +8,7 @@ use crate::legacy_page::Work;
 use rapiddoc_core::Error;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
-fn median(mut values: Vec<f64>) -> f64 {
-    values.sort_by(f64::total_cmp);
-    let n = values.len() / 2;
-    if values.len() % 2 == 1 {
-        values[n]
-    } else {
-        (values[n - 1] + values[n]) / 2.
-    }
-}
+
 pub(super) fn candidate(
     input: &Value,
     original: &Value,

@@ -34,8 +34,6 @@ class RapidLayoutModel(object):
             device_id = int(device.split(':')[1]) if ':' in device else 0  # npu 编号
             engine_cfg = {'use_cann': True, "cann_ep_cfg.device_id": device_id}
             cfg.engine_cfg = engine_cfg
-            cfg.model_type = ModelType.DOCLAYOUT_DOCSTRUCTBENCH
-            cfg.conf_thresh = 0.2
         # 如果传入了 layout_config，则用传入配置覆盖默认配置
         if layout_config is not None:
             if layout_config.get("model_type"):
@@ -48,9 +46,6 @@ class RapidLayoutModel(object):
             if not layout_config.get("conf_thresh"):
                 if cfg.model_type == ModelType.PP_DOCLAYOUT_S:
                     # S可能存在部分漏检，自动调低阈值
-                    cfg.conf_thresh = 0.2
-                elif cfg.model_type == ModelType.DOCLAYOUT_DOCSTRUCTBENCH:
-                    # 可能存在部分漏检，自动调低阈值
                     cfg.conf_thresh = 0.2
             # 遍历字典，把传入配置设置到 default_cfg 对象中
             for key, value in layout_config.items():
@@ -70,9 +65,6 @@ class RapidLayoutModel(object):
         self._fallback_model = None
         self._supplement_model = None
         self._fallback_config = {**layout_config, "model_type": cfg.model_type, "docvortex_mode": "off"}
-        self.doclayout_yolo_list = ['title', 'plain text', 'abandon', 'figure', 'figure_caption',
-                                    'table', 'table_caption', 'table_footnote', 'isolate_formula', 'formula_caption',
-                                    '10', '11', '12', 'inline_formula', 'isolated_formula', 'ocr_text']
 
     def predict(self, image):
         return self.batch_predict(images=[image], batch_size=1)[0]
@@ -205,11 +197,6 @@ class RapidLayoutModel(object):
                     category_id = self.pp_doclayout_plus_cls_dict[cla]
                 elif self.model_type in ORDERED_PP_MODELS:
                     category_id = self.pp_doclayoutv2_cls_dict[cla]
-                elif self.model_type == ModelType.DOCLAYOUT_DOCSTRUCTBENCH:
-                    if cla == 'isolate_formula':
-                        category_id = 14
-                    else:
-                        category_id = self.doclayout_yolo_list.index(cla)
                 else:
                     category_id = self.pp_doclayout_cls_dict[cla]
                 temp_results.append({
@@ -365,14 +352,12 @@ def get_cls_dicts(markdown_ignore_labels):
 
 if __name__ == '__main__':
 
-    # pytorch_paddle_ocr = RapidLayoutModel()
     # lay = RapidLayoutModel()
     # img = cv2.imread("C:\ocr\img\page_6.png")
     # # img = cv2.imread("D:\\file\\text-pdf\\img\\defout1.png")
     # aa = lay.batch_predict([img], 1)
     # print(aa)
 
-    # r"C:\ocr\models\ppmodel\layout\PP-DocLayout-M\openvino\pp_doclayout_m.xml"
 
     cfg = RapidLayoutInput(model_type=ModelType.PP_DOCLAYOUTV2)
     # engine_cfg = {'use_cuda': True, "cuda_ep_cfg.device_id": 0, "cuda_ep_cfg.gpu_mem_limit": 2 * 1024 * 1024 * 1024,}

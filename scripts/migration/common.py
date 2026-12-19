@@ -14,6 +14,19 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 
+def fixture_model(role):
+    """Keep frozen fixture paths repository-relative even with an external cache."""
+    import shutil
+    from rapid_doc.model.common.registry import model_path
+
+    source = model_path(role)
+    target = ROOT / "build" / "migration" / "models" / source.name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.exists() or digest(target.read_bytes()) != digest(source.read_bytes()):
+        shutil.copyfile(source, target)
+    return target
+
+
 def digest(data):
     """计算输入字节的 SHA256。"""
     return hashlib.sha256(data).hexdigest()

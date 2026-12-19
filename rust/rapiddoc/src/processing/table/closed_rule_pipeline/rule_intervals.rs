@@ -1,4 +1,5 @@
 //! 普通横线候选完整参考分支；缓存不参与判定，原序枚举且不提前删除子候选。
+use crate::processing::metrics::finite_median as median;
 use super::*;
 use rowprep::Row;
 use super::super::table_members::{Domain, Lookup, Members};
@@ -13,14 +14,6 @@ pub(super) struct Draft {
 }
 fn cmp(a: f64, b: f64) -> Ordering {
     a.partial_cmp(&b).unwrap()
-}
-fn median(mut v: Vec<f64>) -> f64 {
-    v.sort_by(|a, b| cmp(*a, *b));
-    if v.len() % 2 == 1 {
-        v[v.len() / 2]
-    } else {
-        (v[v.len() / 2 - 1] + v[v.len() / 2]) / 2.
-    }
 }
 fn stable(rows: &[&Row], em: f64, work: &mut Work) -> Result<(usize, f64), Error> {
     if rows.is_empty() {

@@ -107,9 +107,10 @@ pub fn plan(pages: &Value) -> Result<Vec<Target>, Error> {
     Ok(targets)
 }
 
-pub fn apply(request: &Value) -> Result<Value, Error> {
-    validate_tree(request)?;
+pub fn apply(mut request: Value) -> Result<Value, Error> {
+    validate_tree(&request)?;
     let targets = plan(&request["pages"])?;
+    let mut pages = request["pages"].take();
     let results = request["results"].as_array().ok_or_else(invalid)?;
     if targets.len() != results.len() {
         return Err(invalid());
@@ -138,7 +139,6 @@ pub fn apply(request: &Value) -> Result<Value, Error> {
         };
         checked.push((text, score, reliable));
     }
-    let mut pages = request["pages"].clone();
     for (target, (text, score, reliable)) in targets.iter().zip(checked) {
         let span = pages
             .pointer_mut(&target.path)
@@ -161,7 +161,7 @@ fn sparse_unicode_repair_rejects_weak_results() {
     {
         let span = json!({"content":"old","np_img":"retry","score":1,"_repair_native":true});
         let page = json!({"preproc_blocks":[{"type":"text","lines":[{"spans":[span]}]}],"discarded_blocks":[]});
-        let out = apply(&json!({"pages":[page],"results":[[text,confidence]]})).unwrap();
+        let out = apply(json!({"pages":[page],"results":[[text,confidence]]})).unwrap();
         let result = &out[0]["preproc_blocks"][0]["lines"][0]["spans"][0];
         assert_eq!(result["content"], expected);
         assert!(result.get("np_img").is_none());

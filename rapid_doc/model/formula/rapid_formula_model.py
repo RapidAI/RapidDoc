@@ -7,29 +7,10 @@ class RapidFormulaModel(object):
     def __init__(self, formula_config=None):
         cfg = RapidFormulaInput()
         device = get_device()
-        if device.startswith('cuda'):
-            device_id = int(device.split(':')[1]) if ':' in device else 0  # GPU 编号
-            # Keep gpu_id for explicit Torch overrides; ORT uses cuda_ep_cfg.
-            engine_cfg = {'use_cuda': True, "gpu_id": device_id,
-                          "cuda_ep_cfg.device_id": device_id}
-            cfg.engine_cfg = engine_cfg
-            model_type = formula_config.get('model_type') if formula_config else None
-            if model_type:
-                cfg.model_type = model_type
-            engine_type = formula_config.get('engine_type') if formula_config else None
-            if engine_type:
-                cfg.engine_type = engine_type
-        elif device.startswith('npu'):
-            device_id = int(device.split(':')[1]) if ':' in device else 0  # npu 编号
-            engine_cfg = {'use_npu': True, "npu_id": device_id}
-            cfg.engine_cfg = engine_cfg
-            model_type = formula_config.get('model_type') if formula_config else None
-            if model_type:
-                cfg.model_type = model_type
-            engine_type = formula_config.get('engine_type') if formula_config else None
-            if engine_type:
-                cfg.engine_type = engine_type
-        # 如果传入了 formula_config，则用传入配置覆盖默认配置
+        if device.startswith(("cuda", "npu")):
+            device_id = int(device.partition(":")[2] or 0)
+            provider = "cuda" if device.startswith("cuda") else "cann"
+            cfg.engine_cfg = {f"use_{provider}": True, f"{provider}_ep_cfg.device_id": device_id}
         if formula_config is not None:
             # 遍历字典，把传入配置设置到 default_cfg 对象中
             for key, value in formula_config.items():
@@ -55,7 +36,6 @@ if __name__ == "__main__":
     cfg = RapidFormulaInput(model_type=ModelType.PP_FORMULANET_PLUS_M, engine_type=EngineType.ONNXRUNTIME)
 
     engine_cfg = {'use_cuda': True, "cuda_ep_cfg.device_id": 0} #onnx
-    # engine_cfg = {'use_cuda': True, "gpu_id": 0} #torch
     cfg.engine_cfg = engine_cfg
     layout_engine = RapidFormula(cfg=cfg)
 

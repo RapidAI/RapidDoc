@@ -29,7 +29,7 @@ from ...utils.boxbase import get_rotate_image, restore_poly
 from ...utils.checkbox_det_cls import checkbox_predict
 from ...utils.config_reader import get_formula_enable, get_table_enable
 from ...utils.enum_class import CategoryId
-from ...utils.model_utils import crop_img, get_res_list_from_layout_res, clean_vram
+from ...utils.model_utils import crop_img, get_res_list_from_layout_res
 from ...utils.pdf_image_tools import get_crop_np_img
 from ...utils.span_pre_proc import extract_table_fill_image
 
@@ -74,7 +74,9 @@ class BatchAnalyze:
         table_config: Optional[Dict] = None,
         checkbox_config: Optional[Dict] = None,
         image_config: Optional[Dict] = None,
+        pipeline_parallel="auto",
     ):
+        self.pipeline_parallel = pipeline_parallel
         self.model_manager = model_manager
         self.image_ocr_enable = (image_config or {}).get("ocr_enable", False)
         self.batch_ratio = batch_ratio
@@ -188,14 +190,9 @@ class BatchAnalyze:
                     formula_res_all_page, table_res_all_page, pdf_dict_list,
                     scale_list, atom_model_manager, self.table_config, self.ocr_config,
                 )
-            self._run_formula_recognition(formula_res_all_page)
-        # 4. OCR 识别 (根据模式选择不同的处理方式)
-        if isinstance(self.model.ocr_model, CustomBaseModel):
-            self._run_custom_ocr(ocr_res_all_page)
-        else:
-            self._run_traditional_ocr(
-                atom_model_manager, ocr_res_all_page, pdf_dict_list, scale_list
-            )
+        self._run_formula_and_ocr(
+            formula_res_all_page, ocr_res_all_page, atom_model_manager, pdf_dict_list, scale_list
+        )
         # 5. 表格识别
         if self.table_enable:
             self._run_table_recognition(atom_model_manager, table_res_all_page, pdf_dict_list, scale_list)
@@ -223,7 +220,6 @@ class BatchAnalyze:
                     if rotate_label in ["90", "270"]:
                         layout_re["poly"] = restore_poly(layout_re["poly"], rotate_label, w, h)
 
-        clean_vram(self.model.device, vram_threshold=8)
         return images_layout_res
     
     def _run_layout_detection(
@@ -375,6 +371,32 @@ class BatchAnalyze:
                 formula_res_all_page.append(entry)
 
         return ocr_res_all_page, table_res_all_page, formula_res_all_page
+
+    def _run_formula_and_ocr(self, formulas, pages, manager, pdfs, scales):
+        custom = isinstance(self.model.ocr_model, CustomBaseModel)
+        parallel = self.pipeline_parallel
+        if parallel == "auto":
+            parallel = str(self.model.device).partition(":")[0].lower() == "cuda"
+
+        # Inline retries can change a mask used by OCR. Only overlap independent
+        # batches and join before table recognition reads the resulting LaTeX.
+        if (parallel and self.formula_enable and formulas and len(pages) > 1
+                and not custom and not isinstance(self.model.formula_model, CustomBaseModel)
+                and not any("inline_retry_context" in item for item in formulas)):
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                task = pool.submit(self._run_formula_recognition, formulas)
+                self._run_traditional_ocr(manager, pages, pdfs, scales)
+                task.result()
+            return
+
+        if self.formula_enable:
+            self._run_formula_recognition(formulas)
+        if custom:
+            self._run_custom_ocr(pages)
+        else:
+            self._run_traditional_ocr(manager, pages, pdfs, scales)
 
     def _run_formula_recognition(self, formula_res_all_page: List[Dict]):
         """执行公式识别"""

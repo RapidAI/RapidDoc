@@ -1,5 +1,3 @@
-import os
-from pathlib import Path
 import numpy as np
 from rapid_doc.model.orientation.rapid_orientation import RapidOrientation
 
@@ -17,9 +15,8 @@ def _mostly_vertical(boxes):
 
 
 class RapidOrientationModel:
-    def __init__(self):
-        rapid_doc_dir = Path(os.path.abspath(__file__)).parent.parent.parent
-        self.orientation_engine = RapidOrientation(model_path=str(rapid_doc_dir / 'resources' / 'rapid_orientation.onnx'))
+    def __init__(self, model_path=None, *, engine_cfg=None):
+        self.orientation_engine = RapidOrientation(model_path=model_path, engine_cfg=engine_cfg)
 
     def predict(self, input_img, det_res=None, *, table_mode=False, verify_direction=None):
         height, width = input_img.shape[:2]

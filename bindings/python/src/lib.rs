@@ -13,6 +13,7 @@ use rapiddoc_core::{Limits, PageRange, Rect};
 use std::path::PathBuf;
 use std::sync::Mutex;
 mod drawing;
+mod image_sdk;
 mod pdf;
 mod progress;
 mod sdk;
@@ -103,6 +104,7 @@ fn serialize<T: serde::Serialize>(value: &T) -> Result<String, rapiddoc_core::Er
 /// 注册已实现的基础接口，保持模块名与发行包名分离。
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(image_sdk::image_engine_type, module)?)?;
     module.add_class::<sdk::DocumentEngine>()?;
     module.add_function(wrap_pyfunction!(sdk::model_plan_json, module)?)?;
     module.add_function(wrap_pyfunction!(sdk::model_optimization_json, module)?)?;

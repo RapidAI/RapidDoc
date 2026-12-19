@@ -1,10 +1,9 @@
 """Optional CUDA custom-op sessions; ordinary CPU OCR keeps its original path."""
 
 import warnings
-from packaging.version import Version
 
 
-def configure_cuda_onnx(params, device, rapidocr_version):
+def configure_cuda_onnx(params, device):
     """Select CUDA/device for explicit ONNX engines, preserving user overrides."""
     if not device.startswith("cuda"):
         return
@@ -14,8 +13,7 @@ def configure_cuda_onnx(params, device, rapidocr_version):
         return
     params.setdefault("EngineConfig.onnxruntime.use_cuda", True)
     gpu_id = int(device.split(":")[1]) if ":" in device else 0
-    field = "gpu_id" if Version(str(rapidocr_version)) < Version("3.4.3") else "cuda_ep_cfg.device_id"
-    params.setdefault(f"EngineConfig.onnxruntime.{field}", gpu_id)
+    params.setdefault("EngineConfig.onnxruntime.cuda_ep_cfg.device_id", gpu_id)
 
 
 def ops_settings(value):

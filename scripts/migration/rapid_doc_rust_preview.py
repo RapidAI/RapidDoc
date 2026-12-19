@@ -1003,7 +1003,7 @@ def try_native_table_rule(source,table,*,recoverer=None,page_index=0,pdfium_libr
 
 
 def recognize_legacy_table_auto_png(source,ocr_result,*,classifier=None,wired_model=None,wireless_model=None,
-                                    detector=None,recognizer=None,secondary_classifier=None,classifier_output_type=None,
+                                    detector=None,recognizer=None,classifier_output_type=None,
                                     wireless_variant='slanet-plus',use_compare_table=False,cls_conf_threshold=.9,
                                     fill_images=(),formulas=(),skip_text_in_image=True,inline_delimiters=('$','$'),batch_size=6):
     """旧UNET+SLANet默认无空格补识别配置：共用模型输入→分类→必要候选→旧选优→归一化。
@@ -1019,8 +1019,6 @@ def recognize_legacy_table_auto_png(source,ocr_result,*,classifier=None,wired_mo
     if not payload['can_infer']:return dict(html=None,route=None,classification=None,candidates={},selection=None,full_ocr_used=payload['full_ocr_used'])
     if not callable(getattr(classifier,'classify_table_png',None)):raise ValueError('table classifier is required')
     classification=classifier.classify_table_png(payload['png'],output_type=classifier_output_type)
-    if secondary_classifier is not None:
-        classification=_merge_table_classifications(classification,secondary_classifier.classify_table_png(payload['png'],variant='qanything'))
     label=classification['label'];score=classification['score']
     if label not in ('wired','wireless')or isinstance(score,bool)or not isinstance(score,(int,float))or not math.isfinite(score)or not 0<=score<=1:raise ValueError('invalid table classifier result')
     compare=use_compare_table or score<cls_conf_threshold
@@ -1258,7 +1256,7 @@ def prepare_pdf_model_inference(source,*,layout_model,layout_shape_mode,page_ind
 @_host_call
 def parse_pdf_models(source,*,layout_model=None,detector=None,recognizer=None,table_model=None,
                      formula_model=None,orientation=None,table_variant='slanet-plus',
-                     classifier=None,secondary_classifier=None,wired_model=None,use_compare_table=False,cls_conf_threshold=.9,
+                     classifier=None,wired_model=None,use_compare_table=False,cls_conf_threshold=.9,
                      native_table_recoverer=None,use_rule_table=True,rule_table_score_threshold=.9,
                      native_text=True,formula_enabled=True,start_page=0,end_page=None,
                      dpi=144.0,pdfium_library=None,password=None,threshold=0.5,
@@ -1270,7 +1268,7 @@ def parse_pdf_models(source,*,layout_model=None,detector=None,recognizer=None,ta
 
     off 使用布局模型；rule/rule_plus_s 接入完整原生全文，native_only 可不传布局模型。
     按实际回退、补充与OCR/表格/公式任务延迟要求模型，缺失时报错。
-    table_variant可选unet、slanet-plus 或 unet-slanet-plus；双模型用classifier/secondary_classifier及wired_model。
+    table_variant可选unet、slanet-plus 或 unet-slanet-plus；双模型用classifier及wired_model。
     use_rule_table=True 内置完整原生区域恢复，显式native_table_recoverer可覆盖。
     原生模式保留全文阅读顺序；完整原生输出进入现有OCR/Markdown/资产链。
     不含seal、checkbox或Office；默认无空格补识别器。
@@ -1398,7 +1396,7 @@ def parse_pdf_models(source,*,layout_model=None,detector=None,recognizer=None,ta
             if table_variant=='unet':result=recognize_legacy_unet_table_png(text['png'],text['ocr_result'],**table_options)
             elif table_variant.startswith('unet-slanet-'):
                 table_options.pop('structure_model')
-                result=recognize_legacy_table_auto_png(text['png'],text['ocr_result'],classifier=classifier,secondary_classifier=secondary_classifier,
+                result=recognize_legacy_table_auto_png(text['png'],text['ocr_result'],classifier=classifier,
                     wired_model=wired_model,wireless_model=table_model,wireless_variant=table_variant[5:],
                     use_compare_table=use_compare_table,cls_conf_threshold=cls_conf_threshold,**table_options)
             else:result=recognize_legacy_slanet_table_png(text['png'],text['ocr_result'],variant=table_variant,**table_options)
@@ -1818,11 +1816,6 @@ def recover_table_polygons(polygons, *, row_threshold=10.0, column_threshold=15.
     return json.loads(recover_table_polygons_json(polygons, row_threshold, column_threshold))
 
 
-def _merge_table_classifications(primary, secondary):
-    return dict(label=primary['label']if primary['label']==secondary['label']else 'wireless',
-                score=min(primary['score'],secondary['score']),members=[primary,secondary])
-
-
 def select_table_candidate(ocr_texts, *, wired_html, wireless_html):
     """对 Rust 输出器生成的两个候选表格执行旧选优规则，返回选中分支、原因及计数。
 
@@ -1833,7 +1826,7 @@ def select_table_candidate(ocr_texts, *, wired_html, wireless_html):
 
 
 def recognize_table_auto_png(source, *, classifier, wired_model, wireless_model, detector, recognizer,
-                             secondary_classifier=None, classifier_output_type=None, wireless_variant="slanet-plus",
+                             classifier_output_type=None, wireless_variant="slanet-plus",
                              rotated_fix=True, min_confidence=0.0, blank_cell_rec=True,
                              use_compare_table=False, cls_conf_threshold=0.9):
     """裁图分类路由；低于阈值或显式要求时比较两个表格候选，共用一次 OCR。"""
@@ -1841,9 +1834,6 @@ def recognize_table_auto_png(source, *, classifier, wired_model, wireless_model,
         raise ValueError("cls_conf_threshold must be finite and within [0, 1]")
     data=_read_bytes(source,256*1024*1024)
     classification=classifier.classify_table_png(data,output_type=classifier_output_type)
-    if secondary_classifier is not None:
-        secondary=secondary_classifier.classify_table_png(data,variant="qanything")
-        classification=_merge_table_classifications(classification,secondary)
     route=classification['label']
     compare=bool(use_compare_table or classification['score']<cls_conf_threshold)
     required=('wired','wireless')if compare else(route,)
@@ -1868,7 +1858,7 @@ def recognize_table_auto_png(source, *, classifier, wired_model, wireless_model,
 
 
 def recognize_page_tables_png(source, *, layout_model, classifier, wired_model, wireless_model, detector, recognizer,
-                               secondary_classifier=None, layout_threshold=0.5, crop_grid=5, max_tables=32,
+                               layout_threshold=0.5, crop_grid=5, max_tables=32,
                                max_pixels=16_000_000, max_total_crop_pixels=32_000_000, classifier_output_type=None,
                                wireless_variant="slanet-plus", rotated_fix=True, min_confidence=0.0, blank_cell_rec=True,
                                use_compare_table=False, cls_conf_threshold=0.9):
@@ -1885,7 +1875,7 @@ def recognize_page_tables_png(source, *, layout_model, classifier, wired_model, 
     tables=[]
     for crop in plan['tables']:
         recognition=recognize_table_auto_png(image.crop_png(crop['bounds']),classifier=classifier,wired_model=wired_model,
-            wireless_model=wireless_model,detector=detector,recognizer=recognizer,secondary_classifier=secondary_classifier,
+            wireless_model=wireless_model,detector=detector,recognizer=recognizer,
             classifier_output_type=classifier_output_type,wireless_variant=wireless_variant,rotated_fix=rotated_fix,
             min_confidence=min_confidence,blank_cell_rec=blank_cell_rec,use_compare_table=use_compare_table,cls_conf_threshold=cls_conf_threshold)
         geometry=json.loads(image.project_json(json.dumps(recognition,allow_nan=False),crop['bounds']))
@@ -1903,7 +1893,7 @@ def _validate_page_options(layout_threshold,min_confidence,cls_conf_threshold,wi
 
 
 def recognize_page_png(source, *, layout_model, detector, recognizer, classifier=None, wired_model=None, wireless_model=None,
-                       secondary_classifier=None, layout_threshold=0.5, crop_grid=5, max_regions=256,
+                       layout_threshold=0.5, crop_grid=5, max_regions=256,
                        max_pixels=16_000_000, max_total_crop_pixels=32_000_000, classifier_output_type=None,
                        wireless_variant="slanet-plus", rotated_fix=True, min_confidence=0.0, blank_cell_rec=True,
                        use_compare_table=False, cls_conf_threshold=0.9):
@@ -1914,7 +1904,7 @@ def recognize_page_png(source, *, layout_model, detector, recognizer, classifier
     图片/公式等未处理区域仍作为 unsupported 块返回，并附诊断；空布局不回退整页 OCR。
     """
     return _recognize_page_png(source,layout_model=layout_model,detector=detector,recognizer=recognizer,
-        classifier=classifier,wired_model=wired_model,wireless_model=wireless_model,secondary_classifier=secondary_classifier,
+        classifier=classifier,wired_model=wired_model,wireless_model=wireless_model,
         layout_threshold=layout_threshold,crop_grid=crop_grid,max_regions=max_regions,max_pixels=max_pixels,
         max_total_crop_pixels=max_total_crop_pixels,classifier_output_type=classifier_output_type,wireless_variant=wireless_variant,
         rotated_fix=rotated_fix,min_confidence=min_confidence,blank_cell_rec=blank_cell_rec,
@@ -1922,7 +1912,7 @@ def recognize_page_png(source, *, layout_model, detector, recognizer, classifier
 
 
 def _recognize_page_png(source, *, layout_model, detector, recognizer, classifier=None, wired_model=None, wireless_model=None,
-                        secondary_classifier=None, layout_threshold=0.5, crop_grid=5, max_regions=256,
+                        layout_threshold=0.5, crop_grid=5, max_regions=256,
                         max_pixels=16_000_000, max_total_crop_pixels=32_000_000, classifier_output_type=None,
                         wireless_variant="slanet-plus", rotated_fix=True, min_confidence=0.0, blank_cell_rec=True,
                         use_compare_table=False, cls_conf_threshold=0.9, text_reader=None, table_resolver=None):
@@ -1958,7 +1948,7 @@ def _recognize_page_png(source, *, layout_model, detector, recognizer, classifie
                 blocks.append(block)
                 continue
             recognition=recognize_table_auto_png(image.crop_png(crop['bounds']),classifier=classifier,wired_model=wired_model,
-                wireless_model=wireless_model,detector=detector,recognizer=recognizer,secondary_classifier=secondary_classifier,
+                wireless_model=wireless_model,detector=detector,recognizer=recognizer,
                 classifier_output_type=classifier_output_type,wireless_variant=wireless_variant,rotated_fix=rotated_fix,
                 min_confidence=min_confidence,blank_cell_rec=blank_cell_rec,use_compare_table=use_compare_table,cls_conf_threshold=cls_conf_threshold)
             geometry=json.loads(image.project_json(json.dumps(recognition,allow_nan=False),crop['bounds']))
@@ -2308,7 +2298,6 @@ def capabilities():
             "png_table_cells": True,
             "png_wired_table_ocr": True,
             "paddle_table_classification": True,
-            "qanything_table_classification": True,
             "table_classifier_consensus": True,
             "png_table_routing": True,
             "table_quality_selection": True,

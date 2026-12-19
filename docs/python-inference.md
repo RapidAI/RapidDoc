@@ -2,7 +2,27 @@
 
 以下配置适用于 `rapid-doc`。使用 `rapid-doc-rust` 时请参考 [Rust 模型配置](rust-models.md)。
 
+## 推理参数
+
+`engine_cfg` 按模型生效。Python 的五类模型共用 [engine_cfg.yaml](../rapid_doc/model/common/engine_cfg.yaml)。先加载 `onnxruntime` 公共参数，再合并 `layout`、`formula`、`table`、`ocr` 或 `orientation` 的专属参数，最后应用用户覆盖。旧拼写 `dm_ep_cfg` 仍可输入，新配置使用 `dml_ep_cfg`。表格默认使用 4 个算子内线程和 1 个算子间线程，方向模型保留 CANN 原生默认值。
+
+CUDA 和 CANN 默认使用 ONNX Runtime 的内存管理。需要限制某个模型的设备内存池时，可按字节指定 `cuda_ep_cfg.gpu_mem_limit` 或 `cann_ep_cfg.npu_mem_limit`。限额仅约束对应会话的执行提供程序内存池，进程总占用可能更高。下例只限制版面模型的 CUDA 内存池，表格和 OCR 分别设置线程数。
+
+```python
+layout_config = {"engine_cfg": {"cuda_ep_cfg.gpu_mem_limit": 8 * 1024**3}}
+table_config = {"engine_cfg": {"intra_op_num_threads": 2}}
+ocr_config = {"EngineConfig.onnxruntime.intra_op_num_threads": 2}
+```
+
+OCR 自定义 YAML 中的 `EngineConfig.onnxruntime` 仍有效，调用时传入的同名参数优先。方向模型支持 `RapidOrientation(engine_cfg={...})`。模板在进程内缓存，每个会话使用独立副本。修改默认 YAML 后需重启进程。
+
+Apple CoreML 启用后默认将编译缓存写入 `~/.cache/rapid_doc/coreml/`。可用 `EngineConfig.onnxruntime.coreml_ep_cfg.ModelCacheDirectory` 指定目录，空字符串关闭缓存。模型权重目录可以单独配置。
+
+Rust 使用原生配置和 ORT 的 CUDA 默认内存管理，不读取这份 YAML。目前 Rust 不提供 CANN 和 CoreML 后端。
+
 ## 选择设备
+
+Intel 设备可在独立环境安装 `pip install "rapid-doc[openvino]"`，设置 `RAPID_DOC_DEVICE_MODE=openvino:cpu`、`openvino:gpu` 或 `openvino:npu`。只写 `openvino` 时使用 Intel CPU 插件。保持 ONNX Runtime 引擎即可，`EngineType.OPENVINO` 同样使用插件，不再支持原生 IR 和原生性能参数。`[auto]` 不安装 OpenVINO 插件。Intel NPU 与 `npu:0` 对应的 CANN 是不同后端。方向模型在 Intel NPU 固定使用单张输入，动态 OCR 尺寸还需按硬件验证。
 
 在独立环境中安装 `rapid-doc[cpu]`、`rapid-doc[gpu]` 或 `rapid-doc[auto]` 其中一种。源码安装可在仓库根目录运行 `pip install -e ".[auto]"`，按需将 `auto` 换成 `cpu` 或 `gpu`。
 
@@ -12,9 +32,9 @@
 | Linux x64/ARM64、Windows ARM64、macOS ARM64，Python 3.11+ | ONNX Runtime 1.32.0 和 WebGPU 插件 0.6.0 |
 | Python 3.10 或其他平台 | 标准 ONNX Runtime，依赖仍须提供对应平台的包 |
 
-安装选项决定依赖，设备变量决定运行时行为。`auto` 依次检查 CUDA、DirectML、WebGPU 和 CPU，选择首个候选，按模型验证会话，初始化失败时记录原因并回退 CPU。已装 `[gpu]` 的用户无需再装 `[auto]`。如需固定使用 CPU，请设置 `RAPID_DOC_DEVICE_MODE=cpu`。
+安装选项决定依赖，设备变量决定运行时行为。`auto` 依次检查 CUDA、DirectML、WebGPU、已安装的 OpenVINO 插件（GPU 优先，其次为 CPU）和 CPU，选择首个候选，按模型验证会话，初始化失败时记录原因并回退 CPU。已装 `[gpu]` 的用户无需再装 `[auto]`。如需固定使用 CPU，请设置 `RAPID_DOC_DEVICE_MODE=cpu`。
 
-`auto` 选中 DirectML 或 WebGPU 时，用每个模型的首次实际输入与 CPU 对照。输出通过一致性检查且耗时降低超过 10% 才使用 GPU。短耗时或差距较小时会复测并取中位数。首次校准会增加时间和内存开销，选择结果缓存 30 天。设置 `RAPID_DOC_CALIBRATION=0` 可跳过校准。显式指定设备和 CUDA 不做校准。校准结束后的推理错误不会自动重试。
+`auto` 选中 DirectML、WebGPU 或 OpenVINO 时，用每个模型的首次实际输入与 CPU 对照。输出通过一致性检查且耗时降低超过 10% 才使用候选设备。短耗时或差距较小时会复测并取中位数。首次校准会增加时间和内存开销，选择结果缓存 30 天。设置 `RAPID_DOC_CALIBRATION=0` 可跳过校准。显式指定设备和 CUDA 不做校准。校准结束后的推理错误不会自动重试。
 
 可显式指定 `cpu`、`cuda:0`、`dml:0`、`webgpu` 或 `npu:0`。显式指定的 GPU 初始化失败会报错。需要单独选择发行包时可用 `[directml]` 或 `[webgpu]`。DirectML、CPU、CUDA 发行包共用导入名，请勿混装。WebGPU 在 Linux 需要 Vulkan 和显卡驱动，在 Windows 需满足 [D3D12 要求](https://pypi.org/project/onnxruntime-ep-webgpu/)。
 

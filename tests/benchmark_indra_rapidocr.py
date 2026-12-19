@@ -12,7 +12,8 @@ import fitz
 import numpy as np
 from rapidfuzz.distance import Levenshtein
 import indra_ocr
-from rapidocr import RapidOCR, EngineType
+from rapid_doc.model.common.registry import model_path
+from rapid_doc.model.ocr.runtime import RapidOCR, EngineType, __version__ as ocr_version
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'output-ocr-benchmark'
@@ -29,17 +30,17 @@ def main():
     args = parser.parse_args()
     if args.fixed_det:
         OUT = ROOT / 'output-ocr-benchmark-fixed'
-        from rapidocr.ch_ppocr_det import TextDetector
-        from rapidocr.ch_ppocr_det.utils import DetPreProcess
-        TextDetector.get_preprocess = lambda self, max_wh: DetPreProcess(
+        from rapid_doc.model.ocr.runtime.ch_ppocr_det import TextDetector
+        from rapid_doc.model.ocr.runtime.ch_ppocr_det.utils import DetPreProcess
+        TextDetector.get_preprocess = lambda self, max_wh=None: DetPreProcess(
             self.limit_side_len, self.limit_type, self.mean, self.std)
     OUT.mkdir(exist_ok=True)
     params = {
         'Global.use_cls': False,
         'Det.engine_type': EngineType.ONNXRUNTIME,
         'Rec.engine_type': EngineType.ONNXRUNTIME,
-        'Det.model_path': str(ROOT / 'rapid_doc/resources/PP-OCRv6_det_small.onnx'),
-        'Rec.model_path': str(ROOT / 'rapid_doc/resources/PP-OCRv6_rec_small.onnx'),
+        'Det.model_path': str(model_path("det")),
+        'Rec.model_path': str(model_path("rec")),
         'EngineConfig.onnxruntime.intra_op_num_threads': 4,
         'EngineConfig.onnxruntime.inter_op_num_threads': 1,
         'EngineConfig.onnxruntime.use_cuda': False,
@@ -127,7 +128,7 @@ def main():
                for k,v in [('indra',ipred),('rapidocr_small',rpred)]}}
         accuracy.append(row)
     (OUT/'line_accuracy.json').write_text(json.dumps(accuracy,ensure_ascii=False,indent=2),encoding='utf-8')
-    summary = {'versions':{p:importlib.metadata.version(p) for p in ['indra-ocr','rapidocr','onnxruntime']},
+    summary = {'versions':{p:importlib.metadata.version(p) for p in ['indra-ocr','onnxruntime']} | {'rapidocr': ocr_version},
                'threads':4,'dpi':200,'fixed_detection_960':args.fixed_det,'repeats':3,'pages':len(pages),'reference_lines':len(crops),
                'reference_chars':sum(r['chars'] for r in accuracy),'math':False,
                'model_load_seconds':{'indra':indra_load,'rapidocr_small':rapid_load},

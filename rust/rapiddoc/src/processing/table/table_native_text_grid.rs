@@ -1,4 +1,5 @@
 //! 旧text_grid.py少线/无线/key-value候选，普通JSON页面原语与NativeTableText输入。
+use crate::processing::metrics::finite_median as median;
 use super::{
     table_native_candidate,
     table_native_text::{Row, Text},
@@ -8,15 +9,7 @@ use crate::legacy_page::{invalid, limit, validate_tree, Work};
 use rapiddoc_core::Error;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
-fn median(mut a: Vec<f64>) -> f64 {
-    a.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let m = a.len() / 2;
-    if a.len() % 2 == 1 {
-        a[m]
-    } else {
-        (a[m - 1] + a[m]) / 2.
-    }
-}
+
 fn column_count(text: &Text) -> Option<usize> {
     let mut counts = BTreeMap::new();
     for r in &text.rows {

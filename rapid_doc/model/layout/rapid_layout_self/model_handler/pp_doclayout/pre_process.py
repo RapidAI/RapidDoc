@@ -3,7 +3,7 @@ from typing import Optional, Tuple, Union
 
 import cv2
 import numpy as np
-from ..utils import ModelType
+from ...utils.typings import ModelType
 
 InputType = Union[str, np.ndarray, bytes, Path]
 

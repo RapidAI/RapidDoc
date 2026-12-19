@@ -141,7 +141,6 @@ route = json.loads((root / "build/migration/legacy-table-routing.json").read_tex
 cm = route["classifiers"]
 wired = OnnxSession(runtime, root / route["unet_model"], route["unet_sha256"])
 classifier = OnnxSession(runtime, root / cm["model"], cm["sha256"])
-secondary = OnnxSession(runtime, root / cm["qmodel"], cm["qsha256"])
 for profile, options in [
     ("unet", dict(table_variant="unet", table_model=wired)),
     (
@@ -150,7 +149,6 @@ for profile, options in [
             table_variant="unet-slanet-plus",
             wired_model=wired,
             classifier=classifier,
-            secondary_classifier=secondary,
         ),
     ),
 ]:

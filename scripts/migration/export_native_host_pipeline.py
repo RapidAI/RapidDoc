@@ -18,7 +18,7 @@ def main(samples=False):
     batch=importlib.import_module('rapid_doc.backend.pipeline.batch_analyze')
     from rapid_doc.model.table.rapid_table import RapidTableModel
     from rapid_doc.model.table.rapid_table_self import RapidTable,RapidTableInput,ModelType,EngineType
-    from rapidocr.ch_ppocr_det.utils import DBPostProcess
+    from rapid_doc.model.ocr.runtime.ch_ppocr_det.utils import DBPostProcess
     analyze=importlib.import_module('rapid_doc.backend.pipeline.analyze_utils')
     middle=importlib.import_module('rapid_doc.backend.pipeline.model_json_to_middle_json')
     render=importlib.import_module('rapid_doc.backend.pipeline.pipeline_middle_json_mkcontent')

@@ -1,4 +1,7 @@
 //! 旧无文字矢量图体和小栅格判定；按旧增量合并次序返回独立候选。
+use crate::processing::metrics::sort_work_factor as log;
+use crate::processing::path_graphics::box_distance as distance;
+use crate::processing::metrics::finite_median as median;
 use super::path_graphics::{
     area, array, bbox, integer, num, overlap_first, overlap_smaller, union, Box4,
 };
@@ -13,21 +16,7 @@ fn boolean(v: &Value, k: &str) -> Result<bool, Error> {
     v.get(k)
         .map_or(Ok(false), |v| v.as_bool().ok_or_else(invalid))
 }
-fn median(mut v: Vec<f64>) -> f64 {
-    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let n = v.len();
-    if n % 2 == 1 {
-        v[n / 2]
-    } else {
-        (v[n / 2 - 1] + v[n / 2]) / 2.
-    }
-}
-fn distance(a: &Box4, b: &Box4) -> f64 {
-    rapiddoc_pdf::legacy_vectors::hypot(
-        (a.n[0] - b.n[2]).max(b.n[0] - a.n[2]).max(0.),
-        (a.n[1] - b.n[3]).max(b.n[1] - a.n[3]).max(0.),
-    )
-}
+
 struct Path {
     b: Box4,
     segments: i64,
@@ -216,13 +205,6 @@ pub(super) fn detect_source(source: &Value, v: &Value, work: &mut Work) -> Resul
         return Err(limit());
     }
     Ok(out)
-}
-fn log(n: usize) -> usize {
-    if n < 2 {
-        1
-    } else {
-        usize::BITS as usize - (n - 1).leading_zeros() as usize + 1
-    }
 }
 #[cfg(test)]
 mod tests {

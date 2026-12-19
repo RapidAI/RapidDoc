@@ -202,10 +202,6 @@ pub(super) fn content(
         .join("\n");
     Ok(crate::legacy_model::code_containers::text::sanitize(&text))
 }
-#[cfg(test)]
-pub(super) fn forms(v: &Value, w: &mut Work) -> Result<Value, Error> {
-    forms_owned(v.clone(), w)
-}
 pub(super) fn forms_owned(mut v: Value, w: &mut Work) -> Result<Value, Error> {
     let mut source = v["source"].take();
     let sz = size(&source["page_size"])?;

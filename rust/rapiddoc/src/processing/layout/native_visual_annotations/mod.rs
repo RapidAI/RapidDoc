@@ -17,6 +17,7 @@ pub(super) fn recover_with_work(
 ) -> Result<(), Error> {
     bands::recover(bs, rules, w)
 }
+use crate::processing::path_graphics::axis_overlap_ratio as axis;
 use super::{
     native_marginals::local,
     page_containers::{coerce, combined, median, optional, size, strong_caption},
@@ -109,14 +110,6 @@ fn cx(b: &Box4) -> f64 {
 }
 fn cy(b: &Box4) -> f64 {
     (b.n[1] + b.n[3]) * 0.5
-}
-fn axis(a: &Box4, b: &Box4, k: usize) -> f64 {
-    let min = (a.n[k + 2] - a.n[k]).min(b.n[k + 2] - b.n[k]);
-    if min > 0. {
-        (a.n[k + 2].min(b.n[k + 2]) - a.n[k].max(b.n[k])).max(0.) / min
-    } else {
-        0.
-    }
 }
 fn regex(t: &str) -> regex::Regex {
     static R: std::sync::OnceLock<std::sync::Mutex<BTreeMap<String, regex::Regex>>> =

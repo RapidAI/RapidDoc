@@ -1,4 +1,5 @@
 //! 旧多列闭合网格证明；图形跨有字物理列/带且覆盖充分时才排除。
+use crate::processing::metrics::sort_work_factor as log;
 use super::path_graphics::{area, array, bbox, integer, num, overlap_first, overlap_smaller, union, Box4};
 use super::table_native_candidate::sum;
 use crate::legacy_page::{invalid, limit, validate_tree, Work};
@@ -524,13 +525,6 @@ pub fn inspect(v: &Value) -> Result<Value, Error> {
         return Err(limit());
     }
     Ok(out)
-}
-fn log(n: usize) -> usize {
-    if n < 2 {
-        1
-    } else {
-        usize::BITS as usize - (n - 1).leading_zeros() as usize + 1
-    }
 }
 
 #[cfg(test)]

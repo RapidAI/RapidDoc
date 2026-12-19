@@ -24,7 +24,7 @@ def main():
     source = ROOT/'rapid_doc/model/ocr'
     reference = dict(opencv=cv2.__version__, numpy=np.__version__,
                      sources={name: hashlib.sha256((source/name).read_bytes()).hexdigest()
-                              for name in ['seal_crop.py', 'seal_det_warp.py', 'ocr_patch.py']},
+                              for name in ['seal_crop.py', 'seal_det_warp.py', 'runtime/ch_ppocr_det/utils.py']},
                      width=pixels.shape[1], height=pixels.shape[0], cases=[])
     cropper = CropByPolys(det_box_type='poly')
     original = warp.Homography

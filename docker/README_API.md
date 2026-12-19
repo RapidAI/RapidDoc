@@ -71,7 +71,7 @@ uvicorn app:app --host 0.0.0.0 --port 8888
 - `formula_enable`: 是否启用公式解析（默认: `true`）
 - `table_enable`: 是否启用表格解析（默认: `true`）
 
-- `layout_config`: 版面识别配置json字符串（默认: `{}`，枚举类型使用字符串会自动映射，如"OCRVersion.PPOCRV5"）
+- `layout_config`: 版面识别配置json字符串（默认: `{}`，枚举类型使用字符串会自动映射，如"LayoutModelType.PP_DOCLAYOUTV4"）
 - `ocr_config`: OCR识别配置json字符串（默认: `{}`）
 - `formula_config`: 公式识别配置json字符串（默认: `{}`）
 - `table_config`: 表格识别配置json字符串（默认: `{}`）

@@ -1,4 +1,5 @@
 //! 旧sparse_hybrid：物理线/矩形与文字对齐融合，给定页面原语，不读取PDF。
+use crate::processing::metrics::finite_median as median;
 use super::{
     table_native_candidate, table_native_sparse as sparse,
     table_native_text::Text,
@@ -40,15 +41,7 @@ fn unique(mut values: Vec<f64>) -> Vec<f64> {
     values.dedup();
     values
 }
-fn median(mut values: Vec<f64>) -> f64 {
-    values.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let m = values.len() / 2;
-    if values.len() % 2 == 1 {
-        values[m]
-    } else {
-        (values[m - 1] + values[m]) / 2.
-    }
-}
+
 fn coverage(intervals: Vec<(f64, f64)>, start: f64, end: f64) -> Result<f64, Error> {
     if end <= start {
         Ok(0.)

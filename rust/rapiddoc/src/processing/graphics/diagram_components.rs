@@ -1,4 +1,6 @@
 //! 旧复杂路径 diagram 完整链：真实表格屏障、正文拒绝及时间轴认领。
+use crate::processing::path_graphics::box_distance as distance;
+use crate::processing::metrics::finite_median as median;
 use super::path_graphics::{
     area, array, bbox, integer, num, overlap_first, overlap_smaller, union, Box4,
 };
@@ -14,21 +16,7 @@ fn boolean(v: &Value, k: &str) -> Result<bool, Error> {
     v.get(k)
         .map_or(Ok(false), |v| v.as_bool().ok_or_else(invalid))
 }
-fn median(mut v: Vec<f64>) -> f64 {
-    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let n = v.len();
-    if n % 2 == 1 {
-        v[n / 2]
-    } else {
-        (v[n / 2 - 1] + v[n / 2]) / 2.
-    }
-}
-fn distance(a: &Box4, b: &Box4) -> f64 {
-    rapiddoc_pdf::legacy_vectors::hypot(
-        (a.n[0] - b.n[2]).max(b.n[0] - a.n[2]).max(0.),
-        (a.n[1] - b.n[3]).max(b.n[1] - a.n[3]).max(0.),
-    )
-}
+
 fn combined(boxes: impl IntoIterator<Item = Box4>) -> Result<Box4, Error> {
     let mut it = boxes.into_iter();
     let mut b = it.next().ok_or_else(invalid)?;

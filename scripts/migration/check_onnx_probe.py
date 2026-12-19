@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 import numpy as np
 import onnxruntime as ort
+from common import fixture_model
 from common import ROOT, digest, write_json
 
 
@@ -16,9 +17,8 @@ def main():
     parser.add_argument("--runtime", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=ROOT / "build/onnx-probe-report.json")
     args = parser.parse_args()
-    models = ["rapid_doc/model/table/rapid_table_self/models/q_cls.onnx",
-              "rapid_doc/model/table/rapid_table_self/models/paddle_cls.onnx",
-              "rapid_doc/resources/rapid_orientation.onnx"]
+    models = ["rapid_doc/model/table/rapid_table_self/models/paddle_cls.onnx",
+              fixture_model("orientation").relative_to(ROOT).as_posix()]
     output = []
     for relative in models:
         model = ROOT / relative

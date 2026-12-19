@@ -15,7 +15,7 @@ def _load_s3_client_dependencies():
     return boto3, Config
 
 
-class S3Reader(IOReader):
+class _S3Client:
     def __init__(
         self,
         bucket: str,
@@ -24,7 +24,7 @@ class S3Reader(IOReader):
         endpoint_url: str,
         addressing_style: str = 'auto',
     ):
-        """s3 reader client.
+        """Initialize the shared S3 client configuration.
 
         Args:
             bucket (str): bucket name
@@ -49,6 +49,8 @@ class S3Reader(IOReader):
             ),
         )
 
+
+class S3Reader(_S3Client, IOReader):
     def read(self, key: str) -> bytes:
         """Read the file.
 
@@ -83,40 +85,7 @@ class S3Reader(IOReader):
         return res['Body'].read()
 
 
-class S3Writer(IOWriter):
-    def __init__(
-        self,
-        bucket: str,
-        ak: str,
-        sk: str,
-        endpoint_url: str,
-        addressing_style: str = 'auto',
-    ):
-        """s3 reader client.
-
-        Args:
-            bucket (str): bucket name
-            ak (str): access key
-            sk (str): secret key
-            endpoint_url (str): endpoint url of s3
-            addressing_style (str, optional): Defaults to 'auto'. Other valid options here are 'path' and 'virtual'
-            refer to https://boto3.amazonaws.com/v1/documentation/api/1.9.42/guide/s3.html
-        """
-        boto3, Config = _load_s3_client_dependencies()
-        self._bucket = bucket
-        self._ak = ak
-        self._sk = sk
-        self._s3_client = boto3.client(
-            service_name='s3',
-            aws_access_key_id=ak,
-            aws_secret_access_key=sk,
-            endpoint_url=endpoint_url,
-            config=Config(
-                s3={'addressing_style': addressing_style},
-                retries={'max_attempts': 5, 'mode': 'standard'},
-            ),
-        )
-
+class S3Writer(_S3Client, IOWriter):
     def write(self, key: str, data: bytes):
         """Write file with data.
 

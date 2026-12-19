@@ -57,6 +57,7 @@ For the native Python package `rapid-doc`, choose one installation option in a f
 | --- | --- |
 | CPU | `pip install "rapid-doc[cpu]"` |
 | NVIDIA CUDA | `pip install "rapid-doc[gpu]"` |
+| Intel OpenVINO EP (Python) | `pip install "rapid-doc[openvino]"` |
 | Automatic device selection | `pip install "rapid-doc[auto]"` |
 
 CPU, CUDA and DirectML packages share the `onnxruntime` import. Install one per environment. For NVIDIA GPUs, check the [CUDA and cuDNN requirements](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements).
@@ -99,7 +100,7 @@ Replace `auto` with `cpu` or `gpu` as needed. Run the examples from the reposito
 
 ## Device selection and GPU acceleration
 
-The native Python engine checks CUDA, DirectML, WebGPU and CPU in that order. In auto mode, it compares DirectML or WebGPU output and latency with CPU on first use and caches the decision per model. Rust SDKs default to CPU.
+The native Python engine checks CUDA, DirectML, WebGPU, an installed OpenVINO plugin (GPU then CPU), and CPU in that order. In auto mode, it compares DirectML, WebGPU or OpenVINO output and latency with CPU on first use and caches the decision per model. Rust SDKs default to CPU.
 
 To select a device, set `RAPID_DOC_DEVICE_MODE` before importing `rapid_doc`. This example selects the first NVIDIA GPU.
 
@@ -114,6 +115,21 @@ engine = RapidDoc()
 ```
 
 Other device options include `cpu`, `dml:0` and `webgpu`. See [Python inference settings](docs/python-inference.md) for platform support and calibration.
+
+## Standalone image models
+
+Use `RapidOCR`, `RapidLayout`, `RapidTable`, `RapidFormula`, `RapidSeal` or `RapidOrientation` from `rapid_doc` or `rapid_doc_rust`. A list of images returns a list of results in input order. OCR uses XYCut++ by default. Pass `reading_order=False` to preserve engine order.
+
+```python
+from rapid_doc import RapidOCR
+
+result = RapidOCR()("demo/images/columns.png")
+result.to_text("ocr.txt")
+result.to_json("ocr.json")
+result.vis("ocr.png")  # Use ocr.svg with rapid_doc_rust.
+```
+
+Run `python demo/demo_models.py` from the repository root to try [all six examples](demo/demo_models.py) with the [included images](demo/images). Results go to `demo/output/models/`. See the [image model SDK guide (Chinese)](docs/image-models.md) for configuration and result fields.
 
 ## PDF models and parsing modes
 
@@ -142,19 +158,21 @@ result = parser("document.pdf", output_dir="output")
 
 ## Model downloads and deployment
 
-For offline use, download the models in advance and point `RAPID_MODELS_DIR` to the local model directory. The Docker image runs the native Python engine and can serve requests through FastAPI.
+Python and Rust share `~/.cache/rapid_doc/models` by default. For offline use, set `RAPID_MODELS_DIR`, run `python -m rapid_doc.utils.models_download_utils` while online, then copy the directory to the target machine. Docker prefetches models during the build.
+
+To use the OpenVINO plugin with the default Python ONNX Runtime engine, set `RAPID_DOC_DEVICE_MODE` to `openvino:cpu`, `openvino:gpu` or `openvino:npu`. The plugin requires ONNX Runtime 1.23 or later. GPU and NPU support depends on the model and driver. Dynamic OCR shapes may be unsupported on NPU. The `auto` extra does not install the plugin. NPU requires explicit selection. `EngineType.OPENVINO` uses the ONNX Runtime plugin and accepts ONNX models only.
 
 - Downloads · [RapidDoc](https://www.modelscope.cn/models/RapidAI/RapidDoc) · [RapidOCR](https://www.modelscope.cn/models/RapidAI/RapidOCR) · [RapidTable](https://www.modelscope.cn/models/RapidAI/RapidTable)
 - Deployment · [Docker](docker/README.md) · [FastAPI](docker/README_API.md) · [Docker Hub](https://hub.docker.com/r/hzkitty/rapid-doc)
 
 ## Benchmark
 
-OmniDocBench v1.6, all 1,651 PDF pages on one RTX 4090. Parsing time excludes scoring.
+OmniDocBench v1.6 scores for all 1,651 PDF pages use the official notebook metrics. Both runs shared one RTX 4090. See the evaluation details for timings and test conditions.
 
-| Engine | Overall ↑ | Text edit ↓ | Formula CDM ↑ | Table TEDS ↑ | TEDS-S ↑ | Reading order edit ↓ | Parsing time |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Rust | **93.509** | 0.046 | 95.051 | 90.047 | 95.027 | 0.126 | 1,304.78 s |
-| Python | **93.379** | 0.046 | 94.816 | 89.940 | 95.027 | 0.126 | 1,724.30 s |
+| Engine | Overall↑ | TextEdit↓ | FormulaCDM↑ | TableTEDS↑ | TableTEDS-S↑ | Read OrderEdit↓ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rust | **93.5089** | 0.04572 | 95.0511 | 90.0474 | 95.0271 | 0.12650 |
+| Python | **93.4675** | 0.04589 | 95.0511 | 89.9402 | 95.0272 | 0.12634 |
 
 [Evaluation details](evaluation/omnidocbench/README.md#v4--lynxtsr-全量评测) · [Full comparison](evaluation/omnidocbench/comparison.md) · [AnyDoc / pdf-inspector](docs/benchmarks/firecrawl.md)
 

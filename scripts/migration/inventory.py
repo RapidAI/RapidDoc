@@ -29,7 +29,7 @@ def inventory():
                 for name, config in (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).items():
                     model_catalog.append({"name": name, "source": path.relative_to(ROOT).as_posix(),
                                           "declared_config": config,
-                                          "scope": "excluded" if "unitable" in name.lower() else "parity-candidate",
+                                          "scope": "parity-candidate",
                                           "validation": "Not loaded; license and tensor contract pending"})
     upstream = (ROOT / "rapid_doc/_vendor/docvortex_core/UPSTREAM.md").read_text(encoding="utf-8")
     missing = sorted({name for name in re.findall(r"`((?:docs|tests)/[^`]+)`", upstream) if not (ROOT / name).exists()})
@@ -38,7 +38,7 @@ def inventory():
     return {"environment": environment(), "api": contracts, "api_source_sha256": digest(source.read_bytes()),
             "resources": resources, "model_catalog": model_catalog, "missing_references": missing,
             "scope": {"parity": ["Python API (captured signatures)", "native PDF", "six Office formats", "ONNX CPU/CUDA"],
-                      "excluded": ["VLM", "UniTable torch", "PyTorch runtime", "OpenVINO backend", "Paddle backend"],
+                      "excluded": ["VLM", "OpenVINO backend", "Paddle backend"],
                       "deferred": ["CANN", "DirectML", "Node.js", "Java", "Go", "C ABI"]},
             "model_inventory_scope": "Repository only; external caches and tensor contracts pending"}
 

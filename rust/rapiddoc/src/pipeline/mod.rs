@@ -22,6 +22,7 @@ mod table_evidence;
 mod tables;
 mod table_recovery;
 mod table_formula;
+mod schedule;
 type Images = BTreeMap<String, Arc<Vec<u8>>>;
 #[derive(Default, Clone)]
 struct Timings(BTreeMap<&'static str, (std::time::Duration, usize)>);
@@ -70,6 +71,7 @@ pub struct Request {
     pub native_text: bool,
     pub auto_classify: bool,
     pub formula_enabled: bool,
+    pub pipeline_parallel: bool,
     pub formula_batch_size: usize,
     pub table_enabled: bool,
     pub table_formula_enabled: bool,
@@ -120,6 +122,7 @@ impl Default for Request {
             native_text: true,
             auto_classify: false,
             formula_enabled: true,
+            pipeline_parallel: false,
             formula_batch_size: 1,
             table_enabled: true,
             table_formula_enabled: true,
@@ -276,6 +279,32 @@ pub(super) fn error(message: impl ToString) -> Error {
         message: message.to_string(),
     }
 }
+fn transfer_page_data(request: &mut Value, mut plan: Value, facts: Option<Value>) {
+    if let Some(model) = plan.get_mut("model") {
+        request["model"] = model.take();
+    }
+    if let Some(facts) = facts {
+        request["native_page"] = facts;
+    }
+}
+
+#[test]
+fn page_transfer_preserves_nested_values_and_reuses_buffers() {
+    let plan = json!({"model": {"layout_dets": [{"text": "hello", "score": -0.0}]}});
+    let facts = json!({"size": [10.5, 20.0], "lines": ["sample"]});
+    let expected = json!({"model": plan["model"], "native_page": facts});
+    let objects = plan["model"]["layout_dets"].as_array().unwrap().as_ptr();
+    let lines = facts["lines"].as_array().unwrap().as_ptr();
+    let mut request = json!({"model": null});
+    transfer_page_data(&mut request, plan, Some(facts));
+    assert_eq!(request, expected);
+    assert_eq!(request["model"]["layout_dets"].as_array().unwrap().as_ptr(), objects);
+    assert_eq!(request["native_page"]["lines"].as_array().unwrap().as_ptr(), lines);
+    let mut empty = json!({"model": null});
+    transfer_page_data(&mut empty, json!({}), None);
+    assert_eq!(empty, json!({"model": null}));
+}
+
 pub(super) fn value<T: Serialize>(v: &T) -> Result<Value, Error> {
     serde_json::to_value(v).map_err(error)
 }
@@ -784,7 +813,7 @@ impl Engine {
                     orientation_label,
                     layout_rotated,
                     rule_layout,
-                    plan: json!({"model":model}),
+                    plan: Value::Object([("model".into(), model)].into_iter().collect()),
                     formula_pixels: BTreeMap::new(),
                     formula_numbers: BTreeMap::new(),
                     formula_prose,
@@ -826,12 +855,16 @@ impl Engine {
             if formula_total > 0 {
                 progress(Progress::items("formula", 0, formula_total).elapsed(0.))?;
             }
-            for group in pages.chunks_mut(formula_window) {
+            let parallel = r.pipeline_parallel && pages.len() > formula_window;
+            let worker = parallel.then(|| self.clone());
+            let mut prepare = |group: &mut [Page], resolve: &mut Resolver<'_>| -> Result<(), Error> {
                 for page in group.iter_mut() {
                     let index = page.index;
                     let phase_started = std::time::Instant::now();
+                    page.plan["page_index"] = json!(index);
+                    page.plan["formula_bbox_expand_px"] = json!(2);
                     let mut crop = crate::legacy_model::crops::prepare_impl(
-                        &json!({"model":page.plan["model"],"page_index":index,"formula_bbox_expand_px":2}),
+                        &page.plan,
                         &page.image.png,
                         page.rendered_pixels.as_ref(),
                         true,
@@ -949,13 +982,24 @@ impl Engine {
                         0
                     },
                 );
+                Ok(())
+            };
+            if let Some(worker) = worker {
+                let detected = schedule::overlap(worker, &mut pages, formula_window, r, resolve, prepare)?;
+                for (stage, (duration, count)) in detected.0 {
+                    let entry = timings.0.entry(stage).or_default();
+                    entry.0 += duration;
+                    entry.1 += count;
+                }
+            } else {
+                for group in pages.chunks_mut(formula_window) {
+                    prepare(group, resolve)?;
+                }
             }
             let mut recognition_memory = RecognitionMemory::default();
             progress(Progress::items("ocr_detection", 0, pages.len()).elapsed(0.))?;
             for page in &mut pages {
                 let index = page.index;
-                let phase_started = std::time::Instant::now();
-                let loading = self.models.initialization_time();
                 progress(Progress {
                     completed: None,
                     elapsed_seconds: None,
@@ -964,13 +1008,9 @@ impl Engine {
                     page_index: Some(index),
                     detail: None,
                 })?;
-                self.prepare_ocr(page, r, resolve, &mut timings, &mut recognition_memory)?;
-                timings.phase(
-                    "ocr_detection_and_crops",
-                    phase_started,
-                    self.models.initialization_time() - loading,
-                    array(&page.plan["detect"])?.len(),
-                );
+                if !parallel {
+                    self.detect_page(page, r, resolve, &mut timings, &mut recognition_memory)?;
+                }
                 progress(
                     Progress::items("ocr_detection", index - first + 1, last - first)
                         .elapsed(timings.since(&batch_base, "ocr_detection_and_crops")),
@@ -1176,11 +1216,17 @@ impl Engine {
                     &format!("page-{:03}-model.json", page.index),
                     &page.plan["model"],
                 )?;
-                let mut q = json!({"model":page.plan["model"],"page_width":page.facts["size"][0],"page_height":page.facts["size"][1],"page_index":page.index,"scale":page.image.scale,"formula_enabled":r.formula_enabled});
-                q["preserve_v4_regions"] = json!(!page.rule_layout && r.layout_model_type == "pp_doclayoutv4");
-                if page.native_text {
-                    q["native_page"] = page.facts.clone();
-                }
+                let mut q = json!({
+                    "model": null,
+                    "page_width": page.facts["size"][0],
+                    "page_height": page.facts["size"][1],
+                    "page_index": page.index,
+                    "scale": page.image.scale,
+                    "formula_enabled": r.formula_enabled,
+                    "preserve_v4_regions": !page.rule_layout && r.layout_model_type == "pp_doclayoutv4",
+                });
+                // Last use of both trees. Keep just the dimensions for empty pages.
+                transfer_page_data(&mut q, page.plan, page.native_text.then_some(page.facts));
                 let output = crate::legacy_page::assets::assemble_rendered(
                     &q,
                     &page.image.png,
@@ -1210,7 +1256,19 @@ impl Engine {
                         return Err(error("Duplicate post-OCR crop"));
                     }
                 }
-                assembled.push(if output.page.is_null(){json!({"preproc_blocks":[],"page_idx":page.index,"page_size":[page.facts["size"][0].as_f64().unwrap()as i64,page.facts["size"][1].as_f64().unwrap()as i64],"discarded_blocks":[]})}else{output.page});
+                assembled.push(if output.page.is_null() {
+                    json!({
+                        "preproc_blocks": [],
+                        "page_idx": page.index,
+                        "page_size": [
+                            q["page_width"].as_f64().unwrap() as i64,
+                            q["page_height"].as_f64().unwrap() as i64,
+                        ],
+                        "discarded_blocks": [],
+                    })
+                } else {
+                    output.page
+                });
                 ocr_pages.push(!page.native_text);
                 timings.add("assemble", phase_started, 1);
                 progress(
@@ -1227,14 +1285,17 @@ impl Engine {
                 detail: None,
             })?;
             let phase_started = std::time::Instant::now();
-            let finalized = self.finalize(json!(assembled), &ocr_pages, post_images, resolve)?;
-            timings.add("finalize", phase_started, array(&finalized)?.len());
-            all_pages.extend(array(&finalized)?.iter().cloned());
+            let finalized = self.finalize(Value::Array(assembled), &ocr_pages, post_images, resolve)?;
+            let Value::Array(batch) = finalized else {
+                return Err(error("Expected pipeline array"));
+            };
+            timings.add("finalize", phase_started, batch.len());
+            all_pages.extend(batch);
         }
         for (i, page) in all_pages.iter_mut().enumerate() {
             page["page_idx"] = json!(i);
         }
-        let mut pages = json!(all_pages);
+        let mut pages = Value::Array(all_pages);
         if range.len() > r.window {
             pages = crate::legacy_paragraphs::split(&pages)?;
         }
@@ -1242,7 +1303,8 @@ impl Engine {
         for (index, (size, turns)) in layout_rotations {
             orientation::restore_page(&mut pages[index - range.start], size, turns);
         }
-        let initialized = self.models.initialization_time() - initialization_base;
+        let initialized = self.models.initialization_time() - initialization_base
+            + timings.duration("model_initialization");
         if !initialized.is_zero() {
             timings.0.insert("model_initialization", (initialized, 1));
         }
@@ -1264,9 +1326,12 @@ impl Engine {
                 )),
             })?;
         }
-        let mut metadata = json!({"source_page_count":count,"page_range":[range.start,range.end],"pages":pages,"native_table_routes":native_routes,"native_layout_routes":layout_routes,"timings":timings.rows()});
+        let mut metadata = json!({"source_page_count":count,"page_range":[range.start,range.end],"pages":null,"native_table_routes":null,"native_layout_routes":null,"timings":timings.rows()});
+        metadata["pages"] = pages;
+        metadata["native_table_routes"] = Value::Array(native_routes);
+        metadata["native_layout_routes"] = Value::Array(layout_routes);
         if r.auto_classify && mappings.is_some() {
-            metadata["page_text_routes"] = json!(text_routes);
+            metadata["page_text_routes"] = Value::Array(text_routes);
         }
         Ok(Output { metadata, assets })
     }

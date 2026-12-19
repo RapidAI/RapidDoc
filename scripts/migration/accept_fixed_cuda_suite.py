@@ -111,7 +111,7 @@ def main():
                     locked_files=locked_files,
                     model_catalog={role: item['sha256'] for role, item in model_catalog.items()},
                     packages={name: importlib.metadata.version(name) for name in
-                        ['onnxruntime-gpu', 'onnx', 'numpy', 'rapidocr', 'pypdfium2', 'pdftext']},
+                        ['onnxruntime-gpu', 'onnx', 'numpy', 'pypdfium2', 'pdftext']},
                     environment={key: os.environ.get(key) for key in
                         ['RAPID_MODELS_DIR', 'PYTHONPATH', 'RAPID_DOC_DEVICE_MODE', 'MINERU_DEVICE_MODE',
                          'RAPIDDOC_GEOS_LIBRARY', 'RAPIDDOC_PDFIUM_LIBRARY', 'XDG_CACHE_HOME']},

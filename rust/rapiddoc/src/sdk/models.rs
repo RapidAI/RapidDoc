@@ -99,6 +99,9 @@ fn variant(name: &str) -> Result<&'static str, Error> {
 
 impl ModelPlan {
     pub fn new(c: &Config) -> Result<Self, Error> {
+        if c.max_workers == 0 {
+            return Err(invalid("max_workers must be positive"));
+        }
         if c.cpu_dynamic_block_base
             .is_some_and(|n| n > i32::MAX as usize)
         {
@@ -158,7 +161,7 @@ impl ModelPlan {
         ) {
             return Err(unsupported("Unsupported rule_table_engine"));
         }
-        if text(t, "cls.model_type", "paddle_q_cls") != "paddle_q_cls" {
+        if text(t, "cls.model_type", "paddle_cls") != "paddle_cls" {
             return Err(unsupported("Unsupported table classifier"));
         }
         for key in ["Det.engine_type", "Rec.engine_type"] {
@@ -248,7 +251,6 @@ impl ModelPlan {
                 t,
             ),
             ("classifier", "classifier", t),
-            ("secondary_classifier", "secondary_classifier", t),
             ("wired_model", "wired", t),
         ];
         for (name, role, config) in definitions {
@@ -266,6 +268,9 @@ impl ModelPlan {
                 m.optimize = false;
             }
             let m = models.get_mut("formula_model").unwrap();
+            if formula == "rapid_formula_m" && m.device == "dml" {
+                m.device = "cpu".into();
+            }
             m.path = option_path(f, "model_dir_or_path");
             if f.get("model_type").is_some_and(Value::is_string) {
                 m.model_id = formula.into();
@@ -370,7 +375,7 @@ impl ModelPlan {
                 std::iter::once(r.table_variant.as_str()).chain(r.fallback_table_variant.as_deref())
             {
                 if variant.starts_with("unet-") {
-                    roles.extend(["classifier", "secondary_classifier", "wired_model"]);
+                    roles.extend(["classifier", "wired_model"]);
                 }
             }
             if r.fallback_table_variant.is_some() {

@@ -34,8 +34,11 @@ def install_gpu_sessions(engine, device):
             continue
         # Reuse RapidOCR's original session for CPU comparisons and fallback.
         original = base.session
+        options = cfg.get("engine_cfg") or {}
+        if options.get("use_coreml") and "CoreMLExecutionProvider" in original.get_providers():
+            continue
         session = create_model_session(
-            cfg.model_path, original.get_session_options, device=device, cpu_session=original,
+            cfg.model_path, original.get_session_options, cfg=options, device=device, cpu_session=original,
         )
         if device == "auto" and selected == "dml" and task == "Rec" and session is not original:
             from rapid_doc.backend.ort_calibration import calibration_enabled

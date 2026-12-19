@@ -200,3 +200,19 @@ def test_formula_split_failure_respects_device(requested, fallback, monkeypatch,
         create.assert_called_once()
         assert create.call_args.args == (path,)
         assert create.call_args.kwargs["device"] == fallback
+
+
+@pytest.mark.parametrize("devices,expected", [
+    (["NPU"], "cpu"),
+    (["NPU", "CPU"], "openvino:cpu"),
+    (["CPU", "GPU"], "openvino:gpu"),
+])
+def test_auto_openvino_devices(monkeypatch, devices, expected):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(rt.ort, "get_available_providers", lambda: [rt.CPU])
+    monkeypatch.setattr(rt.importlib.util, "find_spec", lambda name: object() if name.endswith("openvino") else None)
+    monkeypatch.setattr(rt.ort, "OrtHardwareDeviceType", SimpleNamespace(GPU="GPU", CPU="CPU"), raising=False)
+    eps = [SimpleNamespace(device=SimpleNamespace(type=d)) for d in devices]
+    monkeypatch.setattr(rt, "_openvino_devices", lambda: ("OpenVINOExecutionProvider", eps))
+    assert rt.auto_device() == expected

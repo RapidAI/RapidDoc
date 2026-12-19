@@ -81,8 +81,6 @@ pub mod seal;
 mod shared_arena;
 #[path = "table/classification.rs"]
 pub mod table_classification;
-#[path = "table/classifier_gray.rs"]
-mod table_classifier_gray;
 #[path = "table/components.rs"]
 pub mod table_components;
 #[path = "table/draw.rs"]
@@ -723,6 +721,8 @@ impl Model {
         });
         let (session, graph_decoder, device, calibration) = if let Some(v1) = architecture {
             let mut selected = match device {
+                // The recurrent decoder cannot safely copy DirectML KV tensors.
+                Device::DirectML => Device::Cpu,
                 Device::Auto => match provider::detect(&runtime) {
                     Device::DirectML => Device::Cpu,
                     detected => detected,
@@ -1060,6 +1060,15 @@ impl Model {
         batch_size: usize,
         progress: &mut dyn FnMut(usize, usize) -> Result<(), Error>,
     ) -> Result<Vec<ctc::Recognition>, Error> {
+        self.recognize_png_slices(images, batch_size, progress)
+    }
+
+    pub fn recognize_png_slices(
+        &mut self,
+        images: &[impl AsRef<[u8]>],
+        batch_size: usize,
+        progress: &mut dyn FnMut(usize, usize) -> Result<(), Error>,
+    ) -> Result<Vec<ctc::Recognition>, Error> {
         recognition_batch::plan(&[], batch_size, self.max_elements)?;
         if images.len() > rapiddoc_core::resources::limit(1000) {
             return Err(error(ErrorCode::ResourceLimit, "识别图片数量超过预算"));
@@ -1068,6 +1077,7 @@ impl Model {
         let mut pixels = 0usize;
         let mut decoded = Vec::new();
         for image in images {
+            let image = image.as_ref();
             bytes = bytes
                 .checked_add(image.len())
                 .filter(|n| *n <= rapiddoc_core::resources::limit(128_000_000))

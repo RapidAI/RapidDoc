@@ -57,6 +57,7 @@ Rust、Java、Go 和 Node.js 应用可直接使用原生运行库。各平台依
 | --- | --- |
 | CPU | `pip install "rapid-doc[cpu]"` |
 | NVIDIA CUDA | `pip install "rapid-doc[gpu]"` |
+| Intel OpenVINO EP（Python） | `pip install "rapid-doc[openvino]"` |
 | 跨平台自动选择 | `pip install "rapid-doc[auto]"` |
 
 CPU、CUDA 和 DirectML 发行包共用 `onnxruntime` 导入名，每个环境只安装一种。使用 NVIDIA 显卡时，请核对 [CUDA 和 cuDNN 版本要求](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements)。
@@ -84,6 +85,8 @@ for path, output in zip(files, outputs):
     print(path, output.markdown)
 ```
 
+使用 `RapidDoc(max_workers=2, pipeline_parallel="auto")` 开启并发。Python 主包并发准备输入和解析 Office，PDF 继续合批推理。Rust 引擎可并发解析完整文档。详见[并发参数](docs/analyze_param.md#文档并发与流水线)。
+
 ### 从源码安装
 
 ```bash
@@ -99,7 +102,7 @@ pip install -e ".[auto]"
 
 ## 设备选择与 GPU 加速
 
-Python 原生引擎默认按 CUDA、DirectML、WebGPU、CPU 的顺序选择可用设备。自动选中 DirectML 或 WebGPU 时，首次运行会与 CPU 对比输出和耗时，按模型缓存选择结果。Rust SDK 默认使用 CPU。
+Python 默认依次检查 CUDA、DirectML、WebGPU、已安装的 OpenVINO 插件和 CPU。自动选中 DirectML、WebGPU 或 OpenVINO 时，首次运行会与 CPU 对比输出和耗时，按模型缓存选择结果。Rust SDK 默认使用 CPU。
 
 如需固定设备，在导入 `rapid_doc` 前设置 `RAPID_DOC_DEVICE_MODE`。以下示例使用第一张 NVIDIA 显卡。
 
@@ -114,6 +117,12 @@ engine = RapidDoc()
 ```
 
 也可指定 `cpu`、`dml:0` 或 `webgpu`。各平台安装与校准说明见 [Python 推理配置](docs/python-inference.md)。
+
+## 单图与批量模型识别
+
+从仓库根目录运行 `python demo/demo_models.py`，即可用[自带样图](demo/images)体验 OCR、版面、表格、公式、印章和方向识别。结果写入 `demo/output/models/`。OCR 默认使用 XYCut++ 阅读顺序。
+
+[六个模型的独立示例](demo/demo_models.py) · [Python 与 Rust 模型级 SDK、可视化和结果导出](docs/image-models.md)
 
 ## PDF 模型与解析模式
 
@@ -142,19 +151,21 @@ result = parser("document.pdf", output_dir="output")
 
 ## 模型下载与部署
 
-离线部署时，提前下载所需模型并将 `RAPID_MODELS_DIR` 指向本地模型目录。Docker 镜像使用 Python 原生引擎，可通过 FastAPI 提供解析服务。
+Python 和 Rust 共用模型缓存，默认目录为 `~/.cache/rapid_doc/models`。离线部署时，先设置 `RAPID_MODELS_DIR`，在联网环境执行 `python -m rapid_doc.utils.models_download_utils` 预下载默认模型，再把目录复制到目标机器。Docker 镜像在构建时预下载。
+
+Python 可设置 `RAPID_DOC_DEVICE_MODE=openvino:cpu`、`openvino:gpu` 或 `openvino:npu`。插件需要 ONNX Runtime 1.23 或更高版本。`[auto]` 不安装该插件，自动选设备时只考虑插件报告的 GPU 和 CPU。NPU 需要显式指定，可能无法编译动态尺寸的 OCR 模型。`EngineType.OPENVINO` 也使用 ONNX Runtime 插件，仅支持 ONNX 模型。
 
 - 模型下载 · [RapidDoc](https://www.modelscope.cn/models/RapidAI/RapidDoc) · [RapidOCR](https://www.modelscope.cn/models/RapidAI/RapidOCR) · [RapidTable](https://www.modelscope.cn/models/RapidAI/RapidTable)
 - 部署 · [Docker](docker/README.md) · [FastAPI](docker/README_API.md) · [Docker Hub](https://hub.docker.com/r/hzkitty/rapid-doc)
 
 ## 基准测试结果
 
-OmniDocBench v1.6 全量 1,651 页 PDF，使用单张 RTX 4090。耗时仅统计解析，不含评分。
+OmniDocBench v1.6 全量 1,651 页 PDF，采用官方 Notebook 评分口径。两端评测共享一张 RTX 4090，耗时及运行条件见评测详情。
 
-| 引擎 | 综合分 ↑ | 文字编辑距离 ↓ | 公式 CDM ↑ | 表格 TEDS ↑ | TEDS-S ↑ | 阅读顺序编辑距离 ↓ | 解析耗时 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Rust | **93.509** | 0.046 | 95.051 | 90.047 | 95.027 | 0.126 | 1,304.78 s |
-| Python | **93.379** | 0.046 | 94.816 | 89.940 | 95.027 | 0.126 | 1,724.30 s |
+| 引擎 | Overall↑ | TextEdit↓ | FormulaCDM↑ | TableTEDS↑ | TableTEDS-S↑ | Read OrderEdit↓ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rust | **93.5089** | 0.04572 | 95.0511 | 90.0474 | 95.0271 | 0.12650 |
+| Python | **93.4675** | 0.04589 | 95.0511 | 89.9402 | 95.0272 | 0.12634 |
 
 [评测详情](evaluation/omnidocbench/README.md#v4--lynxtsr-全量评测) · [完整对比](evaluation/omnidocbench/comparison.md) · [AnyDoc / pdf-inspector](docs/benchmarks/firecrawl.md)
 

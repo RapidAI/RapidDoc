@@ -45,25 +45,17 @@ class VisTable:
             self.logger.info(f"Saved rec and box result to {save_logic_path}")
         return drawed_img
 
-    def insert_border_style(self, table_html_str: str) -> str:
-        style_res = """<meta charset="UTF-8"><style>
-        table {
-            border-collapse: collapse;
-            width: 100%;
-        }
-        th, td {
-            border: 1px solid black;
-            padding: 8px;
-            text-align: center;
-        }
-        th {
-            background-color: #f2f2f2;
-        }
-                    </style>"""
+    @staticmethod
+    def insert_border_style(table_html_str: str) -> str:
+        import re
 
-        prefix_table, suffix_table = table_html_str.split("<body>")
-        html_with_border = f"{prefix_table}{style_res}<body>{suffix_table}"
-        return html_with_border
+        body = re.search(r"<body\b[^>]*>(.*?)</body>", table_html_str, re.I | re.S)
+        content = body.group(1) if body else table_html_str
+        return """<!doctype html><html><head><meta charset="UTF-8"><style>
+body{font:16px system-ui,sans-serif;margin:24px;color:#183047}
+table{border-collapse:collapse;min-width:50%}th,td{border:1px solid #8da4b7;text-align:center;padding:8px 14px}
+th,tr:first-child{background:#e4eff9;font-weight:600}tr:nth-child(even){background:#f5f9fc}
+</style></head><body>""" + content + "</body></html>"
 
     def draw(self, img: np.ndarray, cell_bboxes: np.ndarray) -> np.ndarray:
         dims_bboxes = cell_bboxes.shape[1]

@@ -278,6 +278,16 @@ def _layout_item(bbox, polygon_points=None):
     return {"bbox": bbox, "polygon_points": None}
 
 
+def _save_overlay(pdf, target, filename):
+    if isinstance(target, DataWriter):
+        buffer = BytesIO()
+        pdf.write(buffer)
+        target.write(filename, buffer.getvalue())
+    else:
+        with open(f"{target}/{filename}", "wb") as stream:
+            pdf.write(stream)
+
+
 @_retry_large_stream_in_process
 def draw_layout_bbox(pdf_info, pdf_bytes, out_path: str | DataWriter, filename):
     dropped_bbox_list = []
@@ -470,17 +480,7 @@ def draw_layout_bbox(pdf_info, pdf_bytes, out_path: str | DataWriter, filename):
         output_pdf.add_page(page)
 
     # 保存结果
-    if isinstance(out_path, DataWriter):
-        buffer = BytesIO()
-        output_pdf.write(buffer)
-        pdf_bytes = buffer.getvalue()
-        out_path.write(
-            f"{filename}",
-            pdf_bytes,
-        )
-    else:
-        with open(f"{out_path}/{filename}", "wb") as f:
-            output_pdf.write(f)
+    _save_overlay(output_pdf, out_path, filename)
 
 
 @_retry_large_stream_in_process
@@ -586,64 +586,28 @@ def draw_span_bbox(pdf_info, pdf_bytes, out_path: str | DataWriter, filename):
 
         output_pdf.add_page(page)
 
-    # Save the PDF
-    if isinstance(out_path, DataWriter):
-        buffer = BytesIO()
-        output_pdf.write(buffer)
-        pdf_bytes = buffer.getvalue()
-        out_path.write(
-            f"{filename}",
-            pdf_bytes,
-        )
-    else:
-        with open(f"{out_path}/{filename}", "wb") as f:
-            output_pdf.write(f)
+    _save_overlay(output_pdf, out_path, filename)
 
 
 @_retry_large_stream_in_process
 def draw_line_sort_bbox(pdf_info, pdf_bytes, out_path, filename):
     layout_bbox_list = []
-
     for page in pdf_info:
-        page_line_list = []
-        for block in page['preproc_blocks']:
-            if block['type'] in [BlockType.TEXT]:
-                for line in block['lines']:
-                    bbox = line['bbox']
-                    index = line['index']
-                    page_line_list.append({'index': index, 'bbox': bbox})
-            elif block['type'] in [BlockType.TITLE, BlockType.INTERLINE_EQUATION]:
-                if 'virtual_lines' in block:
-                    if len(block['virtual_lines']) > 0 and block['virtual_lines'][0].get('index', None) is not None:
-                        for line in block['virtual_lines']:
-                            bbox = line['bbox']
-                            index = line['index']
-                            page_line_list.append({'index': index, 'bbox': bbox})
-                else:
-                    for line in block['lines']:
-                        bbox = line['bbox']
-                        index = line['index']
-                        page_line_list.append({'index': index, 'bbox': bbox})
-            elif block['type'] in [BlockType.IMAGE, BlockType.TABLE]:
-                for sub_block in block['blocks']:
-                    if sub_block['type'] in [BlockType.IMAGE_BODY, BlockType.TABLE_BODY]:
-                        if len(sub_block['virtual_lines']) > 0 and sub_block['virtual_lines'][0].get('index', None) is not None:
-                            for line in sub_block['virtual_lines']:
-                                bbox = line['bbox']
-                                index = line['index']
-                                page_line_list.append({'index': index, 'bbox': bbox})
-                        else:
-                            for line in sub_block['lines']:
-                                bbox = line['bbox']
-                                index = line['index']
-                                page_line_list.append({'index': index, 'bbox': bbox})
-                    elif sub_block['type'] in [BlockType.IMAGE_CAPTION, BlockType.TABLE_CAPTION, BlockType.IMAGE_FOOTNOTE, BlockType.TABLE_FOOTNOTE]:
-                        for line in sub_block['lines']:
-                            bbox = line['bbox']
-                            index = line['index']
-                            page_line_list.append({'index': index, 'bbox': bbox})
-        sorted_bboxes = sorted(page_line_list, key=lambda x: x['index'])
-        layout_bbox_list.append(sorted_bbox['bbox'] for sorted_bbox in sorted_bboxes)
+        lines = []
+        for block in page.get("preproc_blocks", []):
+            kind = block.get("type")
+            if kind in (BlockType.TEXT, BlockType.TITLE, BlockType.INTERLINE_EQUATION):
+                children = [block]
+            elif kind in (BlockType.IMAGE, BlockType.TABLE):
+                children = block.get("blocks", [])
+            else:
+                continue
+            for child in children:
+                virtual = child.get("virtual_lines") or []
+                selected = virtual if virtual and virtual[0].get("index") is not None else child.get("lines", [])
+                lines.extend(line for line in selected if line.get("bbox") is not None)
+        lines.sort(key=lambda line: line.get("index") or 0)
+        layout_bbox_list.append([line["bbox"] for line in lines])
     pdf_bytes_io = BytesIO(pdf_bytes)
     pdf_docs = PdfReader(pdf_bytes_io)
     output_pdf = PdfWriter()
@@ -677,9 +641,8 @@ def draw_line_sort_bbox(pdf_info, pdf_bytes, out_path, filename):
 
         output_pdf.add_page(page)
 
-    # Save the PDF
-    with open(f"{out_path}/{filename}", "wb") as f:
-        output_pdf.write(f)
+    _save_overlay(output_pdf, out_path, filename)
+
 
 if __name__ == "__main__":
     # 读取PDF文件

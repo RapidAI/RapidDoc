@@ -66,3 +66,7 @@ The crates.io package is `rapiddoc`; local first-release packaging is checked wi
 `parse`/`parse_bytes`/`warmup` take `&self`: an `Arc<RapidDoc>` can serve concurrent requests. Office parsing is request-local. PDFium remains protected, and each shared model session serializes its own inference. OCR body preparation and decoding run outside that session lock without copying full logits. Configuration changes require `&mut self`; cloned engines preserve active configuration snapshots. Do not synchronously reenter parsing from a progress callback. Concurrent writers must use distinct output paths.
 
 `engine.parse("https://example.com/report.pdf", &options)` also accepts HTTP/HTTPS input. The shared loader follows HTTP redirects, reports download events, propagates HTTP errors and uses 60-second connect/response/read timeouts. It reads into memory without a disk cache or a separate default size limit. Downloaded results include `metadata.source_name` for binding output names.
+
+## Batch scheduling
+
+`parse_batch` shares models and returns results in input order. Set `RapidDocConfig.max_workers` to 2 for concurrent documents (default 1). With `pipeline_parallel: None`, CUDA detection overlaps with formula processing across page groups. Use `Some(true)` or `Some(false)` to override. RapidFormula-M runs on CPU when DirectML is selected.

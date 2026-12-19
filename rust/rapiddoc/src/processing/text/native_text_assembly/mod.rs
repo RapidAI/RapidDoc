@@ -13,6 +13,8 @@ mod local_lists;
 mod math_blocks;
 mod member_blocks;
 mod prose;
+use crate::processing::path_graphics::axis_overlap_ratio as axis;
+use crate::processing::path_graphics::intersects;
 use super::{
     native_marginals::local,
     native_titles::reference_height,
@@ -274,17 +276,6 @@ fn median(v: Vec<f64>) -> Result<f64, Error> {
 }
 fn cy(b: &Box4) -> f64 {
     (b.n[1] + b.n[3]) * 0.5
-}
-fn intersects(a: &Box4, b: &Box4) -> bool {
-    a.n[2].min(b.n[2]) > a.n[0].max(b.n[0]) && a.n[3].min(b.n[3]) > a.n[1].max(b.n[1])
-}
-fn axis(a: &Box4, b: &Box4, k: usize) -> f64 {
-    let d = (a.n[k + 2] - a.n[k]).min(b.n[k + 2] - b.n[k]);
-    if d <= 0. {
-        0.
-    } else {
-        (a.n[k + 2].min(b.n[k + 2]) - a.n[k].max(b.n[k])).max(0.) / d
-    }
 }
 fn words(t: &str) -> usize {
     t.split(python_space).filter(|s| !s.is_empty()).count()

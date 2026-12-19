@@ -507,11 +507,11 @@ if __name__ == '__main__':
 
     def get_overall_ocr_res(img):
 
-        from rapidocr import RapidOCR
+        from rapid_doc.model.ocr.runtime import RapidOCR
         from rapid_doc.utils.ocr_utils import points_to_bbox
 
         ocr_engine = RapidOCR()
-        ori_ocr_res = ocr_engine(img, use_cls=False, use_rec=False)
+        ori_ocr_res = ocr_engine(img, use_rec=False)
 
         # rec_texts = ori_ocr_res.txts
         rec_texts = ["test_txt"] * len(ori_ocr_res.boxes)

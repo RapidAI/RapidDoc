@@ -1,4 +1,5 @@
 //! 旧banded_numeric：重复数值行、公共字形间隙和物理表头；给定原语，不读取PDF。
+use crate::processing::metrics::total_median as median;
 use super::{
     table_native_candidate,
     table_native_multiline::spatial,
@@ -49,15 +50,7 @@ pub fn numeric_value(s: &str) -> bool {
             || ['.', ',', '–', '—', '/', '+', '-'].contains(c)
     })
 }
-fn median(mut a: Vec<f64>) -> f64 {
-    a.sort_by(f64::total_cmp);
-    let m = a.len() / 2;
-    if a.len() % 2 == 1 {
-        a[m]
-    } else {
-        (a[m - 1] + a[m]) / 2.
-    }
-}
+
 fn bbox(v: &Value) -> Result<[f64; 4], Error> {
     let b = v.as_array().filter(|a| a.len() == 4).ok_or_else(invalid)?;
     Ok([

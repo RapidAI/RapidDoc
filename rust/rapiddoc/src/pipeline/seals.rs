@@ -54,7 +54,7 @@ impl Engine {
                     .trunc() as i64;
             }
             let polygon = if let Some(points) = det.get("polygon_points").filter(|p| !p.is_null()) {
-                serde_json::from_value::<Vec<[f64; 2]>>(points.clone())
+                <Vec<[f64; 2]>>::deserialize(points)
                     .map_err(|e| error(&e.to_string()))?
             } else {
                 vec![]

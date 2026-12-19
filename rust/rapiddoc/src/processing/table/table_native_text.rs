@@ -1,4 +1,5 @@
 //! 旧_table_recovery/text.py字符选择→局部字形→视觉行/token；尚不生成表格候选。
+use crate::processing::metrics::median_or_one as median;
 use crate::legacy_page::{invalid, limit, validate_tree, Work};
 use rapiddoc_core::Error;
 use rapiddoc_native::{python_decimal, python_printable, text_boundary::python_space};
@@ -260,18 +261,6 @@ pub fn pending(v: &Value) -> Result<Value, Error> {
         Some(t) => select(v, t, angle(&v["angle"])?)?,
     };
     serde_json::to_value(out).map_err(|_| invalid())
-}
-fn median(mut values: Vec<f64>) -> f64 {
-    if values.is_empty() {
-        return 1.;
-    }
-    values.sort_by(f64::total_cmp);
-    let n = values.len();
-    if n % 2 == 1 {
-        values[n / 2]
-    } else {
-        (values[n / 2 - 1] + values[n / 2]) / 2.
-    }
 }
 fn union<'a>(boxes: impl Iterator<Item = &'a Box4>) -> Box4 {
     boxes

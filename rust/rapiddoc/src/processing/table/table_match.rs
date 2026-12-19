@@ -184,7 +184,7 @@ fn html(
     }
     Ok((chunks.concat(), chunks))
 }
-fn logic(tags: &[&str], work: &mut Work) -> Result<Vec<[i64; 4]>, Error> {
+pub(crate) fn logic(tags: &[&str], work: &mut Work) -> Result<Vec<[i64; 4]>, Error> {
     let mut occupied = HashSet::new();
     let (mut row, mut col, mut i) = (0i64, 0i64, 0usize);
     let mut out = Vec::new();

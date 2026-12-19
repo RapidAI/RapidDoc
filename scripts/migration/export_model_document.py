@@ -27,7 +27,7 @@ def main():
     worker,orientation=create_full_models(metadata)
     body=worker
     if default_body:
-        from rapidocr.ch_ppocr_det.utils import DBPostProcess
+        from rapid_doc.model.ocr.runtime.ch_ppocr_det.utils import DBPostProcess
         body=copy.copy(worker);body.text_detector=copy.copy(worker.text_detector)
         body.text_detector.postprocess_op=DBPostProcess(thresh=.3,box_thresh=.5,unclip_ratio=1.8,use_dilation=True)
         body.enable_merge_det_boxes=True
@@ -42,7 +42,7 @@ def main():
         table=RapidTableModel(worker,dict(model_type=ModelType.UNET_SLANET_PLUS,engine_type=EngineType.ONNXRUNTIME,engine_cfg={'intra_op_num_threads':1},
             **{'unet.model_dir_or_path':str(ROOT/'rapid_doc/model/table/rapid_table_self/models/unet.onnx'),
                'slanet_plus.model_dir_or_path':str(ROOT/table_ref['model']),
-               'cls.model_dir_or_path':{'paddle_cls':str(ROOT/cls['model']),'q_cls':str(ROOT/cls['qmodel'])}}))
+               'cls.model_dir_or_path':str(ROOT/cls['model'])}))
     folder=ROOT/'build/migration/model-document';folder.mkdir(parents=True,exist_ok=True)
     source=folder/'five-pages.pdf';c=Canvas(str(source),pagesize=(240,200),invariant=1)
     c.setFont('Helvetica',12);c.drawString(20,170,'Native text first page.');c.drawString(20,145,'Second line of the document.');c.showPage()
