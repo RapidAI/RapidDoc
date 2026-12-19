@@ -91,20 +91,16 @@ if mode == 'python':
                 restored[index] = text
             return restored
         RapidFormulaModel.batch_predict = scheduled_formula_batch
-    import demo
-    original_config = demo._build_config
-    def common_config():
-        configs = list(original_config())
-        configs[1] = {**configs[1], 'seal_enable': False}
+    from rapid_doc import RapidDoc
+    if formula_override is None:
         formula_model = root / 'build/migration/models/pp_formulanet_plus_m.onnx'
-        if not formula_model.is_file():formula_model=root/'rapid_doc/model/formula/rapid_formula_self/models/pp_formulanet_plus_m.onnx'
-        if formula_override is None:
-            assert hashlib.sha256(formula_model.read_bytes()).hexdigest() == '52afa60ff51ad66cd7840a74188a058fe99081e617d3bd780117a2d67d94f50d'
-        else:
-            formula_model = Path(formula_override)
-        configs[2] = {**configs[2], 'model_dir_or_path': str(formula_model)}
-        return tuple(configs)
-    demo._build_config = common_config
+        if not formula_model.is_file():
+            formula_model = root/'rapid_doc/model/formula/rapid_formula_self/models/pp_formulanet_plus_m.onnx'
+        assert hashlib.sha256(formula_model.read_bytes()).hexdigest() == '52afa60ff51ad66cd7840a74188a058fe99081e617d3bd780117a2d67d94f50d'
+        formula_options = {'model_type': 'pp_formulanet_plus_m', 'model_dir_or_path': str(formula_model)}
+    else:
+        formula_options = {'model_dir_or_path': formula_override}
+    engine = RapidDoc(output_dir=destination, ocr_config={'seal_enable': False}, formula_config=formula_options)
 else:
     if mode == 'dev':
         sys.path.insert(0, os.environ.get('RAPIDDOC_BENCH_SDK_ROOT', str(root / 'build/api-dev-sdk')))
@@ -147,12 +143,7 @@ for stem in stems:
     assert hashlib.sha256(source.read_bytes()).hexdigest() == case['sha256']
     started_cpu = time.process_time()
     started = time.perf_counter()
-    if mode == 'python':
-        demo.do_parse(str(destination), [stem], [source.read_bytes()],
-            f_draw_layout_bbox=False, f_draw_span_bbox=False, f_dump_orig_pdf=False,
-            f_dump_model_output=False, f_dump_md_html=False, f_dump_md_docx=False)
-    else:
-        result = engine(source)
+    result = engine(source)
     folder = destination / stem / 'auto'
     actual = dict(markdown=(folder / (stem + '.md')).read_text(encoding='utf-8'),
         middle_json=json.loads((folder / (stem + '_middle.json')).read_text(encoding='utf-8')),

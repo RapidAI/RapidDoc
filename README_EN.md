@@ -92,7 +92,10 @@ cd RapidDoc
 pip install -e ".[auto]"
 ```
 
-Replace `auto` with `cpu` or `gpu` as needed. See the [Python example](demo/demo.py) and [parameter reference](docs/analyze_param.md).
+Replace `auto` with `cpu` or `gpu` as needed. Run the examples from the repository root after installation. See the [parameter reference](docs/analyze_param.md) for configuration options.
+
+- `python demo.py` runs the [single-file example](demo.py) and saves Markdown and PDFs with layout and text boxes to `output/`.
+- `python demo/demo.py` runs the [batch example](demo/demo.py) on five files, draws layout and text boxes for PDFs and images, and saves the results to `demo/output/`. Pass file paths after the command to replace the sample list.
 
 ## Device selection and GPU acceleration
 

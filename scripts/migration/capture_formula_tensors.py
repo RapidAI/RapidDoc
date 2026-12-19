@@ -37,16 +37,15 @@ if mode == 'python':
                     channel_reversed_sha256=hashlib.sha256(image[...,::-1].tobytes()).hexdigest())])), encoding='utf-8')
         raise CaptureComplete('formula tensor capture complete')
     RapidFormulaModel.batch_predict = capture
-    import demo
-    original_config = demo._build_config
-    def config():
-        values = list(original_config())
-        values[1] = {**values[1], 'seal_enable':False}
-        values[2] = {**values[2], 'model_dir_or_path':str(root/'rapid_doc/model/formula/rapid_formula_self/models/pp_formulanet_plus_m.onnx')}
-        return tuple(values)
-    demo._build_config = config
-    call = lambda: demo.do_parse(str(directory/'unused-output'), ['03'], [source.read_bytes()],
-        f_draw_layout_bbox=False, f_draw_span_bbox=False, f_dump_orig_pdf=False)
+    from rapid_doc import RapidDoc
+    engine = RapidDoc(
+        ocr_config={'seal_enable': False},
+        formula_config={
+            'model_type': 'pp_formulanet_plus_m',
+            'model_dir_or_path': str(root/'rapid_doc/model/formula/rapid_formula_self/models/pp_formulanet_plus_m.onnx'),
+        },
+    )
+    call = lambda: engine(source, output_dir=directory/'unused-output')
 else:
     sys.path.insert(0, str(root/'build/api-dev-sdk'))
     import rapid_doc_rust as sdk

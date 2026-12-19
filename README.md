@@ -92,7 +92,10 @@ cd RapidDoc
 pip install -e ".[auto]"
 ```
 
-按需将 `auto` 替换为 `cpu` 或 `gpu`。更多用法见 [Python 示例](demo/demo.py) 和 [参数说明](docs/analyze_param.md)。
+按需将 `auto` 替换为 `cpu` 或 `gpu`。安装后可在仓库根目录运行以下示例，更多配置见[参数说明](docs/analyze_param.md)。
+
+- `python demo.py` 运行[单文件示例](demo.py)，将 Markdown 和标出版面框、文本框的 PDF 保存到 `output/`。
+- `python demo/demo.py` 运行[批量示例](demo/demo.py)，解析 5 个样本，并为 PDF 和图片绘制版面框和文本行框。结果写入 `demo/output/`。也可以在命令后追加多个文件路径，替换默认样本。
 
 ## 设备选择与 GPU 加速
 
