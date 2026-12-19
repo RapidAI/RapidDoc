@@ -1,5 +1,25 @@
 //! One configuration/default/alias policy for all supported host languages.
 use super::*;
+#[test]
+fn cuda_batch_width_request() {
+    let mut config = Config::default();
+    let mut plan = config.model_plan().unwrap();
+    let opts = ParseOptions::default();
+    for device in ["cpu", "webgpu", "cuda"] {
+        plan.models.get_mut("formula_model").unwrap().device = device.into();
+        let expected = if device == "cuda" {
+            rapiddoc_inference::formula::rapidformula::cuda_batch_width().unwrap()
+        } else {
+            1
+        };
+        assert_eq!(config.request(&opts, &plan).unwrap().formula_batch_size, expected);
+    }
+    for n in [32, 1, 16, 4] {
+        config.formula_config = json!({"batch_num": n});
+        assert_eq!(config.request(&opts, &plan).unwrap().formula_batch_size, n);
+    }
+}
+
 fn object() -> Value {
     json!({})
 }
@@ -127,13 +147,24 @@ impl Config {
                 message: "rule_plus_s is deferred".into(),
             });
         }
+        let formula_enabled = options.formula_enable.unwrap_or(self.formula_enable);
+        let formula_batch = if let Some(n) = f.get("batch_num") {
+            n.clone()
+        } else if formula_enabled && plan.models.get("formula_model").is_some_and(|m| {
+            matches!(m.model_id.as_str(), "formula" | "rapid_formula_m")
+                && (m.device == "cuda" || (cfg!(feature = "cuda") && m.device == "auto"))
+        }) {
+            json!(rapiddoc_inference::formula::rapidformula::cuda_batch_width()?)
+        } else {
+            json!(1)
+        };
         let mut request = json!({
             "start_page":options.start_page,"end_page":options.end_page,"window":self.pdf_pages_batch,
             "doc_orientation_classify":options.doc_orientation_classify.unwrap_or(self.doc_orientation_classify),"docvortex_mode":mode,"native_only":native_only,
             "docvortex_min_text_coverage":l["docvortex_min_text_coverage"].as_f64().unwrap_or(0.),
             "docvortex_layout_diagnostics":l["docvortex_layout_diagnostics"].as_bool().unwrap_or(false),
             "native_text":method!="ocr","auto_classify":method=="auto","clamp_page_range":true,
-            "formula_enabled":options.formula_enable.unwrap_or(self.formula_enable),"formula_batch_size":f.get("batch_num").unwrap_or(&json!(1)),
+            "formula_enabled":formula_enabled,"formula_batch_size":formula_batch,
             "table_formula_enabled":t.get("table_formula_enable").unwrap_or(&json!(true)),
             "table_enabled":options.table_enable.unwrap_or(self.table_enable),"seal_enabled":o.get("seal_enable").unwrap_or(&json!(true)),
             "lang":options.lang.as_deref().unwrap_or(&self.lang),"table_variant":plan.table_variant,

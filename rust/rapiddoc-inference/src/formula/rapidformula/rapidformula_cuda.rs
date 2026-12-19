@@ -20,7 +20,6 @@ pub(super) struct Replay {
     ptr: *mut c_void,
     step: Step,
     batch: Option<Batch>,
-    width: i32,
     destroy: Destroy,
     _lib: libloading::Library,
 }
@@ -141,13 +140,6 @@ impl Replay {
                 .get::<Batch>(b"rapidformula_cuda_batch_v1")
                 .ok()
                 .map(|f| *f);
-            let width = match std::env::var("RAPIDDOC_FORMULA_CUDA_BATCH").as_deref() {
-                Ok("2") => 2,
-                Ok("4") => 4,
-                Ok("8") => 8,
-                Ok("1") | Err(_) => 1,
-                _ => return Err(fail("RAPIDDOC_FORMULA_CUDA_BATCH must be 1, 2, 4 or 8")),
-            };
             let mut ptr = std::ptr::null_mut();
             let rc = create(&mut ptr, data.as_ptr(), sizes.as_ptr(), data.len());
             if rc != 0 || ptr.is_null() {
@@ -157,14 +149,13 @@ impl Replay {
                 ptr,
                 step,
                 batch,
-                width,
                 destroy,
                 _lib: lib,
             }))
         }
     }
     pub(super) fn supports_batch(&self) -> bool {
-        self.batch.is_some() && self.width > 1
+        self.batch.is_some()
     }
     pub(super) fn decode_batch(
         &mut self,
@@ -197,7 +188,7 @@ impl Replay {
                 self.ptr,
                 ptrs.as_ptr(),
                 n as i32,
-                self.width,
+                n as i32, // The caller already split the request into batches of at most 32.
                 tokens.as_ptr(),
                 positions.as_ptr(),
                 draft.as_ptr(),

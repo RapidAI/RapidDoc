@@ -139,7 +139,7 @@ class BatchAnalyze:
         if "batch_num" not in self.formula_config:
             engine = getattr(getattr(self.model, "formula_model", None), "latex_engine", None)
             if getattr(getattr(engine, "session", None), "native_cuda", False) is True:
-                self.formula_base_batch_size = 8
+                self.formula_base_batch_size = engine.session.decoder_worker.default_batch_size
         self.use_custom_ocr = isinstance(self.model.ocr_model, CustomBaseModel)
         
         # 预处理数据

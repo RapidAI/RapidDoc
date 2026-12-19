@@ -196,7 +196,7 @@ class OrtInferSession(InferSession):
             return [self(x)[0].reshape(-1) for x in inputs]
         key = self.get_input_names()[0]
         outputs = []
-        if getattr(self.decoder_worker, "batch_width", 1) in (2, 4, 8):
+        if getattr(self.decoder_worker, "supports_batch", False) is True:
             for start in range(0, len(inputs), 32):
                 features = []
                 for x in inputs[start:start + 32]:

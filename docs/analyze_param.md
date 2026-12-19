@@ -209,7 +209,7 @@ ocr_config = {
 |    model_type     |   模型    | RAPID_FORMULA_M |                                   |
 |    engine_type    |  推理引擎   | ONNXRUNTIME |                                   |
 |   formula_level   | 公式识别等级  |          0           | 公式识别等级，默认为0，全识别。1:仅识别行间公式，行内公式不识别 |
-|     batch_num     |  批处理大小  |          1           |                                   |
+|     batch_num     |  公式批处理大小  | RapidFormula-M 原生 CUDA 默认 8，其他默认 1 | 同时控制 [CUDA 解码并行数](rapidformula.md)，最多 32 路，优先于环境变量 `RAPIDDOC_FORMULA_CUDA_BATCH` |
 | model_dir_or_path |  模型路径   |         None         |              不设置自动下载              |
 |  dict_keys_path   | yml字典路径 |         None         |         torch推理使用，不设置自动下载         |
 示例：

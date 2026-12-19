@@ -99,7 +99,11 @@ export RAPIDDOC_RAPIDFORMULA_CUDA_LIBRARY="$PWD/librapidformula_cuda.so"
 
 ### CUDA 批量验证
 
-Python 和 Rust 共用 `rapidformula_cuda_batch_v1`。加载模型前设置环境变量 `RAPIDDOC_FORMULA_CUDA_BATCH=8`，可选值为 1、2、4、8。默认 1。需要新版 CUDA 插件和多张裁剪输入。旧插件、单图、CPU 和 WebGPU 仍走原有路径。Rust 的逐图诊断模式也保留单条解码。
+Python 和 Rust 的文档解析共用 RapidFormula-M CUDA 批量解码插件。`formula_config.batch_num` 同时控制每批提交量和 CUDA 解码并行数，最多 32 路。设为 1 可关闭并行解码。超过 8 路需要支持 32 路的新版插件。CPU、WebGPU 和 Rust 逐图诊断不启用该并行解码。
+
+例如，设置 `formula_config={"model_type": "rapid_formula_m", "batch_num": 32}` 即可启用最多 32 路。只有省略 `batch_num` 时才读取环境变量 `RAPIDDOC_FORMULA_CUDA_BATCH`（可选 1、2、4、8、16、32）。两者均未设置时默认 8 路。实际并行数受本批公式数量限制。
+
+RTX 4090 上用 Rust 回放 2,066 张 OmniDocBench 公式裁剪时，8、16、32 路分别耗时 64.03、62.76、59.09 秒，显存占用约 1,664、2,210、3,282 MiB，LaTeX 均与单路逐条一致。该测试只覆盖公式裁剪，不代表整份 PDF 的加速幅度。
 
 调用方的公式批大小决定一次可调度的裁剪数。回放时每页最多取 32 张，按面积从大到小调度，处理完恢复原顺序。编码器仍逐张执行。解码器每轮只同步一次，已完成的槽位可补入下一张，每条公式独立管理 KV 缓存、结束符和重复检测。每增加一个活跃槽位，缓存约增加 63.5 MiB 显存，分配后保留至解码器释放。
 

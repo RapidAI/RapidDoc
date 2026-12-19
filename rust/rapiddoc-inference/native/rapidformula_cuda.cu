@@ -56,7 +56,7 @@ __global__ void gelu(float* x,const float* b,int width){
     float t=approximate?tanhf(.7978845608f*(v+.044715f*v*v*v)):erff(v*.7071067812f);
     x[i]=.5f*v*(1.f+t);
 }
-constexpr int max_batch=8, cross_size=12*144*hidden;
+constexpr int max_batch=32, cross_size=12*144*hidden;
 struct Lane {
     float *kv, *cross;
     int offset;

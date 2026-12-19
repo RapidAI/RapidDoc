@@ -119,6 +119,13 @@ def _stop(history, iteration):
     return False
 
 
+def _cuda_batch_width():
+    value = os.environ.get("RAPIDDOC_FORMULA_CUDA_BATCH", "8")
+    if value not in ("1", "2", "4", "8", "16", "32"):
+        raise ValueError("RAPIDDOC_FORMULA_CUDA_BATCH must be 1, 2, 4, 8, 16 or 32")
+    return int(value)
+
+
 class CudaDecoder:
     """Single-owner decoder. Each call starts at offset zero with a fresh KV history."""
 
@@ -156,12 +163,7 @@ class CudaDecoder:
         self._table = w["table"]
         self._draft = w["draft_local"]
         self._batch = getattr(lib, "rapidformula_cuda_batch_v1", None)
-        self.batch_width = int(os.environ.get("RAPIDDOC_FORMULA_CUDA_BATCH", "1"))
-        if self.batch_width not in (1, 2, 4, 8):
-            raise ValueError("RAPIDDOC_FORMULA_CUDA_BATCH must be 1, 2, 4 or 8")
-        if self._batch is None:
-            self.batch_width = 1
-        elif self.batch_width > 1:
+        if self._batch is not None:
             self._batch.argtypes = [
                 ct.c_void_p, ct.POINTER(_FLOAT_PTR), ct.c_int, ct.c_int,
                 _FLOAT_PTR, _FLOAT_PTR, ct.POINTER(ct.c_int64),
@@ -185,9 +187,17 @@ class CudaDecoder:
             raise RuntimeError(f"RapidFormula-M CUDA initialization failed ({status})")
         weakref.finalize(self, destroy, self._ptr)
 
+    @property
+    def supports_batch(self):
+        return self._batch is not None
+
+    @property
+    def default_batch_size(self):
+        return _cuda_batch_width() if self.supports_batch else 1
+
     def decode_batch(self, features):
         count = len(features)
-        if not 1 <= count <= 64 or self.batch_width == 1:
+        if not 1 <= count <= 32 or not self.supports_batch:
             raise ValueError("Invalid RapidFormula-M batch")
         with self._lock:
             cross = []
@@ -201,7 +211,7 @@ class CudaDecoder:
             ids = np.empty((count, 2561), dtype=np.int32)
             lengths = np.zeros(count, dtype=np.int32)
             status = self._batch(
-                self._ptr, pointers, count, self.batch_width,
+                self._ptr, pointers, count, count,
                 self._tokens.ctypes.data_as(_FLOAT_PTR), self._positions.ctypes.data_as(_FLOAT_PTR),
                 self._draft.ctypes.data_as(ct.POINTER(ct.c_int64)),
                 ids.ctypes.data_as(ct.POINTER(ct.c_int32)), lengths.ctypes.data_as(ct.POINTER(ct.c_int32)),

@@ -30,7 +30,7 @@ class RapidFormula:
         self.load_img = LoadImage()
 
     def __call__(
-        self, img_contents: List[Union[str, np.ndarray, bytes, Path]], batch_size: int = 1, tqdm_enable=False
+        self, img_contents: List[Union[str, np.ndarray, bytes, Path]], batch_size: Optional[int] = None, tqdm_enable=False
     ) -> List[RapidFormulaOutput]:
         # 先读取所有图片
         img_contents = [self.load_img(img_content) for img_content in img_contents]
@@ -38,8 +38,14 @@ class RapidFormula:
         # Start large crops early and restore the caller's order below.
         worker = getattr(getattr(self, "session", None), "decoder_worker", None)
         order = list(range(len(img_contents)))
-        if getattr(worker, "batch_width", 1) in (2, 4, 8) and batch_size > 1:
-            order.sort(key=lambda i: img_contents[i].size, reverse=True)
+        if batch_size is None:
+            batch_size = getattr(worker, "default_batch_size", 1)
+        if getattr(worker, "supports_batch", False) is True:
+            if type(batch_size) is not int or batch_size < 1:
+                raise ValueError("formula batch_num must be a positive integer")
+            batch_size = min(batch_size, 32)
+            if batch_size > 1:
+                order.sort(key=lambda i: img_contents[i].size, reverse=True)
         batch_results = [None] * len(order)
         with tqdm(total=len(img_contents), desc="Formula Predict", disable=not tqdm_enable) as pbar:
             # 分批处理

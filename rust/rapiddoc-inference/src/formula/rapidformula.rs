@@ -21,6 +21,29 @@ fn fail(e: impl std::fmt::Display) -> Error {
     )
 }
 
+/// Number of parallel decoder slots requested for RapidFormula-M CUDA.
+pub fn cuda_batch_width() -> Result<usize, Error> {
+    parse_cuda_width(std::env::var("RAPIDDOC_FORMULA_CUDA_BATCH").ok().as_deref())
+}
+
+fn parse_cuda_width(value: Option<&str>) -> Result<usize, Error> {
+    match value.unwrap_or("8") {
+        n @ ("1" | "2" | "4" | "8" | "16" | "32") => Ok(n.parse().unwrap()),
+        _ => Err(fail("RAPIDDOC_FORMULA_CUDA_BATCH must be 1, 2, 4, 8, 16 or 32")),
+    }
+}
+
+#[test]
+fn cuda_batch_width_options() {
+    assert_eq!(parse_cuda_width(None).unwrap(), 8);
+    for n in [1, 2, 4, 8, 16, 32] {
+        assert_eq!(parse_cuda_width(Some(&n.to_string())).unwrap(), n);
+    }
+    for n in ["0", "3", "64", ""] {
+        assert!(parse_cuda_width(Some(n)).is_err());
+    }
+}
+
 struct Factory {
     env: Environment,
     runtime: PathBuf,
