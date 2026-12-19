@@ -1,6 +1,6 @@
 # 原生 PDF 只读表格页与文字行准备
 
-用户要求：继续 Rust 提速且保持精度，后续也优化 Python，并记录此前可共享的优化。Python 待办与已知不适用/收益不足的方案已集中到 [Python 性能后续工作](python-performance-followup.md)，不同时改动当前 Python 对照。
+用户要求：继续 Rust 提速且保持精度，后续也优化 Python，并记录此前可共享的优化。Python 待办与已知不适用/收益不足的方案已集中到 [Python 性能后续工作](../../plans/python-performance-followup.md)，不同时改动当前 Python 对照。
 
 ## 依据与改动
 

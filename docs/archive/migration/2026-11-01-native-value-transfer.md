@@ -25,6 +25,6 @@
 - 安装环境资源策略 5 项通过；额外从已安装包调用 4 组脚本参考，完整结果与 Python 一致。
 - 构建 `build/value-transfer-20261101/rapid_doc_rust-0.1.0-cp310-abi3-win_amd64.whl` 并安装项目 `.venv`。已核对 wheel 与安装 `_native.pyd` SHA256 一致；现有 demo 可直接运行。
 
-收据：`build/value-transfer-delivery-receipt-20261101.json`。通过 `.venv/Scripts/python.exe scripts/migration/report_value_transfer_delivery.py` 可复查已保存证据，不重新解析。没有跑无关 Office、全 workspace、全 PDF 语料或 CUDA，也没有新增内存降幅结论。
+[历史复核脚本](https://github.com/RapidAI/RapidDoc/blob/0e0d4b2/scripts/migration/report_value_transfer_delivery.py) 使用当时的快照生成了 `build/value-transfer-delivery-receipt-20261101.json`。没有跑无关 Office、全 workspace、全 PDF 语料或 CUDA，也没有新增内存降幅结论。
 
 剩余开销仍包括深层复制、逐行准备整页几何映射以及渲染；后续应基于新版再次定位，再推进借用上下文和内部结构化参数，不以取消规则或降低精度换速度。

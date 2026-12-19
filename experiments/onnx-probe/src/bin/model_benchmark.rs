@@ -40,14 +40,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
     let mut builder = Session::builder(&environment)?
         .with_intra_threads(1)?
-        .with_inter_threads(1)?;
-    #[cfg(feature = "cuda")]
-    {
-        builder = builder
-            .with_execution_providers([ort::ep::CUDA::default().build().error_on_failure()])?;
-    }
-    #[cfg(not(feature = "cuda"))]
-    return Err("this benchmark requires --features cuda".into());
+        .with_inter_threads(1)?
+        .with_execution_providers([ort::ep::CUDA::default().build().error_on_failure()])?;
     for library in &case.operator_libraries {
         builder = builder.with_operator_library(library)?;
     }

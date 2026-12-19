@@ -61,7 +61,7 @@
 
 ## 已执行的Rust基础库探针
 
-独立项目：`experiments/office-dependency-probe/`，不加入生产workspace、不修改已安装 `.venv`。
+以下是迁移前的依赖验证记录。一次性探测程序已移除，源码见提交 `0e0d4b2` 的 `experiments/office-dependency-probe/`。
 
 | 库 | 锁定试验版本 | 许可证 | 当前验证 |
 |---|---|---|---|
@@ -77,8 +77,6 @@
 
 ```powershell
 .venv/Scripts/python.exe scripts/migration/collect_office_preparation.py --output packaging/office-migration-inventory.json
-$env:CARGO_TARGET_DIR = "$PWD/build/office-preparation-target"
-cargo run --locked --manifest-path experiments/office-dependency-probe/Cargo.toml -- demo/ms_office_docs/docx_01.docx demo/ms_office_docs/docx_01.doc demo/ms_office_docs/xlsx_01.xlsx demo/ms_office_docs/xlsx_01.xls demo/ms_office_docs/pptx_01.pptx demo/ms_office_docs/pptx_01.ppt
 ```
 
 ## 结构与决策记录（准备阶段）

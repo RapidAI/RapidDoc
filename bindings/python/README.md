@@ -4,7 +4,7 @@ RapidDoc 的 Python 绑定，调用共享 Rust 引擎，在本地将文档解析
 
 包名为 `rapid-doc-rust`，导入名为 `rapid_doc_rust`。要求 Python 3.10 或以上，无须安装原 Python RapidDoc 或 PyTorch。
 
-正常解析及已公开的底层 API 均包含在默认包中。迁移差分检查点属于源码开发工具，使用方式见[绑定整理说明](https://github.com/RapidAI/RapidDoc/blob/main/docs/plans/2026-11-04-python-binding-cleanup.md)。
+正常解析及已公开的底层 API 均包含在默认包中。迁移差分检查点属于源码开发工具，使用方式见[绑定整理说明](https://github.com/RapidAI/RapidDoc/blob/main/docs/archive/migration/2026-11-04-python-binding-cleanup.md)。
 
 ## 安装
 

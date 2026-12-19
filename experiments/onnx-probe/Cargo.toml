@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[[bin]]
+name = "model_benchmark"
+required-features = ["cuda"]
+
 [dependencies]
 rapiddoc-inference = { path = "../../rust/rapiddoc-inference" }
 serde = { workspace = true }

@@ -21,6 +21,4 @@
 
 需要 rustfmt、Ruff 和运行格式化工具的 JDK 17+；Java SDK 的编译目标仍是 Java 8。可通过 `--java <java.exe>` 指定格式化工具使用的 JVM。Java 格式化工具和 Windows Taplo 首次使用时从官方分发地址下载到 `build/tools`，并校验固定 SHA-256。其他系统需安装 Taplo 0.10.0。Ruff 不作为解析器运行依赖安装。
 
-第三方 vendor、运行库目录、生成的 Unicode 数据表、模型、许可归档和 Cargo.lock 不在格式化范围。XML 配置文本、Python 语法树、Java 有效标记及 Rust 字面量已在本次整理中与格式化前快照核对；手写 TOML 的解析结果也保持一致。
-
-本次全工作区检查发现，未纳入格式化的 `experiments/onnx-probe/src/bin/unet_post_benchmark.rs` 仍调用已不存在的 `table_recover::recover_legacy`。正式 crates 的检查排除了实验程序；该旧测速脚本需另行维护，不在格式化中修改。
+第三方 vendor、运行库目录、生成的 Unicode 数据表、模型、许可归档和 Cargo.lock 不在格式化范围。

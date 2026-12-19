@@ -323,4 +323,4 @@ middle_json = pipeline_result_to_middle_json(model_list, images_list, pdf_dict, 
 
 doc/docx、xls/xlsx（含 xlsm）、ppt/pptx 统一使用内置解析器，支持路径、bytes、二进制流、URL 和批处理。已有扩展名用作分派依据；无扩展名时优先识别 OOXML/OLE 结构。不会自动调用 LibreOffice 转为新版 Office。旧 converter、标签字符串 spans、fasttext 接口和 docvortex extra 已删除。
 
-DOC 以 section 分页、XLS 以可见 sheet 分页、PPT 以 slide 分页；不恢复 Word 的打印分页，也不重新计算 Excel 公式。加密文件明确报错，损坏/缺失内容/资源超限由解析器抛出错误。迁移来源及测试见 [迁移记录](migrations/docvortex-baseline.md)。
+DOC 按节分页，XLS 按可见工作表分页，PPT 按幻灯片分页。解析器不恢复 Word 的打印分页，也不重新计算 Excel 公式。文件加密、损坏、缺失必要内容或超出资源限制时，解析器会报错。相关测试见 [Python Office 同步记录](archive/migration/2026-10-30-python-office-068-update.md)。

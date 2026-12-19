@@ -15,7 +15,7 @@ Compile the Java probes with Java 8 bytecode, supplying the Java SDK JAR and its
 
 Six original JVMs passed real CPU OCR using the existing SDK through this wrapper: Oracle 8u421, Corretto 8u422, Oracle 17.0.12, JetBrains 17.0.14, Microsoft 11.0.26 and Microsoft 21.0.7. Two scanned/mixed PDF outputs matched the working Microsoft 21 baseline exactly. Process inspection confirmed old JDK MSVCP140 14.36 and private 14.51 loaded simultaneously. This does not yet validate CUDA, concurrent activation, classloader lifecycle, resource cleanup stress or corporate signature policies. No production integration is claimed.
 
-Full evidence and the failed intermediate experiments are described in `docs/plans/2026-11-04-windows-ort-runtime-compatibility.md`.
+Full evidence and the failed intermediate experiments are described in `docs/archive/migration/2026-11-04-windows-ort-runtime-compatibility.md`.
 
 The shared Rust loader and Windows Java packaging now contain the production
 integration, independently of this diagnostic JNI wrapper. Its validation and

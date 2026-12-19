@@ -76,8 +76,9 @@ export RAPIDDOC_CUDA_MODEL_MANIFEST=/absolute/path/new-unet-bundle/manifest.json
 ```
 
 The isolated server bundle is `cuda-models-unet/manifest.json`. Diagnostic cases
-are under `unet-real-cases/`; probes are `unet_post_benchmark` and
-`unet_model_benchmark` in `experiments/onnx-probe/src/bin/`. Capture is opt-in:
+are under `unet-real-cases/`. The model benchmark is
+`experiments/onnx-probe/src/bin/unet_model_benchmark.rs`. The legacy postprocessing
+benchmark was retired with the old recovery API. Capture is opt-in:
 `profile_pdf_pipeline.py --engine python --python-phases --capture-unet PATH`.
 It adds diagnostic IO and must not be used for final speed measurements.
 

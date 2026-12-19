@@ -23,7 +23,7 @@
 
 最终安装候选为 `build/borrowed-native-r2-20261101/rapid_doc_rust-0.1.0-cp310-abi3-win_amd64.whl`。比较脚本结束时保留候选包在项目 `.venv`。原始顺序测量位于 `build/borrowed-native-r2-comparison-20261101`；回归位于 `build/borrowed-native-r2-{window-verify,public,dense-verify}-20261101`。
 
-复核脚本 `scripts/migration/report_borrowed_native_delivery.py` 校验已有输出和 wheel/安装指纹，生成 `build/borrowed-native-delivery-receipt-20261101.json`，不重新解析。
+[历史复核脚本](https://github.com/RapidAI/RapidDoc/blob/0e0d4b2/scripts/migration/report_borrowed_native_delivery.py) 使用当时的输出和安装指纹生成了 `build/borrowed-native-delivery-receipt-20261101.json`。
 
 本轮不涉及 Office 或 CUDA，没有新增峰值内存结论。顺序比较每版只有两次调用，不是交替多轮基准；原生规则收益不能外推模型主导的扫描件。即使速度明显改善，也必须依据实测报告与 Python 的剩余差距。
 

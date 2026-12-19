@@ -169,6 +169,4 @@ cargo test --lib -p rapiddoc -p rapiddoc-inference --no-fail-fast -- native_code
 cargo test --lib --no-fail-fast -p rapiddoc-core -p rapiddoc-pdf -p rapiddoc-office -p rapiddoc-inference -p rapiddoc
 ```
 
-每轮结束时更新日期、代码状态、验证结果和首项待办。切换会话时可直接发送下面这句话。
-
-> 阅读 docs/plans/upstream-sync.md，核对当前 Git 状态和未跟踪文件，从首个未完成事项继续，结束后更新本文档。最终统一评测由我执行。
+每轮同步后记录上游版本、采用的改动、验证结果和待办事项。

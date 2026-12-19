@@ -6,15 +6,15 @@
 
 # 当前预览包安装（2026-11-02）
 
-2026-11-04：Python 正式入口现调用统一 Rust SDK，原有 `RapidDoc(...)` 参数和返回值保留。模型配置、运行库选择及预加载归共享 Rust 管理，预加载与解析复用会话；原生 Rust 使用见[SDK 示例](../../rust/rapiddoc/README.md)，验证见[记录](../../docs/plans/2026-11-04-shared-rust-sdk.md)。
+2026-11-04：Python 正式入口现调用统一 Rust SDK，原有 `RapidDoc(...)` 参数和返回值保留。模型配置、运行库选择及预加载归共享 Rust 管理，预加载与解析复用会话；原生 Rust 使用见[SDK 示例](../../rust/rapiddoc/README.md)，验证见[记录](migration/2026-11-04-shared-rust-sdk.md)。
 
-2026-11-04：正式包已移除旧迁移预览集合，`RapidDoc(...)` 和现有 CLI 不变。旧 `parse_pdf_models` 等检查点仅供 `scripts/migration` 开发工具显式启用，不再随 wheel 发布；常用诊断保留在 `_diagnostics.py`。见[清理记录](../../docs/plans/2026-11-04-preview-package-cleanup.md)。
+2026-11-04：正式包已移除旧迁移预览集合，`RapidDoc(...)` 和现有 CLI 不变。旧 `parse_pdf_models` 等检查点仅供 `scripts/migration` 开发工具显式启用，不再随 wheel 发布；常用诊断保留在 `_diagnostics.py`。见[清理记录](migration/2026-11-04-preview-package-cleanup.md)。
 
-2026-11-04：版面框、span 框和行顺序绘图已下沉共享 Rust PDF 层；`f_draw_layout_bbox`、`f_draw_span_bbox` 调用不变，Python SDK 不再依赖 pypdf/reportlab。生产绘图不经过 Python 页面 JSON 往返，后续语言绑定共用同一实现。见[实现与验证](../../docs/plans/2026-11-04-shared-rust-drawing.md)。
+2026-11-04：版面框、span 框和行顺序绘图已下沉共享 Rust PDF 层；`f_draw_layout_bbox`、`f_draw_span_bbox` 调用不变，Python SDK 不再依赖 pypdf/reportlab。生产绘图不经过 Python 页面 JSON 往返，后续语言绑定共用同一实现。见[实现与验证](migration/2026-11-04-shared-rust-drawing.md)。
 
-最新包补齐整页方向矫正开关，并修复退化裁图，见 [方向矫正](../../docs/plans/2026-11-02-document-orientation.md)及[裁图修复](../../docs/plans/2026-11-02-degenerate-perspective-crops.md)。
-本机 Windows 包还调整了阶段进度条，见 [本机日志验证](../../docs/plans/2026-11-02-local-progress-display.md)；本次未更新 Linux 包。
-算法块的原生 Magika 分类已接入，见 [修复与评测日志](../../docs/plans/2026-11-02-magika-algorithm-and-eval-logs.md)。
+最新包补齐整页方向矫正开关，并修复退化裁图，见 [方向矫正](migration/2026-11-02-document-orientation.md)及[裁图修复](migration/2026-11-02-degenerate-perspective-crops.md)。
+本机 Windows 包还调整了阶段进度条，见 [本机日志验证](migration/2026-11-02-local-progress-display.md)；本次未更新 Linux 包。
+算法块的原生 Magika 分类已接入，见 [修复与评测日志](migration/2026-11-02-magika-algorithm-and-eval-logs.md)。
 
 包名 `rapid-doc-rust`，导入名 `rapid_doc_rust`。Windows x64 CPU、Linux x64
 CUDA 的独立环境安装和自动运行库加载已验收；不需要安装原 RapidDoc、
@@ -51,32 +51,32 @@ Office 六种格式使用同一入口，不加载模型。已有模型通过可�
 默认下载到 `~/.cache/rapid_doc/models`。原始模型按 SHA 校验；CUDA 优化图
 在初始化时由 Rust 在内存生成并复用会话，不生成优化 ONNX 磁盘缓存。
 
-[干净环境验收与边界](../../docs/plans/2026-11-02-clean-release-acceptance.md)。
+[干净环境验收与边界](migration/2026-11-02-clean-release-acceptance.md)。
 以下旧日期的待完成项和构建指令保留作历史记录，以此处最新记录为准。
 
 # 当前 PDF 与 Office 接入
 
 公开入口为 `from rapid_doc_rust import RapidDoc`，支持 PDF、DOC、DOCX、XLS、XLSX、PPT、PPTX。六种 Office 格式由 Rust 原生解析，不加载识别模型；PDF 自动定位运行库和模型。统一示例：[demo/rust_document_demo.py](../../demo/rust_demo.py)。
 
-2026-11-01 的统一验收补齐 PPT 幻灯片外部文字绑定、逐段/列表/标题投影、排序和嵌入图表及其预览。隐藏页遵循当前 Python 输出行为，不再自行过滤。空文件按输入格式对齐 Python：DOCX/XLSX 保留空逻辑页，PPTX 无幻灯片，空 DOC/XLS/PPT 拒绝解析。验收范围和结果见[七种格式公开接口验收](../../docs/plans/2026-11-01-public-delivery-acceptance.md)。
+2026-11-01 的统一验收补齐 PPT 幻灯片外部文字绑定、逐段/列表/标题投影、排序和嵌入图表及其预览。隐藏页遵循当前 Python 输出行为，不再自行过滤。空文件按输入格式对齐 Python：DOCX/XLSX 保留空逻辑页，PPTX 无幻灯片，空 DOC/XLS/PPT 拒绝解析。验收范围和结果见[七种格式公开接口验收](migration/2026-11-01-public-delivery-acceptance.md)。
 
-详见 [DOC 收尾记录](../../docs/plans/2026-11-01-doc-completion-acceptance.md)、[DOCX 交付记录](../../docs/plans/2026-10-31-docx-public-output.md)、[XLSX 交付记录](../../docs/plans/2026-10-31-xlsx-public-delivery.md)、[PPTX 交付记录](../../docs/plans/2026-10-31-pptx-public-delivery.md)。以下保留 PDF 历史记录。
+详见 [DOC 收尾记录](migration/2026-11-01-doc-completion-acceptance.md)、[DOCX 交付记录](migration/2026-10-31-docx-public-output.md)、[XLSX 交付记录](migration/2026-10-31-xlsx-public-delivery.md)、[PPTX 交付记录](migration/2026-10-31-pptx-public-delivery.md)。以下保留 PDF 历史记录。
 
 # Python Rust 开发预览
 
-2026-10-28 当前节点：原 PDF 宿主路由已接入 Rust 原生全文，`parse_pdf_models` 支持 `off/rule/rule_plus_s`、`native_only` 和内置原生区域表格恢复，贯通模型回退、OCR、公式、段落、跨页表格、Markdown、content_list 和图片资产。已完成 release 构建安装（8 分 51 秒）；本阶段安装对照、输出位置和限制统一见[宿主接入验收](../../docs/plans/2026-10-28-native-pdf-host-integration.md)。跨页 OCR 批次、BGR 渲染和边界坐标类型均按原 Python 保留，未改冻结参考或降低算法精度。`docvortex_mode` 默认仍为 `off`，原生模式显式传 `rule`；增强阅读顺序、CUDA 与同条件性能测量后置，不能据局部样本宣称全部 PDF 等价或普遍更快/更省内存。下方“宿主/Markdown 待接”为历史检查点。
+2026-10-28 当前节点：原 PDF 宿主路由已接入 Rust 原生全文，`parse_pdf_models` 支持 `off/rule/rule_plus_s`、`native_only` 和内置原生区域表格恢复，贯通模型回退、OCR、公式、段落、跨页表格、Markdown、content_list 和图片资产。已完成 release 构建安装（8 分 51 秒）；本阶段安装对照、输出位置和限制统一见[宿主接入验收](migration/2026-10-28-native-pdf-host-integration.md)。跨页 OCR 批次、BGR 渲染和边界坐标类型均按原 Python 保留，未改冻结参考或降低算法精度。`docvortex_mode` 默认仍为 `off`，原生模式显式传 `rule`；增强阅读顺序、CUDA 与同条件性能测量后置，不能据局部样本宣称全部 PDF 等价或普遍更快/更省内存。下方“宿主/Markdown 待接”为历史检查点。
 
-当前：完整原生文件入口 `analyze_native_pdf(source)` 已实现，返回 `pages`（原 PdfModel 的 model_list）、`source_page_count` 和 `page_sizes`；`collect_native_pdf_sources(source)` 返回采集检查点。无须传入 raw_pages，不执行 OCR。统一 release 安装验收进行中；默认 `parse_pdf_models` 的模型/OCR/Markdown 路由尚未自动接入本入口。见[完整文件节点与用法](../../docs/plans/2026-10-28-native-pdf-file-integration.md)。以下为历史记录。
+当前：完整原生文件入口 `analyze_native_pdf(source)` 已实现，返回 `pages`（原 PdfModel 的 model_list）、`source_page_count` 和 `page_sizes`；`collect_native_pdf_sources(source)` 返回采集检查点。无须传入 raw_pages，不执行 OCR。统一 release 安装验收进行中；默认 `parse_pdf_models` 的模型/OCR/Markdown 路由尚未自动接入本入口。见[完整文件节点与用法](migration/2026-10-28-native-pdf-file-integration.md)。以下为历史记录。
 
-最新：全文行内与表内媒体已接通并安装验收。`prepare_native_final_document_blocks(raw_pages, materialize_inline=True)` 返回 `finalized_pages`；`finalize_native_document(raw_pages, pdf_source, ...)` 继续表格媒体并返回逐页最终块。raw_pages 为已有原始页源/几何，后者的 pdf_source 供媒体渲染；完整 PDF 文件采集入口仍待接。915 空格规则、1,645 行内编排、35 全文链、6 媒体链/3 解码 PNG 和 3 页实时 PDFium 通过。见[接口与对应表](../../docs/plans/2026-10-28-document-inline-integration.md)。以下为历史记录。
+最新：全文行内与表内媒体已接通并安装验收。`prepare_native_final_document_blocks(raw_pages, materialize_inline=True)` 返回 `finalized_pages`；`finalize_native_document(raw_pages, pdf_source, ...)` 继续表格媒体并返回逐页最终块。raw_pages 为已有原始页源/几何，后者的 pdf_source 供媒体渲染；完整 PDF 文件采集入口仍待接。915 空格规则、1,645 行内编排、35 全文链、6 媒体链/3 解码 PNG 和 3 页实时 PDFium 通过。见[接口与对应表](migration/2026-10-28-document-inline-integration.md)。以下为历史记录。
 
-最新安装结果：完整最终页已构建安装通过，211 页级用例、35 原始页源链、1,458 规则及 3 页实时 PDFium 完整输出；使用 `prepare_native_final_page_blocks(..., finalize_output=True)` 或全文同名开关取得 `model_list`。剩余外层全文行内/媒体接线、默认 PDF 与整篇验收。下方“安装验收进行中”为此前检查点；[完整记录](../../docs/plans/2026-10-28-final-page-output.md)。
+最新安装结果：完整最终页已构建安装通过，211 页级用例、35 原始页源链、1,458 规则及 3 页实时 PDFium 完整输出；使用 `prepare_native_final_page_blocks(..., finalize_output=True)` 或全文同名开关取得 `model_list`。剩余外层全文行内/媒体接线、默认 PDF 与整篇验收。下方“安装验收进行中”为此前检查点；[完整记录](migration/2026-10-28-final-page-output.md)。
 
-2026-10-28：最终页及全文文字块入口新增 `finalize_output=True`，继续完整图注带/图例、视觉区域绑定、分组阅读排序、tight 和最终归一化，额外返回 `model_list`。211 页/35 原始页源链源码对照通过，统一安装验收状态见[主链](../../docs/plans/2026-10-27-form-runtime-integration.md)，[Python→Rust 对应表](../../docs/plans/2026-10-28-final-page-output.md)。外层全文行内收尾、默认 PDF 和整篇质量/耗时/内存验收仍待；以下为历史记录。
+2026-10-28：最终页及全文文字块入口新增 `finalize_output=True`，继续完整图注带/图例、视觉区域绑定、分组阅读排序、tight 和最终归一化，额外返回 `model_list`。211 页/35 原始页源链源码对照通过，统一安装验收状态见[主链](migration/2026-10-27-form-runtime-integration.md)，[Python→Rust 对应表](migration/2026-10-28-final-page-output.md)。外层全文行内收尾、默认 PDF 和整篇质量/耗时/内存验收仍待；以下为历史记录。
 
-2026-10-28：最终页/全文文字块入口新增 `refine_blocks=True`，继续完整成员、标题、图注、镜像环绕正文、来源附注和局部列表，额外返回 `refined_text_blocks`。默认 False 保留基础文字块检查点。211 连续页、35 原始页源整链和 1,210 规则/空白合同通过；统一安装状态及精确剩余位置见[主链记录](../../docs/plans/2026-10-27-form-runtime-integration.md)。视觉注释及最终排序/输出/默认 PDF 尚待。以下为历史记录。
+2026-10-28：最终页/全文文字块入口新增 `refine_blocks=True`，继续完整成员、标题、图注、镜像环绕正文、来源附注和局部列表，额外返回 `refined_text_blocks`。默认 False 保留基础文字块检查点。211 连续页、35 原始页源整链和 1,210 规则/空白合同通过；统一安装状态及精确剩余位置见[主链记录](migration/2026-10-27-form-runtime-integration.md)。视觉注释及最终排序/输出/默认 PDF 尚待。以下为历史记录。
 
-2026-10-28：新增 `build_native_text_blocks`、`prepare_native_final_page_blocks`、`prepare_native_final_document_blocks`，完整迁移现有 Python 文字块构建与全部段界/脚注/补合并；最终文档接口返回 `block_pages`，不是归一化后的最终 PDF 输出。204 连续页和 35 原始页源整链通过。统一构建安装状态及后续成员/图注/排序/输出边界见 [文字块节点](../../docs/plans/2026-10-28-text-block-integration.md)。以下为历史阶段记录。
+2026-10-28：新增 `build_native_text_blocks`、`prepare_native_final_page_blocks`、`prepare_native_final_document_blocks`，完整迁移现有 Python 文字块构建与全部段界/脚注/补合并；最终文档接口返回 `block_pages`，不是归一化后的最终 PDF 输出。204 连续页和 35 原始页源整链通过。统一构建安装状态及后续成员/图注/排序/输出边界见 [文字块节点](migration/2026-10-28-text-block-integration.md)。以下为历史阶段记录。
 
 完整逐页准备节点已统一构建并安装到 `build/rust-wheel-env`。`prepare_native_document_pages(pages, complete_page=True)` 完成全文几何/容器/脚注之后的整页合并、上/下标、证据冻结与字符压缩、页辅助复核和最终末表查询；`finish_native_geometry_page` 也支持该参数，并可传 `tight_bboxes/origins`。默认 False 保留原阶段入口。976 组合并、499 组完整页准备、身份/异常与实时 PDF 对照通过；新入口及四组旧安装套件通过。全文语义、其余公式、最终编排与默认 PDF 入口继续后续迁移。以下为历史阶段记录。
 
@@ -90,7 +90,7 @@ Office 六种格式使用同一入口，不加载模型。已有模型通过可�
 
 2026-10-27 源码新增完整全文几何生成/容器前修复接口：`build_native_document_geometry_plan`、`prepare_native_document_geometry`、`apply_native_geometry_plan`、`finish_native_geometry_page`。146 组文档前缀和 10 页实际 PDFium 对照通过；页边及后续文字分类和默认 PDF 仍待。尚未重新构建安装本阶段 wheel，当前已安装预览不包含这些接口。
 
-2026-10-27 源码已新增实际 Form 结构、全文 Form 角色、图像容器和矢量公式链；`prepare_native_document_containers` 仍是阶段接口，完整几何/公式/文字分类及默认 PDF 迁移尚未结束。本阶段尚未重新构建安装 wheel，已安装版本不包含这些新增接口。开发验证及剩余范围见 [主链记录](../../docs/plans/2026-10-27-form-runtime-integration.md)。
+2026-10-27 源码已新增实际 Form 结构、全文 Form 角色、图像容器和矢量公式链；`prepare_native_document_containers` 仍是阶段接口，完整几何/公式/文字分类及默认 PDF 迁移尚未结束。本阶段尚未重新构建安装 wheel，已安装版本不包含这些新增接口。开发验证及剩余范围见 [主链记录](migration/2026-10-27-form-runtime-integration.md)。
 
 2026-10-27：新增 `extract_native_index_blocks`、`select_native_form_regions`、`prepare_native_container_table_page`；目录保护与Form选择已接上现有代码/表格页编排。来源映射使用`[{"bbox":[...],"source_indices":[...]}]`传递，返回副本保留收紧别名和旧行分类副作用。能力`native_index_containers/native_form_selection/native_container_table_page=True`。
 
@@ -924,7 +924,7 @@ print(page.text)
 
 全文辅助文本预览：`prepare_native_document_auxiliary(pages)` 使用与 `prepare_native_document_pages` 相同的 source/geometry 输入，连续执行完整逐页准备、上一页末表轨道传递、重复矢量装饰、全文页眉/页脚/页码伴随/脚注尾段/表前和背景正文恢复、有效/校准两套正文画像及延迟图像脚注。额外返回 `body_profile`、`canonical_body_profile`。`classify_native_document_auxiliary(pages)` 可只处理已准备页面。旧逐页诊断接口继续保持原合同。
 
-此节点在标题画像之前停止；全文标题原型/结构标题、文献区与条目、其余公式和最终文字/行内编排尚待接入，不能将它当作默认 PDF 转换入口。当前验证与安装状态见 [主链记录](../../docs/plans/2026-10-27-form-runtime-integration.md)。
+此节点在标题画像之前停止；全文标题原型/结构标题、文献区与条目、其余公式和最终文字/行内编排尚待接入，不能将它当作默认 PDF 转换入口。当前验证与安装状态见 [主链记录](migration/2026-10-27-form-runtime-integration.md)。
 
 
 全文文字分类预览：`prepare_native_document_text(pages)` 使用相同 source/geometry 输入，包含完整逐页准备、跨页末表、辅助分类和双正文画像，再完成全文标题原型、校准结构/旧尺度仲裁及未知字重重复标题，额外返回 `title_profile`。对应旧 `_classify_document_text` 全阶段。`classify_native_page_titles` 提供完整旧页面标题分类；`infer_native_document_title_profile` 与 `classify_native_document_titles` 可消费已准备页面。标题探测使用副本，不改源输入。文献、最终公式/文字/行内编排和默认 PDF 接入仍待；不能据此宣称整篇转换完成。安装状态见主链记录。
@@ -936,4 +936,4 @@ print(page.text)
 
 最终公式检查点：`prepare_native_page_formulas(page)` 已将以上内核接入原页面优先级：预分类语义/目录→公式输入/恢复→排除语义来源后的 canonical 重放与精确框库存替换→清快照→唯一未映射墨迹认领→恢复原样式→回退目录及语义分离。返回 `formula_blocks`、`index_blocks`、`semantic_lines`、`remaining_lines` 和已清空的 `canonical_formula_source_lines`。`prepare_native_document_formulas(pages)` 从原始 source/geometry 连续完成全文文献准备并返回额外的逐页 `formula_pages`；原 `pages` 保存文献阶段状态，供调用方明确续接。最终标题/文字/行内聚合、文献块重建排序和默认 PDF 尚未接入。
 
-最终行状态：`prepare_native_final_page_lines(page, page_index=0, body_profile=None, canonical_body_profile=None, title_profile=None)` 从公式检查点连续执行全部最终标题收尾、同行文字合并、文献再次分组和首页机构再次分组，止于 `_build_text_blocks` 之前。返回公式/目录块、最终 `remaining_lines`、空语义暂存/快照及脚注来源组。`prepare_native_final_document_lines(pages)` 从原始 source/geometry 运行全文文献准备并新增逐页 `text_pages`，原 `pages` 保存文献阶段状态。输入不修改。此节点已完成最终行状态；段落块构建与块级重建、排序、归一化和最终行内接线尚未完成，不是默认整篇 PDF 输出。对应关系见[源码映射](../../docs/plans/2026-10-28-final-text-line-integration.md)。
+最终行状态：`prepare_native_final_page_lines(page, page_index=0, body_profile=None, canonical_body_profile=None, title_profile=None)` 从公式检查点连续执行全部最终标题收尾、同行文字合并、文献再次分组和首页机构再次分组，止于 `_build_text_blocks` 之前。返回公式/目录块、最终 `remaining_lines`、空语义暂存/快照及脚注来源组。`prepare_native_final_document_lines(pages)` 从原始 source/geometry 运行全文文献准备并新增逐页 `text_pages`，原 `pages` 保存文献阶段状态。输入不修改。此节点已完成最终行状态；段落块构建与块级重建、排序、归一化和最终行内接线尚未完成，不是默认整篇 PDF 输出。对应关系见[源码映射](migration/2026-10-28-final-text-line-integration.md)。

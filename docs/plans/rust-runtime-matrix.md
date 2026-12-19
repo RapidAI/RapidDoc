@@ -1,20 +1,20 @@
 # Rust 运行库验证记录
 
-2026-10-28 当前节点：原 PDF 宿主路由已接入 Rust 原生全文，`parse_pdf_models` 支持 `off/rule/rule_plus_s`、`native_only` 和内置原生区域表格恢复，贯通模型回退、OCR、公式、段落、跨页表格、Markdown、content_list 和图片资产。已完成 release 构建安装（8 分 51 秒）；本阶段安装对照、输出位置和限制统一见[宿主接入验收](2026-10-28-native-pdf-host-integration.md)。跨页 OCR 批次、BGR 渲染和边界坐标类型均按原 Python 保留，未改冻结参考或降低算法精度。`docvortex_mode` 默认仍为 `off`，原生模式显式传 `rule`；增强阅读顺序、CUDA 与同条件性能测量后置，不能据局部样本宣称全部 PDF 等价或普遍更快/更省内存。下方“宿主/Markdown 待接”为历史检查点。
+2026-10-28 当前节点：原 PDF 宿主路由已接入 Rust 原生全文，`parse_pdf_models` 支持 `off/rule/rule_plus_s`、`native_only` 和内置原生区域表格恢复，贯通模型回退、OCR、公式、段落、跨页表格、Markdown、content_list 和图片资产。已完成 release 构建安装（8 分 51 秒）；本阶段安装对照、输出位置和限制统一见[宿主接入验收](../archive/migration/2026-10-28-native-pdf-host-integration.md)。跨页 OCR 批次、BGR 渲染和边界坐标类型均按原 Python 保留，未改冻结参考或降低算法精度。`docvortex_mode` 默认仍为 `off`，原生模式显式传 `rule`；增强阅读顺序、CUDA 与同条件性能测量后置，不能据局部样本宣称全部 PDF 等价或普遍更快/更省内存。下方“宿主/Markdown 待接”为历史检查点。
 
-2026-10-28 最新安装：最终公式节点已 release 构建安装，243 页面/6 正例/35 原始页源整链、两页实时 PDFium，以及旧公式/目录容器/兼容性套件通过。无全量/CUDA；剩余最终标题/文字/行内/文献块装配排序和默认 PDF、整篇验收。详见[主链记录](2026-10-27-form-runtime-integration.md)。下方为历史记录。
+2026-10-28 最新安装：最终公式节点已 release 构建安装，243 页面/6 正例/35 原始页源整链、两页实时 PDFium，以及旧公式/目录容器/兼容性套件通过。无全量/CUDA；剩余最终标题/文字/行内/文献块装配排序和默认 PDF、整篇验收。详见[主链记录](../archive/migration/2026-10-27-form-runtime-integration.md)。下方为历史记录。
 
-2026-10-28 后续：最终页面公式连续接线通过 1037 原语句、6 目录/canonical/墨迹正例、35 原始页源整链。新增 `prepare_native_page_formulas`/`prepare_native_document_formulas`，止于 `title_container_bboxes` 前，后续标题/文字/行内及块排序仍待。前一公式内核已安装并通过 203+227、两页实时 PDFium 和旧完整页/兼容性套件；本次接线安装状态见[主链记录](2026-10-27-form-runtime-integration.md)。下方为历史记录。
+2026-10-28 后续：最终页面公式连续接线通过 1037 原语句、6 目录/canonical/墨迹正例、35 原始页源整链。新增 `prepare_native_page_formulas`/`prepare_native_document_formulas`，止于 `title_container_bboxes` 前，后续标题/文字/行内及块排序仍待。前一公式内核已安装并通过 203+227、两页实时 PDFium 和旧完整页/兼容性套件；本次接线安装状态见[主链记录](../archive/migration/2026-10-27-form-runtime-integration.md)。下方为历史记录。
 
-2026-10-28 最新：公式完整识别/仲裁及 dense/baseline 输入链已实现；受影响 787 前缀、1059 恢复/分量、1023 输入序列和旧合并/完整页合同通过，含重复来源、零宽/倒置框的原行为；两页实际 PDFium 正例参考已冻结。统一构建/安装结果见[主链记录](2026-10-27-form-runtime-integration.md)。最终页面 canonical/语义目录/墨迹接线、文字行内/文献块重建排序、默认 PDF 与整篇验收仍待。无全量/CUDA，无效果/性能提升声明。下方为历史记录。
+2026-10-28 最新：公式完整识别/仲裁及 dense/baseline 输入链已实现；受影响 787 前缀、1059 恢复/分量、1023 输入序列和旧合并/完整页合同通过，含重复来源、零宽/倒置框的原行为；两页实际 PDFium 正例参考已冻结。统一构建/安装结果见[主链记录](../archive/migration/2026-10-27-form-runtime-integration.md)。最终页面 canonical/语义目录/墨迹接线、文字行内/文献块重建排序、默认 PDF 与整篇验收仍待。无全量/CUDA，无效果/性能提升声明。下方为历史记录。
 
-2026-10-28 当前：文献区域/条目分组和前置小字号强调标题已迁移，`prepare_native_document_references` 连通原始页源→全文文字/标题→文献/紧凑标题，抵达最终页面编排前。637 文献序列、24 分组、22 文字合同、35 原始页源整链通过，含三页 PDFium 的跨页文献和附录停止正例；已统一 release 构建安装，3 组相关安装套件通过（新文献、旧标题、兼容性审计），含三页实时 PDFium、严格类型、所有权与并发。剩余最终公式/文字/行内编排、文献块重建排序、默认 PDF 和整篇验收；文献区域/分组内核不再待办。无全量/CUDA，无效果/性能提升声明。见 [主链记录](2026-10-27-form-runtime-integration.md)。下方为历史记录。
+2026-10-28 当前：文献区域/条目分组和前置小字号强调标题已迁移，`prepare_native_document_references` 连通原始页源→全文文字/标题→文献/紧凑标题，抵达最终页面编排前。637 文献序列、24 分组、22 文字合同、35 原始页源整链通过，含三页 PDFium 的跨页文献和附录停止正例；已统一 release 构建安装，3 组相关安装套件通过（新文献、旧标题、兼容性审计），含三页实时 PDFium、严格类型、所有权与并发。剩余最终公式/文字/行内编排、文献块重建排序、默认 PDF 和整篇验收；文献区域/分组内核不再待办。无全量/CUDA，无效果/性能提升声明。见 [主链记录](../archive/migration/2026-10-27-form-runtime-integration.md)。下方为历史记录。
 
-2026-10-27 当前：完整页面标题分类和全文标题原型/校准结构仲裁/未知字重重复标题已实现，`prepare_native_document_text` 连通原 `_classify_document_text` 全阶段。验证为 769 完整页、521 原型、590 全文标题、34 原始页源整链及 43 边界/4 集合轨迹（另 744 前缀）；已统一 release 构建安装到 build/rust-wheel-env，3 组相关安装套件通过（新全文/标题、旧辅助入口、兼容性审计），包含实时 PDFium、严格类型、所有权和并发。剩余文献、最终公式/文字/行内编排、默认 PDF 和整篇验收；标题推断阶段不再待办，最终收尾的标题调用归最终编排。无全量/CUDA，无效果/性能提升声明。见 [主链记录](2026-10-27-form-runtime-integration.md)。下方为历史记录。
+2026-10-27 当前：完整页面标题分类和全文标题原型/校准结构仲裁/未知字重重复标题已实现，`prepare_native_document_text` 连通原 `_classify_document_text` 全阶段。验证为 769 完整页、521 原型、590 全文标题、34 原始页源整链及 43 边界/4 集合轨迹（另 744 前缀）；已统一 release 构建安装到 build/rust-wheel-env，3 组相关安装套件通过（新全文/标题、旧辅助入口、兼容性审计），包含实时 PDFium、严格类型、所有权和并发。剩余文献、最终公式/文字/行内编排、默认 PDF 和整篇验收；标题推断阶段不再待办，最终收尾的标题调用归最终编排。无全量/CUDA，无效果/性能提升声明。见 [主链记录](../archive/migration/2026-10-27-form-runtime-integration.md)。下方为历史记录。
 
-2026-10-27 当前：全文辅助文本/正文画像节点已贯通原始页源、完整逐页准备、顺序末表继承、矢量重复装饰和全部辅助分类/双正文画像。546 组连续旧语句、11 组定向证据、34 组完整文档链通过；新入口 `prepare_native_document_auxiliary`，已统一 release 构建并安装到 build/rust-wheel-env，新文档链、旧完整页和兼容性审计 3 组安装套件通过，含实际 PDFium 新入口和并发/所有权验证。剩余明确为全文标题原型/结构/未知字重标题、文献区与条目、其余公式和最终文字/行内编排、默认 PDF 及用户整篇验收。无全量/CUDA，无性能/质量提升声明。见 [主链记录](2026-10-27-form-runtime-integration.md)。下方为历史记录。
+2026-10-27 当前：全文辅助文本/正文画像节点已贯通原始页源、完整逐页准备、顺序末表继承、矢量重复装饰和全部辅助分类/双正文画像。546 组连续旧语句、11 组定向证据、34 组完整文档链通过；新入口 `prepare_native_document_auxiliary`，已统一 release 构建并安装到 build/rust-wheel-env，新文档链、旧完整页和兼容性审计 3 组安装套件通过，含实际 PDFium 新入口和并发/所有权验证。剩余明确为全文标题原型/结构/未知字重标题、文献区与条目、其余公式和最终文字/行内编排、默认 PDF 及用户整篇验收。无全量/CUDA，无性能/质量提升声明。见 [主链记录](../archive/migration/2026-10-27-form-runtime-integration.md)。下方为历史记录。
 
-2026-10-27 最新：本轮已完整贯通逐页准备节点：同基线/二维簇/同基线合并→上/下标 sidecar→字符释放前证据冻结→PreparedPage 构建→末尾页辅助复核和末表查询；并接在已有全文几何、容器和脚注链之后。`prepare_native_document_pages(..., complete_page=True)` 可调用，旧阶段默认保持。976 组合并、499 组完整页（含 6 旧异常）、12 组身份/快照、3 组字体旧异常和实时 PDF 完整页通过。已在整个节点统一 release 构建并安装到 build/rust-wheel-env，5 组相关安装套件通过（含新入口/严格类型/并发/所有权/实时 PDF 和旧入口兼容）。剩余全文/跨页语义、其余公式恢复和最终文字编排、默认 PDF 及用户整篇效果/性能验收；不再把完整逐页准备列为待办。无全量或 CUDA，无效果/性能提升声明。见 [主链记录](2026-10-27-form-runtime-integration.md)。下方为历史记录。
+2026-10-27 最新：本轮已完整贯通逐页准备节点：同基线/二维簇/同基线合并→上/下标 sidecar→字符释放前证据冻结→PreparedPage 构建→末尾页辅助复核和末表查询；并接在已有全文几何、容器和脚注链之后。`prepare_native_document_pages(..., complete_page=True)` 可调用，旧阶段默认保持。976 组合并、499 组完整页（含 6 旧异常）、12 组身份/快照、3 组字体旧异常和实时 PDF 完整页通过。已在整个节点统一 release 构建并安装到 build/rust-wheel-env，5 组相关安装套件通过（含新入口/严格类型/并发/所有权/实时 PDF 和旧入口兼容）。剩余全文/跨页语义、其余公式恢复和最终文字编排、默认 PDF 及用户整篇效果/性能验收；不再把完整逐页准备列为待办。无全量或 CUDA，无效果/性能提升声明。见 [主链记录](../archive/migration/2026-10-27-form-runtime-integration.md)。下方为历史记录。
 
 2026-10-27 容器前页边与连续文档前缀完成：207 组前缀对照，三页实时 PDFium 源（6 页眉、3 页脚、3 页码、3 重复分隔线排除）通过。源码入口 `prepare_native_page_marginals` / `prepare_native_document_sources`；当前无新版 wheel、安装验收、全量或 CUDA。
 
@@ -22,13 +22,13 @@
 
 2026-10-27 几何续接：已有计划应用、视觉重拆、样式/链接对齐和后容器连续阶段已做定向旧版对照（66/27/113 场景及 5 组来源副作用）。10 页实际 Form 几何由旧生成器构建计划，仅验证 Rust 消费计划；未验证 Rust 计划生成。仍无本阶段安装、全量或 CUDA 验收。
 
-2026-10-27 最新开发验证及未发布边界见 [Form/图像/矢量公式主链](2026-10-27-form-runtime-integration.md)。源码清单 118 模块；本阶段只有受影响 Rust 对照和实际 Form PDF 集成，尚未构建 release wheel、运行安装验收、全量回归或 CUDA。下文安装记录均为历史版本。
+2026-10-27 最新开发验证及未发布边界见 [Form/图像/矢量公式主链](../archive/migration/2026-10-27-form-runtime-integration.md)。源码清单 118 模块；本阶段只有受影响 Rust 对照和实际 Form PDF 集成，尚未构建 release wheel、运行安装验收、全量回归或 CUDA。下文安装记录均为历史版本。
 
 2026-10-27 目录预认领与 Form 选择已接通：`extract_native_index_blocks`完整移植目录提取（含标题条件、点线、无页码编号、标签续行、语义变化与tight输出），`select_native_form_regions`保留字形归属/边缘ink、保留Form面积例外、证据收紧和来源映射别名。`prepare_native_container_table_page`按明确目录预认领→Form选择→横线/算法代码→表格检测/提交→活跃Form筛选→底色代码执行，目录块按旧次序留在阶段末尾；旧两个页接口范围保持。
 
 验证：242目录＋104Form选择＋70连续编排，共416组旧结果及2个4301位编号旧ValueError；8个受影响Rust单元和1个PDF集成通过。75个不同实际PDF页（新增8＋既有67），4页目录/41页表格/3页代码；Form框与归属元数据在实际PDF测试中为空，Form正例只来自源级对照，不能声称PDF Form采集全链完成。初轮参考导出器的Form框tuple和显式angle投影问题以独立canonical语料修正，原冻结文件保留；只统计正确类型语料。
 
-阶段末1次release wheel、1次隔离安装完成；新目录/Form/连续编排、旧代码容器、旧表格页提交、compatibility、smoke共5组安装通过。审查117模块，runner登记135组安装套件及独立PDF渲染，本轮不全跑，无CUDA。详见[目录/Form阶段](2026-10-27-native-page-containers.md)。
+阶段末1次release wheel、1次隔离安装完成；新目录/Form/连续编排、旧代码容器、旧表格页提交、compatibility、smoke共5组安装通过。审查117模块，runner登记135组安装套件及独立PDF渲染，本轮不全跑，无CUDA。详见[目录/Form阶段](../archive/migration/2026-10-27-native-page-containers.md)。
 
 当前剩余：Form完整结构采集/角色归一化及Form/图形/图片块物化、后续几何公式文本分类整体接线，然后默认PDF与整文档差分。目录预认领和Form选择不再列为未实现，原完成标志False。下方为历史阶段记录。
 
@@ -38,7 +38,7 @@
 
 9个受影响Rust单元（代码2＋页准备4＋旧空间投影2＋原栏推断1）和2个PDF集成已通过；旧表格紧字框投影仍用原选项，代码新选项保留空行/不额外推断tight空格。Unicode16东西文宽122范围已冻结并有重现校验脚本。阶段末release wheel安装验收已完成：新代码容器＋旧表格页提交、文字栏、表格多行投影、表格块提交、compatibility、smoke共7组通过；发现整数边界后补构建并复验，同一阶段共2次构建；兼容性清单116模块，runner登记134组安装套件及独立PDF渲染验证。本轮无全量/CUDA。
 
-当前剩余：目录、Form选择、图形/图片块提交及后续几何/公式/文本分类整体接线，随后默认PDF与整文档差分。代码检测/物化及表格前后认领顺序不再列为待办；这仍不是完整_prepare_page_source，原完成标志False。详见[代码容器](2026-10-27-native-code-containers.md)。下方代码待办均为历史记录。
+当前剩余：目录、Form选择、图形/图片块提交及后续几何/公式/文本分类整体接线，随后默认PDF与整文档差分。代码检测/物化及表格前后认领顺序不再列为待办；这仍不是完整_prepare_page_source，原完成标志False。详见[代码容器](../archive/migration/2026-10-27-native-code-containers.md)。下方代码待办均为历史记录。
 
 
 2026-10-27 正式整页准备的表格事务链已贯通：新增 `prepare_native_table_page(source, ...)`，从分析视图保护已分类/上游已认领行，自动计算强图形和aligned数值反证、排除确认页眉分隔线、检测完整候选，再回原始行执行字符结构恢复/注释物化/整组提交，最后生成数值网格标记、认领/剩余行与末表续表轨道。调用方不再传表格候选或恢复结论；上游非表格排除框、已提交块和认领证据仍显式传入。检测/恢复/提交/轨道共享Work，失败不发布部分块。
@@ -47,7 +47,7 @@
 
 31个受影响Rust单元测试（新页链2＋块准备/提交5＋完整候选链24）与59页集成通过。安装验收通过：阶段末一次release wheel及一次隔离重装，新表格页链、旧块准备/注释/提交、整页候选、强图形、compatibility、smoke共8组安装套件通过；新增3组分析/原始行副作用安装对照也通过，共147组有效输入对照＋2个合同拒绝。日志 `build/native-table-page-commit-wheel.txt`、`build/native-table-page-commit-install-test.txt`、`build/native-table-page-commit-regression.txt`。兼容性清单115模块，runner登记133组安装套件及独立PDF渲染验证，本轮只跑受影响验证，无全量/CUDA。
 
-当前剩余已缩小到正式页准备的非表格部分：目录/代码/Form选择、图形与图像块提交，以及后续几何修复/公式/文本分类的整体接线；随后默认PDF及整文档差分。这里完成的是表格事务链，不冒充完整_prepare_page_source；`legacy_native_table_recovery/legacy_table_execution`仍为False。详见[表格页准备提交](2026-10-27-native-table-page-commit.md)。以下为历史阶段，“正式整页准备待接”需按上述已完成表格部分理解。
+当前剩余已缩小到正式页准备的非表格部分：目录/代码/Form选择、图形与图像块提交，以及后续几何修复/公式/文本分类的整体接线；随后默认PDF及整文档差分。这里完成的是表格事务链，不冒充完整_prepare_page_source；`legacy_native_table_recovery/legacy_table_execution`仍为False。详见[表格页准备提交](../archive/migration/2026-10-27-native-table-page-commit.md)。以下为历史阶段，“正式整页准备待接”需按上述已完成表格部分理解。
 
 
 2026-10-27 强图形总编排已实现：新增 `detect_native_strong_graphics(source)`，调用方不传预选图体或字号。沿旧行字体尺度中位数与CJK字宽校准，顺序执行独立矢量、栅格连通图、原生diagram、堆叠柱、栅格坐标图、柱图、同心轮廓、复杂容器、路径坐标轴、绘图线组件十类产生器；统一有字多列网格排除、面积稳定排序、包含拒绝、重叠合并及最终坐标排序。柱图标题语义副作用保留并传入后续分支，返回独立source投影；栅格坐标图仅执行core检测，不误执行描述段落分组。
@@ -56,7 +56,7 @@
 
 安装验收通过：阶段末一次release wheel及一次隔离重装，新强图形入口及堆叠柱、栅格坐标图、图形仲裁、diagram、compatibility、smoke共7组安装套件通过。日志 `build/native-strong-graphics-wheel.txt`、`build/native-strong-graphics-install-test.txt`、`build/native-strong-graphics-regression.txt`。兼容性清单114模块，runner登记132组安装套件及独立PDF渲染验证；无全量/CUDA。
 
-当前剩余：正式整页准备和图表提交编排、默认PDF接线及整文档差分。强图形总编排、diagram、固定CJK及完整表格候选已完成；`legacy_native_table_recovery/legacy_table_execution`保持False。不宣称全文等价或质量/速度/内存改善。详见[强图形总编排](2026-10-27-native-strong-graphics.md)。以下为各阶段历史记录，旧“总编排待接”不再是当前状态。
+当前剩余：正式整页准备和图表提交编排、默认PDF接线及整文档差分。强图形总编排、diagram、固定CJK及完整表格候选已完成；`legacy_native_table_recovery/legacy_table_execution`保持False。不宣称全文等价或质量/速度/内存改善。详见[强图形总编排](../archive/migration/2026-10-27-native-strong-graphics.md)。以下为各阶段历史记录，旧“总编排待接”不再是当前状态。
 
 
 2026-10-27 原生 diagram 组件完整迁移：`detect_native_diagram_components(source, *, em)` 已沿旧函数接通异常CJK指标门控、自动铺片/填充/完整表格检测与闭合占格排除、根层复杂路径连接、正文屏障、两轮图片/路径扩框、重叠合并及时间轴图标/彩色横轨/窄列说明。表格判定由真实输入自动计算，未要求上游注入结果；候选检测与组件共享Work预算。
@@ -65,7 +65,7 @@
 
 安装验收通过：阶段末一次release wheel及一次隔离重装，新diagram、整页候选、闭合占格、固定字体、compatibility、smoke共6组安装套件通过。日志 `build/native-diagram-components-wheel.txt`、`build/native-diagram-components-install-test.txt`、`build/native-diagram-components-regression.txt`。兼容性清单113模块，runner登记131组安装套件及独立PDF渲染验证；不跑全量/CUDA。
 
-当前剩余：正式整页准备/图表仲裁的整体编排与默认PDF接线、整文档差分；“diagram组件未实现”已消除，完整图形总编排仍需接入这个已完成组件。固定CJK和完整表格候选均已完成；`legacy_native_table_recovery/legacy_table_execution`保持False。详见[diagram组件记录](2026-10-27-native-diagram-components.md)。以下为历史状态，旧待办不代表当前仍缺同一组件。
+当前剩余：正式整页准备/图表仲裁的整体编排与默认PDF接线、整文档差分；“diagram组件未实现”已消除，完整图形总编排仍需接入这个已完成组件。固定CJK和完整表格候选均已完成；`legacy_native_table_recovery/legacy_table_execution`保持False。详见[diagram组件记录](../archive/migration/2026-10-27-native-diagram-components.md)。以下为历史状态，旧待办不代表当前仍缺同一组件。
 
 
 2026-10-27 固定 CJK 字体运行时已实现：唯一 PDFium 运行库初始化后、开文档前安装旧 DroidSansFallbackFull 字体提供器。保持固定字体 SHA256、缓存身份、系统字体代理、C 回调/system 库入口 ABI、可重入锁及进程所有权；回调永久错误以 runtime_unavailable 传播。原 provider Rust 源码逐字节移植并固定哈希；低频 Python 分类回调替换为 Rust 的五编码严格解码和旧 Unicode casefold，发行包不依赖 rapid_doc/pypdfium2 或 Python 回调。
@@ -76,7 +76,7 @@
 
 安装验收通过：阶段末一次release wheel及一次隔离重装，新字体、字符、数值候选、全产生器、整页后处理、compatibility、smoke共7组安装套件通过；8页CJK字符及32组RGB/RGBA像素逐一匹配旧版，原CID失败已通过安装包实时源与候选验证。日志 `build/native-fixed-font-wheel.txt`、`build/native-fixed-font-install-test.txt`、`build/native-fixed-font-regression.txt`。112模块兼容性清单，runner登记130组安装套件及独立PDF渲染验证；不跑全量/CUDA。
 
-当前剩余：diagram缺口、正式整页准备/图表仲裁与默认PDF接线、整文档差分；字体不再列为当前缺口。`legacy_native_table_recovery/legacy_table_execution`仍为False，不宣称全文等价或质量/速度/内存改善。详见[固定字体运行时记录](2026-10-27-native-fixed-cjk-font-runtime.md)。以下为历史阶段记录，其中字体False与CID未通过是当时状态。
+当前剩余：diagram缺口、正式整页准备/图表仲裁与默认PDF接线、整文档差分；字体不再列为当前缺口。`legacy_native_table_recovery/legacy_table_execution`仍为False，不宣称全文等价或质量/速度/内存改善。详见[固定字体运行时记录](../archive/migration/2026-10-27-native-fixed-cjk-font-runtime.md)。以下为历史阶段记录，其中字体False与CID未通过是当时状态。
 
 
 2026-10-27 整页表格候选收尾：已完成旧 `_detect_table_candidates` 全部产生器与最终后处理，新增 `detect_native_table_candidates`；此前 `detect_native_structural_table_candidates` 保留为后处理之前的投影入口。表题分组（含稀疏横线链）、正文尾段裁剪、Form 排除、续表标题外置、异常 CJK 字框短标题和末排序均沿旧次序执行；页末续表列轨已从最后物理行推导，独立入口 `trailing_native_table_grid(source, prepared)` 接收正式已组装块及剩余行，尚未自动接入默认页准备。
@@ -85,16 +85,16 @@
 
 安装验收：阶段末一次 release wheel、一次隔离重装通过；新整页套件及旧全产生器、compatibility、smoke，共4组安装套件通过。日志 `build/native-table-page-policies-wheel.txt`、`build/native-table-page-policies-install-test.txt`、`build/native-table-page-policies-regression.txt`。兼容性清单 111 模块，runner 登记 129 组安装套件及独立 PDF 渲染验证；本轮只跑受影响测试，不执行全量或 CUDA。固定上游 36＋3＋1 文件哈希未改动。
 
-当前剩余：固定 CJK 字体运行时（未嵌入 CID 失败仍保留）、diagram 组件、正式整页准备/图表仲裁与默认 PDF 入口接线，以及阶段末整文档差分。候选检测完成不代表完整 PDF 迁移完成；`legacy_native_table_recovery/legacy_table_execution` 仍为 False，无质量/性能提升或全文等价声明。详见 [整页候选收尾记录](2026-10-27-native-table-page-policies.md)。以下为各阶段历史记录，旧记录中的“待完成”不是当前待办。
+当前剩余：固定 CJK 字体运行时（未嵌入 CID 失败仍保留）、diagram 组件、正式整页准备/图表仲裁与默认 PDF 入口接线，以及阶段末整文档差分。候选检测完成不代表完整 PDF 迁移完成；`legacy_native_table_recovery/legacy_table_execution` 仍为 False，无质量/性能提升或全文等价声明。详见 [整页候选收尾记录](../archive/migration/2026-10-27-native-table-page-policies.md)。以下为各阶段历史记录，旧记录中的“待完成”不是当前待办。
 
 
-2026-10-27 最后两类候选已接通：aligned-numeric与captioned-mixed-numeric完成，包含原生字符区域确认、完整区域边界、多层表头、原生年份切词、贴邻脚注和重复表头单行续表。所有候选产生分支及numeric过滤/完整替换/existing_bounds相对次序均已联合；1503结果事实＋1旧异常、11区域边界和55页实时PDF通过Rust定向验证，阶段验收完成：20个受影响结构链Rust单元测试、1个55页PDF实时源重建集成测试、2个既有对齐数值恢复/正则集成测试通过。阶段末一次release wheel及一次隔离安装；新全产生器、已有五类数值产生器、对齐数值恢复、完整替换、compatibility、smoke共6组安装套件通过。fmt、110模块兼容性审查及固定36＋3＋1上游哈希通过；runner登记128组，本轮未全跑，无CUDA。旧未嵌入CID字体失败仍保留且不计55页通过。日志build/native-all-candidate-producers-install-test.txt、build/native-all-candidate-producers-regression.txt。候选产生器已从待办删除，当前重点转为最终整页策略、固定CJK字体运行时、diagram/默认PDF和全文回归。详见[本轮验收](2026-10-27-native-final-candidate-integration.md)。未嵌入CID字体已知失败仍独立保留；默认PDF完成标志False。
+2026-10-27 最后两类候选已接通：aligned-numeric与captioned-mixed-numeric完成，包含原生字符区域确认、完整区域边界、多层表头、原生年份切词、贴邻脚注和重复表头单行续表。所有候选产生分支及numeric过滤/完整替换/existing_bounds相对次序均已联合；1503结果事实＋1旧异常、11区域边界和55页实时PDF通过Rust定向验证，阶段验收完成：20个受影响结构链Rust单元测试、1个55页PDF实时源重建集成测试、2个既有对齐数值恢复/正则集成测试通过。阶段末一次release wheel及一次隔离安装；新全产生器、已有五类数值产生器、对齐数值恢复、完整替换、compatibility、smoke共6组安装套件通过。fmt、110模块兼容性审查及固定36＋3＋1上游哈希通过；runner登记128组，本轮未全跑，无CUDA。旧未嵌入CID字体失败仍保留且不计55页通过。日志build/native-all-candidate-producers-install-test.txt、build/native-all-candidate-producers-regression.txt。候选产生器已从待办删除，当前重点转为最终整页策略、固定CJK字体运行时、diagram/默认PDF和全文回归。详见[本轮验收](../archive/migration/2026-10-27-native-final-candidate-integration.md)。未嵌入CID字体已知失败仍独立保留；默认PDF完成标志False。
 
-2026-10-27 数值/部分网格整合：新增partial-grid、year-header、metric-pair、unruled-numeric、captioned-pair-text五个完整分支并接入结构页面和完整覆盖替换仲裁。1525参考事实、46页实时PDF源重建通过Rust定向检查，安装验收完成：16个结构链Rust单元测试＋2个完整替换回归通过；实时PDF集成46页通过，1个未嵌入CID失败回归明确ignored并单独重现确认。阶段末一次release wheel和一次隔离安装；新数值候选、原结构链、完整替换、compatibility、smoke共5组安装套件通过。fmt、109模块兼容性审查与固定36＋3＋1上游哈希通过；runner登记127组，本轮未全跑，无CUDA。日志build/native-numeric-candidate-pipeline-install-test.txt、build/native-numeric-candidate-pipeline-regression.txt，已知字体失败日志build/native-cid-font-runtime-known-failure.txt。一般候选由7类剩余减少到aligned-numeric和captioned-mixed-numeric两类。发现未嵌入CID字体的旧固定CJK运行时尚未接入，保留1个明确ignored失败回归，不计入46页通过数；新增独立嵌入字体指标正例，不改写原参考。详见[本轮记录](2026-10-27-native-numeric-candidate-integration.md)。默认PDF完成标志保持False。
+2026-10-27 数值/部分网格整合：新增partial-grid、year-header、metric-pair、unruled-numeric、captioned-pair-text五个完整分支并接入结构页面和完整覆盖替换仲裁。1525参考事实、46页实时PDF源重建通过Rust定向检查，安装验收完成：16个结构链Rust单元测试＋2个完整替换回归通过；实时PDF集成46页通过，1个未嵌入CID失败回归明确ignored并单独重现确认。阶段末一次release wheel和一次隔离安装；新数值候选、原结构链、完整替换、compatibility、smoke共5组安装套件通过。fmt、109模块兼容性审查与固定36＋3＋1上游哈希通过；runner登记127组，本轮未全跑，无CUDA。日志build/native-numeric-candidate-pipeline-install-test.txt、build/native-numeric-candidate-pipeline-regression.txt，已知字体失败日志build/native-cid-font-runtime-known-failure.txt。一般候选由7类剩余减少到aligned-numeric和captioned-mixed-numeric两类。发现未嵌入CID字体的旧固定CJK运行时尚未接入，保留1个明确ignored失败回归，不计入46页通过数；新增独立嵌入字体指标正例，不改写原参考。详见[本轮记录](../archive/migration/2026-10-27-native-numeric-candidate-integration.md)。默认PDF完成标志保持False。
 
-2026-10-27 一般表格连续整合：新增完整普通横线候选＋开边竖线、表题短表、浅色表头/裁剪阶段网格、空答案表、右界裁切表单，共6个产生分支，已按旧相对顺序接入结构页面编排。1454个安装对照事实已冻结，Rust定向对照通过；普通36页PDF与扩展41页PDF源重建验证（41包含36，28整合正例）。本轮验收完成：18个受影响Rust单元测试（结构链14＋正文排除/合并4）、36页普通候选及41页结构编排PDF集成测试通过。统一一次release wheel和一次隔离安装，新结构套件＋旧闭合链、正文排除、候选合并、正式组装、compatibility、smoke共7组安装套件通过。fmt、108模块审查和固定36＋3＋1上游哈希通过；runner登记126组，本轮未全跑，无CUDA。日志build/native-structural-table-pipeline-install-test.txt、build/native-structural-table-pipeline-regression.txt。具体剩余7类候选、最终整页策略、diagram/默认入口及完整回归，详见[连续整合记录](2026-10-27-pdf-general-integration.md)。旧条目中的“下一项”是历史状态，不能当作当前待办。
+2026-10-27 一般表格连续整合：新增完整普通横线候选＋开边竖线、表题短表、浅色表头/裁剪阶段网格、空答案表、右界裁切表单，共6个产生分支，已按旧相对顺序接入结构页面编排。1454个安装对照事实已冻结，Rust定向对照通过；普通36页PDF与扩展41页PDF源重建验证（41包含36，28整合正例）。本轮验收完成：18个受影响Rust单元测试（结构链14＋正文排除/合并4）、36页普通候选及41页结构编排PDF集成测试通过。统一一次release wheel和一次隔离安装，新结构套件＋旧闭合链、正文排除、候选合并、正式组装、compatibility、smoke共7组安装套件通过。fmt、108模块审查和固定36＋3＋1上游哈希通过；runner登记126组，本轮未全跑，无CUDA。日志build/native-structural-table-pipeline-install-test.txt、build/native-structural-table-pipeline-regression.txt。具体剩余7类候选、最终整页策略、diagram/默认入口及完整回归，详见[连续整合记录](../archive/migration/2026-10-27-pdf-general-integration.md)。旧条目中的“下一项”是历史状态，不能当作当前待办。
 
-2026-10-27 闭合物理网格整链已实现：页面行自动聚成局部表格行、Unicode表题选择、连通横边/贯穿列轨、两横边稀疏表与相邻页全列轨证明、完整表题/表注组装、已有候选连通扩框，以及filled/tiled优先和各角度闭合候选的页面分支编排。冻结519旧事实（129×3＋132），另24页实际PDF实时源重建后检查四接口，8闭合/16物理候选正例；无预选core/表题/表注结论输入。详见[本阶段](2026-10-27-native-closed-rule-pipeline.md)。普通横线区间候选产生是下一项；本轮没有完成整个一般表格检测器。上一页网格元数据仍显式传入，实际Form框为空，默认PDF/CUDA仍未接通或验证。6组安装套件（新增整链、正式组装、图形仲裁、候选合并、compatibility、smoke）通过；阶段末一次release wheel及一次隔离安装。fmt、107模块兼容性审查和固定36＋3＋1哈希通过；全量runner登记125组但本轮未全跑，无CUDA。日志build/native-closed-rule-pipeline-install-test.txt、build/native-closed-rule-pipeline-regression.txt。
+2026-10-27 闭合物理网格整链已实现：页面行自动聚成局部表格行、Unicode表题选择、连通横边/贯穿列轨、两横边稀疏表与相邻页全列轨证明、完整表题/表注组装、已有候选连通扩框，以及filled/tiled优先和各角度闭合候选的页面分支编排。冻结519旧事实（129×3＋132），另24页实际PDF实时源重建后检查四接口，8闭合/16物理候选正例；无预选core/表题/表注结论输入。详见[本阶段](../archive/migration/2026-10-27-native-closed-rule-pipeline.md)。普通横线区间候选产生是下一项；本轮没有完成整个一般表格检测器。上一页网格元数据仍显式传入，实际Form框为空，默认PDF/CUDA仍未接通或验证。6组安装套件（新增整链、正式组装、图形仲裁、候选合并、compatibility、smoke）通过；阶段末一次release wheel及一次隔离安装。fmt、107模块兼容性审查和固定36＋3＋1哈希通过；全量runner登记125组但本轮未全跑，无CUDA。日志build/native-closed-rule-pipeline-install-test.txt、build/native-closed-rule-pipeline-regression.txt。
 
 2026-10-27 正式规则候选组装阶段验收：155旧完整普通组装参考（139带注释）和20页实际PDF完整组装查询（7带注释）通过。两个Rust单元测试、一个PDF集成测试及一次release wheel后5组安装套件通过，涵盖方向逆变换/原序类型/体注释分离/负向门控/所有权/并发/已有预算；fmt、106模块审查与固定36＋3＋1哈希保持。本次消掉核心/表题/自动表注正式组装及方向还原；下一项连通网格扩框，规则临时候选自动产生/执行仍待。未跑全量/CUDA。日志build/native-rule-candidate-expansion-install-test.txt、build/native-rule-candidate-expansion-regression.txt。
 
@@ -489,4 +489,4 @@ build/rust-wheel-env/Scripts/python.exe -I bindings/python/tests/smoke_install.p
 
 原模型复用 `RAPID_MODELS_DIR` 或原 Python 的模型位置。独立安装且没有可写 Python 模型目录时，下载到 `~/.cache/rapid_doc/models`；不再查找 `rapid_doc_rust` 专用模型缓存。自定义算子二进制随运行库分发，仍需 CUDA/ORT 环境。
 
-详细设计与实测见 [Rust 内存优化](2026-11-02-native-memory-models.md)。之前的清单安装命令和磁盘包部署为已废弃历史方案。
+详细设计与实测见 [Rust 内存优化](../archive/migration/2026-11-02-native-memory-models.md)。之前的清单安装命令和磁盘包部署为已废弃历史方案。

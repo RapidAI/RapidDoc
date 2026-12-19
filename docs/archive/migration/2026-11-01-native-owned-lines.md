@@ -71,6 +71,6 @@ Markdown 哈希保持一致。单次热调用总耗时约减少 1.5%，原生分
 - 16/65/129 页公开路径完整快照与 R2 基线严格一致；比较保留整数/浮点区别、全部未知字段、文本、结构、资产身份及顺序，没有放宽精度。
 - 默认模型下扫描、论文、印章共 6 组公开选页/单页窗口检查与 Python 对照通过。结果 `build/native-owned-pdf-public-20261101/summary.json`。
 
-最终收据：`build/native-owned-delivery-receipt-20261101.json`，含当前二进制、wheel、修改源码和固定参考哈希。可运行 `.venv/Scripts/python.exe scripts/migration/report_native_owned_delivery.py` 从已保存结果复核，不重新解析。日志保留于 build/native-owned-{final-tests,resource-tests,window-verify,pdf-public}-20261101 对应文件/目录。
+[历史复核脚本](https://github.com/RapidAI/RapidDoc/blob/0e0d4b2/scripts/migration/report_native_owned_delivery.py) 生成的 `build/native-owned-delivery-receipt-20261101.json` 包含当时的二进制、wheel、修改源码和固定参考哈希。日志保留于 build/native-owned-{final-tests,resource-tests,window-verify,pdf-public}-20261101 对应文件或目录。
 
 本轮结果是去除复制并完成精度回归，公开端到端速度收益仍有限，未完成原生规则性能追平，也未宣称扫描件提速或内存下降。

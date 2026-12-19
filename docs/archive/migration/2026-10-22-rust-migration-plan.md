@@ -711,7 +711,7 @@ GPU 命令按 P10 单独执行；本期仅 Python 安装测试，使用真实 wh
 ## 下一个 agent 的启动提示
 
 ```text
-阅读 docs/plans/2026-10-22-rust-feasibility.md 和本计划。
+阅读 docs/archive/migration/2026-10-22-rust-feasibility.md 和本计划。
 先执行 P00，只建立可复现语料、行为清单和基准，不重写解析器。
 检查 HEAD、用户改动、缺失 fixtures 和测试运行环境。
 保留本地 DocVortex 修复，以现有 RapidDoc 输出为 oracle。

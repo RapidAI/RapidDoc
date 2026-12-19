@@ -53,6 +53,6 @@ rapiddoc/src/
 
 ## 验证和维护
 
-整理前源码与 API 快照、移动清单及实现核对位于 `build/pdf-structure-*-20261030*`。`scripts/migration/audit_pdf_structure.py` 核对实现/常量/字符串与 JSON 资源，允许模块路径、可见性等价路径及 rustfmt 的常规排版变化；冻结快照位于本机 build 目录，不随 wheel 发布。
+PDF 源码拆分和等价性核对见[历史验收记录](../docs/archive/migration/2026-10-30-pdf-structure-cleanup.md)。日常回归可参考[迁移工具说明](../scripts/migration/README.md)。
 
 生成器和 `audit_compatibility.py` 已改为新的实际文件位置；兼容性清单记录拆分后的绑定文件。开发只运行受影响测试，阶段结束构建安装并运行完整 PDF 效果基线。结构移动不代表已经提速或降低内存。

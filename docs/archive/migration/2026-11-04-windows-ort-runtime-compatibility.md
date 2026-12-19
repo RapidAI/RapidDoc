@@ -59,7 +59,7 @@ Windows side-by-side assembly redirection can resolve dependencies before the lo
 
 With this prototype, all six original JVM installations in the table above passed real CPU OCR on both PDFs. Markdown, middle JSON, content-list JSON and image hashes matched the working Microsoft Java 21 baseline. Module inspection in the original Oracle Java 8 process confirmed that its own MSVCP 14.36 and the private MSVCP 14.51 were loaded simultaneously. The old runtime was neither replaced nor unloaded.
 
-Reproducible research sources are saved in [scripts/migration/windows_ort_sxs](../../scripts/migration/windows_ort_sxs/README.md). The saved preparer and pared-down probe were independently rerun with Oracle Java 8; output again matched the baseline exactly. Evidence: `build/runtime-compatibility/sxs-model-results.json`, `sxs-coexisting-msvcp.json`, and `build/ort-sxs-repro/output.json`.
+Reproducible research sources are saved in [scripts/migration/windows_ort_sxs](../../../scripts/migration/windows_ort_sxs/README.md). The saved preparer and pared-down probe were independently rerun with Oracle Java 8; output again matched the baseline exactly. Evidence: `build/runtime-compatibility/sxs-model-results.json`, `sxs-coexisting-msvcp.json`, and `build/ort-sxs-repro/output.json`.
 
 ### Prototype limitations (superseded where covered by integration below)
 

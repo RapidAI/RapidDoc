@@ -16,7 +16,7 @@ Platform classifiers remain `windows-x86_64`, `windows-x86_64-cuda`, `linux-x86_
 
 Engine resources use `META-INF/native/<platform>/`; ORT uses `META-INF/rapiddoc-ort/<platform>/`. Each distribution has its own manifest, file hashes and extraction cache. Java passes the selected ORT directory to the shared Rust SDK ahead of the default engine directory, while preserving explicitly supplied resource paths and user bundle directories. Missing ORT remains allowed for Office-only usage. Multiple ORT manifests on the classpath are rejected rather than selecting one by classpath order.
 
-Maven dependency identity includes the classifier. Version-only overrides can use `dependencyManagement` with the same classifier. Switching CPU to CUDA requires excluding the default CPU ORT dependency and declaring the CUDA dependency. A property in the consuming POM does not automatically replace an internal property of the SDK dependency. The [README](../../bindings/java/README.md) provides a tested direct-dependency example.
+Maven dependency identity includes the classifier. Version-only overrides can use `dependencyManagement` with the same classifier. Switching CPU to CUDA requires excluding the default CPU ORT dependency and declaring the CUDA dependency. A property in the consuming POM does not automatically replace an internal property of the SDK dependency. The [README](../../../bindings/java/README.md) provides a tested direct-dependency example.
 
 ## Build and validation
 
