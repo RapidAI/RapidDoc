@@ -5,7 +5,7 @@ from typing import Any, List
 import numpy as np
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
-from ctypes import c_float, c_int
+from ctypes import c_float, c_int, c_void_p, cast
 from pdftext.pdf.chars import deduplicate_chars, get_chars
 from pdftext.pdf.pages import assign_scripts, get_blocks, get_lines, get_spans
 
@@ -81,6 +81,76 @@ def _restore_surrogate_pairs(chars, textpage):
                     continue
         restored.append(char)
     return restored
+
+
+def _text_clips(page):
+    """Index simple page-space clips only. Form objects need a parent transform."""
+    raw = pdfium_c
+    clips = {}
+    count = raw.FPDFPage_CountObjects(page)
+    if count > 20000:
+        return clips
+    for i in range(count):
+        obj = raw.FPDFPage_GetObject(page, i)
+        if not obj or raw.FPDFPageObj_GetType(obj) != raw.FPDF_PAGEOBJ_TEXT:
+            continue
+        clip = raw.FPDFPageObj_GetClipPath(obj)
+        if not clip or raw.FPDFClipPath_CountPaths(clip) != 1:
+            continue
+        n = raw.FPDFClipPath_CountPathSegments(clip, 0)
+        if n not in (4, 5):
+            continue
+        xs, ys = [], []
+        x, y = c_float(), c_float()
+        for j in range(n):
+            seg = raw.FPDFClipPath_GetPathSegment(clip, 0, j)
+            if not seg or not raw.FPDFPathSegment_GetPoint(seg, x, y):
+                break
+            xs.append(x.value)
+            ys.append(y.value)
+        else:
+            x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+            if not all(map(math.isfinite, xs + ys)) or x0 >= x1 or y0 >= y1:
+                continue
+            # Many exporters apply a page-sized clip to every text run.
+            left, bottom, right, top = c_float(), c_float(), c_float(), c_float()
+            if raw.FPDFPageObj_GetBounds(obj, left, bottom, right, top):
+                if x0 <= left.value <= right.value <= x1 and y0 <= bottom.value <= top.value <= y1:
+                    continue
+            clips[cast(obj, c_void_p).value] = x0, y0, x1, y1
+    return clips
+
+
+def _outside_text_clip(textpage, index, clips):
+    obj = pdfium_c.FPDFText_GetTextObject(textpage, index)
+    clip = clips.get(cast(obj, c_void_p).value)
+    if clip is None:
+        return False
+    # Both boxes are in unrotated PDF coordinates. Keep partial glyphs and
+    # uncertain geometry, including synthetic spaces and hidden OCR layers.
+    try:
+        left, bottom, right, top = textpage.get_charbox(index)
+    except pdfium.PdfiumError:
+        return False
+    return (left < right and bottom < top and
+            (right < clip[0] or left > clip[2] or top < clip[1] or bottom > clip[3]))
+
+
+def _filter_clipped_chars(chars, textpage, clips):
+    if not _is_page_chars(chars):
+        return [c for c in chars if c["char"].isspace() or not _outside_text_clip(textpage, c["char_idx"], clips)]
+    keep = np.fromiter(
+        (ch.isspace() or not _outside_text_clip(textpage, int(i), clips)
+         for ch, i in zip(chars.text, chars.char_indices)),
+        dtype=bool, count=len(chars),
+    )
+    if keep.all():
+        return chars
+    return PageChars(
+        "".join(ch for ch, retain in zip(chars.text, keep) if retain),
+        chars.codes[keep], chars.rotations[keep], chars.boxes[keep],
+        chars.font_ids[keep], chars.fonts, chars.char_indices[keep],
+    )
 
 
 def _visible_chars(chars, width, height):
@@ -416,6 +486,9 @@ def get_page_chars(
                     else any(char["char"] == "\ufffd" for char in chars)):
                 chars = _restore_surrogate_pairs(_ensure_legacy_chars(chars), textpage)
                 chars = _legacy_chars_to_page_chars(chars)
+            clips = _text_clips(page) if page_char_count else {}
+            if clips:
+                chars = _filter_clipped_chars(chars, textpage, clips)
             chars = _ensure_legacy_chars(deduplicate_chars(chars))
             page_size = page.get_size()
             width, height = page_size

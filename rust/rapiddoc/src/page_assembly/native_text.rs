@@ -160,7 +160,8 @@ fn content(
             let ink = bb(&chars[count]["bbox"]);
             let steps = (ink[0] - first[0]) / width;
             if (first[1] - ink[1]).abs() <= width / 2.
-                && steps > count as f64 && steps <= 64.
+                && steps > count as f64
+                && steps <= 64.
                 && (steps - steps.round()).abs() <= 0.15
             {
                 extra = steps.round() as usize - count;
@@ -171,6 +172,50 @@ fn content(
         span["content"] = json!(text.trim_matches(python_space));
     }
     Ok(())
+}
+
+// PDFium can put a generated word separator on its own zero-area line.
+// Only restore a literal source space between consecutive vertical fragments.
+fn vertical_space(left: &Value, gap: &Value, right: &Value) -> bool {
+    let Some(angle) = left["rotation"].as_f64() else {
+        return false;
+    };
+    if angle.sin().abs() < 0.999 || right["rotation"].as_f64() != Some(angle) {
+        return false;
+    }
+    let [x, y, x1, y1] = bb(&gap["bbox"]);
+    let spaces = gap["spans"].as_array().unwrap();
+    if x != x1 || y != y1 || spaces.len() != 1 || spaces[0]["text"] != " " {
+        return false;
+    }
+    let Some([space]) = spaces[0]["chars"].as_array().map(Vec::as_slice) else {
+        return false;
+    };
+    let Some(a) = left["spans"].as_array().unwrap().last() else {
+        return false;
+    };
+    let b = &right["spans"][0];
+    let Some(last) = a["chars"].as_array().and_then(|v| v.last()) else {
+        return false;
+    };
+    let i = space["char_idx"].as_i64().unwrap();
+    let ascii = |c: Option<u8>| c.is_some_and(|v| v.is_ascii_graphic());
+    if space["char"] != " "
+        || last["char_idx"] != i - 1
+        || b["chars"][0]["char_idx"] != i + 1
+        || !ascii(a["text"].as_str().unwrap().bytes().next_back())
+        || !ascii(b["text"].as_str().unwrap_or_default().bytes().next())
+    {
+        return false;
+    }
+    let l = bb(&left["bbox"]);
+    let r = bb(&right["bbox"]);
+    let width = (l[2] - l[0]).min(r[2] - r[0]);
+    let (top, bottom) = if angle.sin() > 0. { (l, r) } else { (r, l) };
+    width > 0.
+        && l[2].min(r[2]) - l[0].max(r[0]) >= 0.75 * width
+        && top[3] - 0.1 <= y
+        && y <= bottom[1] + 0.1
 }
 
 pub(super) fn fill<F>(
@@ -302,11 +347,19 @@ where
         }
     }
     let mut removed = vec![false; spans.len()];
-    for line in lines {
+    let mut prior = None;
+    for (index, &line) in lines.iter().enumerate() {
         for &i in &vertical {
             work.charge(1)?;
             if overlap(&line["bbox"], &spans[i]["bbox"]) > 0.5 {
                 let mut text = spans[i]["content"].as_str().unwrap().to_owned();
+                if index >= 2
+                    && prior == Some((index - 2, i))
+                    && vertical_space(lines[index - 2], lines[index - 1], line)
+                {
+                    text.push(' ');
+                }
+                prior = Some((index, i));
                 for s in line["spans"].as_array().unwrap() {
                     text.push_str(s["text"].as_str().unwrap());
                 }
@@ -446,6 +499,47 @@ pub(super) fn contrast(rgb: &[u8]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn vertical_source_space() {
+        for (left, right, shift, mid, id, expected) in [
+            ("A", "B", 0, " ", 2, "A B"),
+            ("A", "B", 2, " ", 2, "AB"),
+            ("A", "B", 0, "\n", 2, "AB"),
+            ("A", "B", 0, " ", 3, "AB"),
+            ("中", "文", 0, " ", 2, "中文"),
+        ] {
+            for angle in [90_f64, 270_f64] {
+                let line = |text: &str, id: i32, bbox: [i32; 4]| {
+                    let rotation = if id == 1 { 0.0 } else { angle.to_radians() };
+                    let glyph = json!({"char":text, "char_idx":id, "bbox":bbox});
+                    json!({"rotation":rotation, "bbox":bbox, "spans":[{"text":text, "chars":[glyph]}]})
+                };
+                let mut boxes = [[0, 0, 6, 8], [0, 9, 0, 9], [shift, 10, shift + 6, 18]];
+                if angle == 270.0 {
+                    boxes.reverse();
+                }
+                let lines = [
+                    line(left, 0, boxes[0]),
+                    line(mid, 1, boxes[1]),
+                    line(right, id, boxes[2]),
+                ];
+                let page = json!({"blocks":[{"lines":lines}]});
+                let mut spans = [[0, 0, 9, 32], [50, 50, 75, 58], [50, 70, 75, 78]]
+                    .map(|b| json!({"type":"text","bbox":b,"content":""}))
+                    .to_vec();
+                fill(
+                    &page,
+                    &mut spans,
+                    &[json!([0, 0, 9, 32, null, null, null, "text"])],
+                    &[],
+                    &mut Work(0),
+                    |_| Ok(None),
+                )
+                .unwrap();
+                assert_eq!(spans[0]["content"], expected);
+            }
+        }
+    }
     #[test]
     fn native_algorithm_indent_requires_leading_space() {
         let chars = [

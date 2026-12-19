@@ -26,6 +26,34 @@ def table(poly, page=0):
                 page_idx=page, lang='ch')
 
 
+@pytest.mark.parametrize('cached', [False, True])
+def test_unrotated_table_converts_to_bgr_once(monkeypatch, cached):
+    item = table([0, 0, 10, 0, 10, 20, 0, 20])
+    item['table_img'][:] = [10, 20, 30]
+    item['ocr_enable'] = True
+    boxes = [[[0, 0], [9, 0], [9, 19], [0, 19]]]
+    if cached:
+        item['_formula_direction_probe'] = (boxes, '0')
+    convert = Mock(wraps=analyze_utils.cv2.cvtColor)
+    monkeypatch.setattr(analyze_utils.cv2, 'cvtColor', convert)
+    detect = Mock(return_value=boxes)
+    recognize = Mock(return_value=[])
+    monkeypatch.setattr(analyze_utils, '_detect_table_text', detect)
+    monkeypatch.setattr(analyze_utils, '_run_table_ocr', recognize)
+    monkeypatch.setattr(analyze_utils, 'txt_most_angle_extract_table', lambda *a, **kw: ('0', [0]))
+    monkeypatch.setattr(analyze_utils, '_get_table_ocr_model', Mock())
+    manager = Mock()
+    manager.get_atom_model.return_value = Mock(spec=['predict'])
+    manager.get_atom_model.return_value.predict.return_value = '<table><tr><td>x</td></tr></table>'
+    analyze_utils._process_single_table(
+        item, {'blocks': [], 'ori_image_list': []}, 1, manager,
+        {'use_rule_table': False, 'table_image_enable': False}, {},
+    )
+    convert.assert_called_once()
+    assert detect.call_count == int(not cached)
+    np.testing.assert_array_equal(recognize.call_args.args[1], item['table_img'][:, :, ::-1])
+
+
 @pytest.mark.parametrize('label,turns', [('90', 1), ('270', -1), ('0', 0)])
 def test_only_owned_formula_is_oriented_and_recognized_once(monkeypatch, label, turns):
     crop = np.arange(18, dtype=np.uint8).reshape(3, 2, 3)

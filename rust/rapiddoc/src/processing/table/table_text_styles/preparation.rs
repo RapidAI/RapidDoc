@@ -518,7 +518,8 @@ pub(super) fn prepare_parts(
             let direction = super::super::table_native_text::cell_writing_angle(&typed);
             let mut reading = Vec::new();
             if direction.is_some_and(|d| d != 0) {
-                let (glyphs, rows, _) = super::super::table_native_text::cell_text_rows(typed, 1.)?;
+                let (glyphs, rows, _) =
+                    super::super::table_native_text::cell_text_rows(typed, 1., None)?;
                 for row in rows {
                     for i in row {
                         reading.push(json!(glyphs[i]));
@@ -529,6 +530,34 @@ pub(super) fn prepare_parts(
         } else {
             (Some(0), Vec::<Value>::new())
         };
+        // Keep line-level script classification in the same reading order as the cell text.
+        let mut local = Vec::new();
+        if direction == Some(0)
+            && selected.windows(2).any(|pair| {
+                pair[0]["visual_row"] == pair[1]["visual_row"]
+                    && pair[0]["origin"][1] != pair[1]["origin"][1]
+            })
+        {
+            let typed = selected
+                .iter()
+                .map(|g| serde_json::from_value((*g).clone()).map_err(|_| invalid()))
+                .collect::<Result<Vec<_>, _>>()?;
+            let (glyphs, rows, _) =
+                super::super::table_native_text::cell_text_rows(typed, height, bbox(&c["bbox"])?)?;
+            if rows
+                .windows(2)
+                .any(|p| glyphs[p[0][0]].visual_row == glyphs[p[1][0]].visual_row)
+            {
+                for (index, row) in rows.iter().enumerate() {
+                    for &i in row {
+                        let mut g = selected[i].clone();
+                        g["visual_row"] = json!(index);
+                        local.push(g);
+                    }
+                }
+                selected = local.iter().collect();
+            }
+        }
         let line_angle = (a + direction.unwrap_or(0) as i64).rem_euclid(360);
         let mut cell_chars = Vec::new();
         let mut groups = BTreeMap::<i64, Vec<&Value>>::new();

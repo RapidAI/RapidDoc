@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import re
 from collections import defaultdict
+from dataclasses import replace
 from typing import Any
 
 from ....document.pdf.text._contracts import Char
@@ -177,10 +178,19 @@ def _cell_glyphs(
 
     if glyph_by_source is None:
         glyph_by_source = {glyph.source_index: glyph for glyph in result.text.glyphs}
-    return sorted(
+    glyphs = sorted(
         (glyph_by_source[source_index] for source_index in cell.source_char_indices if source_index in glyph_by_source),
         key=lambda glyph: (glyph.visual_row, glyph.bbox[0], glyph.bbox[1], glyph.glyph_id),
     )
+    if len(glyphs) < 2 or cell_writing_angle(glyphs) != 0:
+        return glyphs
+    if all(g.bbox[1:4:2] == glyphs[0].bbox[1:4:2] for g in glyphs):
+        return glyphs
+    rows, _ = cell_text_rows(glyphs, result.text.median_glyph_height, cell_bbox=cell.bbox)
+    # 仅为格内细分的行创建阅读副本，避免样式判定把换行的末位数字重新并入上一行。
+    if any(a[0].visual_row == b[0].visual_row for a, b in zip(rows, rows[1:])):
+        return [replace(glyph, visual_row=i) for i, row in enumerate(rows) for glyph in row]
+    return glyphs
 
 
 def _cell_visual_lines(

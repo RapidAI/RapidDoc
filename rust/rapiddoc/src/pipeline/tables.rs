@@ -271,7 +271,7 @@ impl Engine {
         png: &[u8],
         masks: &Value,
         resolve: &mut Resolver<'_>,
-    ) -> Result<Value, Error> {
+    ) -> Result<(Value, usize, usize), Error> {
         let prepared = table_text::detection_pixels(png, &json!({"masks":masks}))?;
         let (width, height) = (prepared.width, prepared.height);
         let detect = |engine: &mut Self,
@@ -306,7 +306,7 @@ impl Engine {
                 )?;
             }
         }
-        Ok(boxes)
+        Ok((boxes, width, height))
     }
     fn table_rows(
         &mut self,
@@ -341,8 +341,7 @@ impl Engine {
         masks: &Value,
         resolve: &mut Resolver<'_>,
     ) -> Result<(Value, String), Error> {
-        let (width, height) = table_direction::dimensions(png)?;
-        let boxes = self.table_boxes(png, masks, resolve)?;
+        let (boxes, width, height) = self.table_boxes(png, masks, resolve)?;
         let plan = op(
             "plan_table_direction",
             json!({"page":page.facts,"table":table,"width":width,"height":height,"boxes":boxes,"scale":page.image.scale}),
@@ -392,15 +391,16 @@ impl Engine {
         r: &Request,
         resolve: &mut Resolver<'_>,
     ) -> Result<(Vec<u8>, Value, String), Error> {
-        let (width, height) = table_direction::dimensions(png)?;
         let (mut boxes, label) = match page.table_formula_probes.remove(&layout_index) {
             Some(probe) => probe,
             None => self.probe_table_direction(png, page, table, masks, resolve)?,
         };
-        let png = table_direction::oriented_png(png, &label)?;
+        let original = png;
+        let png = table_direction::oriented_png(original, &label)?;
         if matches!(label.as_str(), "90" | "270") {
+            let (width, height) = table_direction::dimensions(original)?;
             super::table_formula::rotate_hints(masks, width, height, &label)?;
-            let after = self.table_boxes(&png, masks, resolve)?;
+            let (after, _, _) = self.table_boxes(&png, masks, resolve)?;
             boxes = wire(&table_recovery::restore_columns(
                 &serde_json::from_value::<Vec<_>>(boxes).map_err(error)?,
                 serde_json::from_value(after).map_err(error)?,

@@ -424,7 +424,8 @@ def recover_docvortex_table(page_dict: dict, table_bbox: tuple[float, float, flo
     table_page = page_dict.get("_docvortex_table_page")
     if table_page is None:
         with PDFDocument(page_dict["_source_pdf_bytes"]) as document:
-            table_page = prepare_table_page(document[page_dict["_source_page_index"]])
+            page = document[page_dict["_source_page_index"]]
+            table_page = prepare_table_page(page, geometry=page.get_chars_with_geometry(visible_only=True))
         page_dict["_docvortex_table_page"] = table_page
     if angle is None:
         angle = _table_text_angle(table_page, table_bbox)

@@ -1,4 +1,5 @@
 from io import BytesIO
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import numpy as np
@@ -9,6 +10,27 @@ from reportlab.pdfgen.canvas import Canvas
 from rapid_doc.backend.pipeline import model_json_to_middle_json as middle
 from rapid_doc.utils import pdf_text_tool
 from rapid_doc.utils.span_pre_proc import txt_spans_extract
+
+
+@pytest.mark.parametrize("text,shift,last,expected", [
+    ("A B", 0, 2, "A B"), ("A B", 2, 2, "AB"), ("A\nB", 0, 2, "AB"),
+    ("中 文", 0, 2, "中文"), ("A B", 0, 3, "AB"),
+])
+@pytest.mark.parametrize("angle", [90, 270])
+def test_vertical_fragment_source_space(text, shift, last, expected, angle):
+    boxes = [[0, 0, 6, 8], [0, 9, 0, 9], [shift, 10, shift + 6, 18]]
+    if angle == 270:
+        boxes.reverse()
+    lines = []
+    for char, idx, box in zip(text, (0, 1, last), boxes):
+        bbox = SimpleNamespace(bbox=box)
+        glyph = {"char": char, "char_idx": idx, "bbox": box}
+        lines.append({"rotation": np.deg2rad(angle) if idx != 1 else 0, "bbox": bbox,
+                      "spans": [{"text": char, "chars": [glyph]}]})
+    spans = [{"type": "text", "content": "", "bbox": b}
+             for b in [[0, 0, 9, 32], [50, 50, 75, 58], [50, 70, 75, 78]]]
+    txt_spans_extract({"blocks": [{"lines": lines}]}, spans, None, 1, [[0, 0, 9, 32, None, None, None, "text"]], [])
+    assert spans[0]["content"] == expected
 
 
 def test_sparse_source_index_survives_pdftext(monkeypatch):

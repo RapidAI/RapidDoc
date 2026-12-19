@@ -413,6 +413,153 @@ fn identifier_wraps(
         && (next_left - left).min(right - next_right) >= 0.5 * width
 }
 
+// A centered amount in an adjacent column can bridge two lines. Regroup
+// within the cell only, retaining the original indices and table geometry.
+fn split_bridged_row(
+    glyphs: &[Glyph],
+    row: &[usize],
+    height: f64,
+    cell: Option<Box4>,
+) -> Result<Option<Vec<Vec<usize>>>, Error> {
+    if row.len() < 2 || glyphs[row[0]].origin.is_none() {
+        return Ok(None);
+    }
+    let first = glyphs[row[0]].origin.unwrap()[1];
+    if row.iter().any(|&i| glyphs[i].origin.is_none())
+        || row.iter().all(|&i| glyphs[i].origin.unwrap()[1] == first)
+    {
+        return Ok(None);
+    }
+    let kernel = if crate::legacy_page::budget::current().host {
+        rapiddoc_native::table_visual_rows_page
+    } else {
+        rapiddoc_native::table_visual_rows
+    };
+    let mut lines = kernel(
+        row.iter().map(|&i| glyphs[i].bbox).collect(),
+        row.iter().map(|&i| glyphs[i].glyph_id).collect(),
+        height,
+    )?;
+    if lines.len() < 2 {
+        return Ok(None);
+    }
+    let mut stats = Vec::with_capacity(lines.len());
+    let mut tallest = 0.0_f64;
+    for line in &mut lines {
+        for i in line.iter_mut() {
+            *i = row[*i];
+        }
+        let mut lo = f64::INFINITY;
+        let mut hi = f64::NEG_INFINITY;
+        for &i in line.iter() {
+            let b = glyphs[i].bbox;
+            let y = (b[1] + b[3]) / 2.;
+            lo = lo.min(y);
+            hi = hi.max(y);
+        }
+        if hi - lo > 0.30 * height {
+            return Ok(None);
+        }
+        let h = median(
+            line.iter()
+                .map(|&i| glyphs[i].bbox[3] - glyphs[i].bbox[1])
+                .collect(),
+        );
+        let baseline = median(line.iter().map(|&i| glyphs[i].origin.unwrap()[1]).collect());
+        tallest = tallest.max(h);
+        stats.push((h, baseline));
+    }
+    let edge = |line: &[usize], k: usize| {
+        line.iter()
+            .map(|&i| glyphs[i].bbox[k])
+            .fold(f64::NEG_INFINITY, f64::max)
+    };
+    for (pair, values) in lines.windows(2).zip(stats.windows(2)) {
+        let (upper, lower) = (&pair[0], &pair[1]);
+        let min_h = values[0].0.min(values[1].0);
+        let gap = values[1].1 - values[0].1;
+        if min_h < 2. / 3. * tallest || gap < 0.8 * tallest {
+            return Ok(None);
+        }
+        let similar = min_h >= 0.85 * tallest;
+        if similar && upper.len().min(lower.len()) >= 2 {
+            continue;
+        }
+        let u = glyphs[upper[0]].bbox;
+        let l = glyphs[lower[0]].bbox;
+        if let Some(bounds) = cell {
+            let offset = l[0] - bounds[0];
+            let width = l[2] - l[0];
+            if similar
+                && upper.len() >= 2
+                && lower.len() == 1
+                && l[0] < u[0]
+                && gap >= tallest
+                && l[1] >= edge(upper, 3)
+                && (-0.5 * width..=1.5 * tallest).contains(&offset)
+                && bounds[2] - edge(upper, 2) <= offset.max(0.) + 1.1 * width
+            {
+                continue;
+            }
+        }
+        let (left, right) = if u[0] <= l[0] { (upper, l) } else { (lower, u) };
+        if (right[0] + right[2]) / 2. >= edge(left, 2) {
+            return Ok(None);
+        }
+    }
+    Ok(Some(lines))
+}
+
+#[test]
+fn table_indented_tail_requires_edge_and_baseline_evidence() {
+    use serde_json::json;
+    let glyph = |i: i64, text: &str, x: i64, y: i64| {
+        json!({
+            "glyph_id":i, "source_index":i, "text":text, "bbox":[x,y,x+5,y+9],
+            "origin":[x,y+7], "visual_row":0, "explicit_space_before":false,"explicit_break_before":false
+        })
+    };
+    let mut input = json!({"median_height":9, "cell_bbox":[0,0,26,30],
+        "glyphs":[glyph(0,"额",4,16),glyph(1,"成",14,4),glyph(2,"交",19,4)]});
+    let order = |v: &Value| {
+        cell_parts(v).unwrap()["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p[1].as_i64())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(order(&input), [1, 2, 0]);
+    input["glyphs"]
+        .as_array_mut()
+        .unwrap()
+        .push(glyph(3, "度", 9, 16));
+    assert_eq!(order(&input), [1, 2, 0, 3]);
+    // Multi-character lines do not require a return to the cell edge.
+    input["cell_bbox"][2] = json!(60);
+    assert_eq!(order(&input), [1, 2, 0, 3]);
+    input["glyphs"].as_array_mut().unwrap().pop();
+    assert_eq!(order(&input), [0, 1, 2]);
+    input["cell_bbox"][2] = json!(26);
+    input["glyphs"][0]["bbox"][3] = json!(21);
+    assert_eq!(order(&input), [0, 1, 2]);
+    input["glyphs"][0]["bbox"][3] = json!(25);
+    input["glyphs"][0]["origin"] = Value::Null;
+    assert_eq!(order(&input), [0, 1, 2]);
+
+    // A right-aligned wrapped digit overlaps its predecessor. A side script does not.
+    for x in [9, 14] {
+        input["glyphs"] = json!([
+            glyph(0, "1", 4, 4),
+            glyph(1, "2", 9, 4),
+            glyph(2, "3", x, 16)
+        ]);
+        let glyphs = serde_json::from_value(input["glyphs"].clone()).unwrap();
+        let (_, rows, _) = cell_text_rows(glyphs, 9., None).unwrap();
+        assert_eq!(rows.len(), if x == 9 { 2 } else { 1 });
+    }
+}
+
 pub fn cell_parts(v: &Value) -> Result<Value, Error> {
     validate_tree(v)?;
     cell_parts_with_work(v, &mut Work(0))
@@ -451,7 +598,7 @@ pub(super) fn cell_parts_with_visual_lines(
         )),
     };
     let use_advance = angle != 0;
-    let (glyphs, groups, height) = cell_text_rows(glyphs, height)?;
+    let (glyphs, groups, height) = cell_text_rows(glyphs, height, cell)?;
     let mut parts: Vec<(String, Option<i64>)> = Vec::new();
     let mut context = String::new();
     let mut previous = String::new();

@@ -210,7 +210,20 @@ def _text_object_visibility(
             )
         return output
     output = {}
-    for member in _clipped_objects_of_type(page, pdfium_c.FPDF_PAGEOBJ_TEXT):
+    # Collect potential covers in the same paint order as the visibility scan.
+    roots = [] if paint_page_reader is not None else None
+    text_members = []
+    members = (_walk_clipped_objects(page) if roots is not None
+               else _clipped_objects_of_type(page, pdfium_c.FPDF_PAGEOBJ_TEXT))
+    for order, member in enumerate(members):
+        if roots is not None:
+            kind = pdfium_c.FPDFPageObj_GetType(member.raw)
+            if kind != pdfium_c.FPDF_PAGEOBJ_TEXT:
+                if kind == pdfium_c.FPDF_PAGEOBJ_PATH and member.depth == 0:
+                    roots.append((order, (ctypes.cast(member.raw, ctypes.c_void_p).value,
+                                          member.matrix, member.parent_matrix, member.depth, member.clip)))
+                continue
+            text_members.append((order, member))
         address = ctypes.cast(member.raw, ctypes.c_void_p).value
         if not address:
             continue
@@ -233,7 +246,9 @@ def _text_object_visibility(
     if paint_page_reader is not None:
         from .text_occlusion import exclude_fully_overpainted_text
 
-        output = exclude_fully_overpainted_text(page, page_bbox, rotation, output, paint_page_reader)
+        output = exclude_fully_overpainted_text(
+            page, page_bbox, rotation, output, paint_page_reader, roots=roots, text_members=text_members
+        )
     return output
 
 

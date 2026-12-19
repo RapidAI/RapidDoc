@@ -382,6 +382,30 @@ def extract_table_fill_image(page_dict, table_res_dict, scale, table_extract_ori
     return image_res
 
 """pdf_text dict方案 char级别"""
+def _vertical_source_space(left, gap, right):
+    """仅恢复 PDFium 单独分行的零面积英文空格，不根据字距猜测。"""
+    angle = left.get("rotation")
+    if not isinstance(angle, (float, int)) or abs(math.sin(angle)) < 0.999 or right.get("rotation") != angle:
+        return False
+    x, y, x1, y1 = gap["bbox"].bbox
+    if x != x1 or y != y1 or len(gap["spans"]) != 1 or not left["spans"] or not right["spans"]:
+        return False
+    a, space, b = left["spans"][-1], gap["spans"][0], right["spans"][0]
+    if space["text"] != " " or len(space["chars"]) != 1 or not a["chars"] or not b["chars"]:
+        return False
+    separator = space["chars"][0]
+    index = separator.get("char_idx")
+    if (separator["char"] != " " or not isinstance(index, int)
+            or a["chars"][-1].get("char_idx") != index - 1 or b["chars"][0].get("char_idx") != index + 1
+            or not "!" <= a["text"][-1:] <= "~" or not "!" <= b["text"][:1] <= "~"):
+        return False
+    lbox, rbox = left["bbox"].bbox, right["bbox"].bbox
+    width = min(lbox[2] - lbox[0], rbox[2] - rbox[0])
+    top, bottom = (lbox, rbox) if math.sin(angle) > 0 else (rbox, lbox)
+    return (width > 0 and min(lbox[2], rbox[2]) - max(lbox[0], rbox[0]) >= 0.75 * width
+            and top[3] - 0.1 <= y <= bottom[1] + 0.1)
+
+
 def txt_spans_extract(pdf_page_or_dict, spans, input_img, scale, all_bboxes, all_discarded_blocks, return_word_box=False, useful_list=None):
     # 判断类型
     if isinstance(pdf_page_or_dict, dict):
@@ -439,9 +463,14 @@ def txt_spans_extract(pdf_page_or_dict, spans, input_img, scale, all_bboxes, all
 
     """垂直的span框直接用line进行填充"""
     if len(vertical_spans) > 0:
-        for pdfium_line in page_all_lines:
+        prior_index, prior_span = -1, None
+        for i, pdfium_line in enumerate(page_all_lines):
             for span in vertical_spans:
                 if calculate_overlap_area_in_bbox1_area_ratio(pdfium_line['bbox'].bbox, span['bbox']) > 0.5:
+                    if (prior_span is span and i == prior_index + 2
+                            and _vertical_source_space(page_all_lines[i - 2], page_all_lines[i - 1], pdfium_line)):
+                        span['content'] += ' '
+                    prior_index, prior_span = i, span
                     for pdfium_span in pdfium_line['spans']:
                         span['content'] += pdfium_span['text']
                     break

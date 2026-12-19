@@ -499,9 +499,10 @@ def _get_table_ocr_model(atom_model_manager, lang, ocr_config):
     )
 
 
-def _probe_table_direction(table, page, scale, manager, ocr_model, table_config, masks):
+def _probe_table_direction(table, page, scale, manager, ocr_model, table_config, masks, *, image=None):
     """Shared direction probe; its boxes can be reused after formula inference."""
-    image = cv2.cvtColor(table['table_img'], cv2.COLOR_RGB2BGR)
+    if image is None:
+        image = cv2.cvtColor(table['table_img'], cv2.COLOR_RGB2BGR)
     det_image = _apply_mask_boxes_to_image(image, masks) if masks else image
     boxes = _detect_table_text(
         ocr_model, det_image, masks,
@@ -634,17 +635,18 @@ def _process_single_table(
     ocr_model = _get_table_ocr_model(atom_model_manager, _lang, ocr_config)
 
     # 获取表格文本框
-    bgr_image = cv2.cvtColor(table_res_dict["table_img"], cv2.COLOR_RGB2BGR)
+    bgr_image = None
     probe = table_res_dict.pop('_formula_direction_probe', None)
     if probe is None:
+        bgr_image = cv2.cvtColor(table_res_dict["table_img"], cv2.COLOR_RGB2BGR)
         probe = _probe_table_direction(
             table_res_dict, page_dict, scale, atom_model_manager,
-            ocr_model, table_config, adjusted_mfdetrec_res,
+            ocr_model, table_config, adjusted_mfdetrec_res, image=bgr_image,
         )
     det_res, rotate_label = probe
     if rotate_label in ["90", "270"]:
         original_boxes = det_res
-        original_shape = bgr_image.shape
+        original_shape = table_res_dict["table_img"].shape
         rotate_table_image(table_res_dict, rotate_label)
         from .table_formula import rotate_table_hint_boxes
         adjusted_mfdetrec_res = rotate_table_hint_boxes(
@@ -677,6 +679,8 @@ def _process_single_table(
 
     # 如果提取失败，使用 OCR
     if not ocr_result and det_res:
+        if bgr_image is None:
+            bgr_image = cv2.cvtColor(table_res_dict["table_img"], cv2.COLOR_RGB2BGR)
         ocr_result = _run_table_ocr(ocr_model, bgr_image, det_res, table_use_word_box)
 
     fill_image_res = []

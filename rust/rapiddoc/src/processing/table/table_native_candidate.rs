@@ -263,13 +263,16 @@ pub(super) fn build_with_work(v: &Value, work: &mut Work) -> Result<Value, Error
         if content_size > rapiddoc_core::resources::limit(1_000_000) {
             return Err(limit());
         }
-        glyphs.sort_by(|a, b| {
-            a.visual_row
-                .cmp(&b.visual_row)
-                .then(a.bbox[0].partial_cmp(&b.bbox[0]).unwrap())
-                .then(a.glyph_id.cmp(&b.glyph_id))
-        });
-        cells.push(json!({"row":s.row,"col":s.col,"rowspan":s.rowspan,"colspan":s.colspan,"bbox":v["specs"][i]["bbox"],"content":content,"source_char_indices":if glyphs.iter().any(|g|g.writing_angle.is_some_and(|a|a!=0)){parts["parts"].as_array().unwrap().iter().filter_map(|p|p[1].as_i64()).collect::<Vec<_>>()}else{glyphs.iter().map(|g|g.source_index).collect::<Vec<_>>()}}));
+        let indices: Vec<_> = parts["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p[1].as_i64())
+            .collect();
+        cells.push(
+            json!({"row":s.row,"col":s.col,"rowspan":s.rowspan,"colspan":s.colspan,
+            "bbox":v["specs"][i]["bbox"],"content":content,"source_char_indices":indices}),
+        );
     }
     let by_id: BTreeMap<_, _> = t.glyphs.iter().map(|g| (g.glyph_id, g)).collect();
     let (mut comparable, mut ordered) = (0usize, 0usize);

@@ -55,6 +55,27 @@ def _char_items(
     return tuple(rebuilt)
 
 
+@pytest.mark.parametrize("suffix", ["额", "金额"])
+def test_wrapped_native_label_keeps_html_and_source_order(suffix):
+    from rapid_doc._vendor.docvortex_core.analyzers.native.pdf.table_materialization import recover_table_result
+
+    prefix = "本期累计交易"
+    chars = _char_items([
+        (suffix, (4, 16, 4 + 5 * len(suffix), 25)),
+        (prefix, (14, 4, 49, 13)),
+        ("18,324.99", (53, 8.5, 97, 20.5)),
+        ("合计", (5, 40, 15, 49)),
+        ("72,111.30", (53, 38, 97, 50)),
+    ])
+    for char in chars:
+        x, _, _, bottom = char["bbox"]
+        char["origin"] = x, bottom - 2
+    table = NativeTableInput((0, 0, 100, 60), (100, 60), 0, chars, _grid_rules())
+    html, result = recover_table_result(table, {}, {})
+    assert f"<td>{prefix}{suffix}</td><td>18,324.99</td>" in html
+    assert "".join(chars[i]["char"] for i in result.cells[0].source_char_indices) == prefix + suffix
+
+
 def _cell_glyph_rows(rows: list[str]) -> list[NativeTableGlyph]:
     """把多条物理行构造成保留显式词间空格的 cell 字形。"""
 

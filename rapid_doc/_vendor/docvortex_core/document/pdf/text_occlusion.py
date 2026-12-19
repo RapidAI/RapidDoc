@@ -107,7 +107,7 @@ def _allow_native_cover_prefilter():
     return (_opaque_rectangle, _get_raw_object_rgba) == _PAINT_COVER_PREFILTER_REFERENCES
 
 
-def exclude_fully_overpainted_text(page, page_bbox, rotation, visibility, page_reader, *, roots=None, paint=None):
+def exclude_fully_overpainted_text(page, page_bbox, rotation, visibility, page_reader, *, roots=None, paint=None, text_members=None):
     """共享Python/Rust可见性结果，仅在绘制顺序、完整包含和资源状态均证明遮挡时排除对象。"""
     covers = []
     texts = []
@@ -125,8 +125,13 @@ def exclude_fully_overpainted_text(page, page_bbox, rotation, visibility, page_r
             if not root_covers:
                 return visibility
         texts = paint if paint is not None else texts
-        for order, member in enumerate(_walk_clipped_objects(page)) if paint is None else ():
-            if raw.FPDFPageObj_GetType(member.raw) == raw.FPDF_PAGEOBJ_TEXT:
+        if text_members is not None:
+            last_cover = max(order for order, _ in covers)
+            objects = ((i, obj) for i, obj in text_members if i < last_cover)
+        else:
+            objects = enumerate(_walk_clipped_objects(page)) if paint is None else ()
+        for order, member in objects:
+            if text_members is not None or raw.FPDFPageObj_GetType(member.raw) == raw.FPDF_PAGEOBJ_TEXT:
                 address = ctypes.cast(member.raw, ctypes.c_void_p).value
                 values = [ctypes.c_float() for _ in range(4)]
                 if visibility.get(address, (False, None))[0] and raw.FPDFPageObj_GetBounds(

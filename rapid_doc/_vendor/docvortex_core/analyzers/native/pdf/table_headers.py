@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 
 from ....schema import BBox
 from ._table_recovery.banded_numeric import _numeric_value
-from ._table_recovery.candidate import serialize_native_table_html
+from ._table_recovery.candidate import GridCellSpec, build_grid_cell, serialize_native_table_html
 from ._table_recovery.contracts import (
     NativeTableCell,
     NativeTableGlyph,
@@ -155,15 +155,7 @@ def _header_line_owners(
 
 def _make_label_cell(row: int, col: int, span: int, bbox: BBox, glyphs: list[NativeTableGlyph], em: float) -> NativeTableCell:
     """用既有单元格读序和原始来源编号物化一个已分配表头格。"""
-    return NativeTableCell(
-        row,
-        col,
-        1,
-        span,
-        bbox,
-        build_cell_text(glyphs, em, cell_bbox=bbox),
-        tuple(glyph.source_index for glyph in glyphs),
-    )
+    return build_grid_cell(GridCellSpec(row, col, 1, span, bbox), glyphs, em)
 
 
 def recover_preceding_table_header(

@@ -3,7 +3,10 @@ use crate::with_raw;
 use pdfium_render::prelude::*;
 use rapiddoc_core::{Error, ErrorCode, Limits};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 mod grouping;
 pub use grouping::NativePage;
 
@@ -81,6 +84,67 @@ impl Drop for Handles<'_> {
             }
         }
     }
+}
+
+// Only root text objects share the glyphs' unrotated page coordinates.
+// A bounding box is conservative even for non-rectangular clipping paths.
+unsafe fn text_clips(api: &dyn PdfiumLibraryBindings, page: FPDF_PAGE) -> HashMap<usize, [f64; 4]> {
+    let mut clips = HashMap::new();
+    let count = api.FPDFPage_CountObjects(page);
+    if count > 20_000 {
+        return clips;
+    }
+    for i in 0..count {
+        let obj = api.FPDFPage_GetObject(page, i);
+        if obj.is_null() || api.FPDFPageObj_GetType(obj) != 1 {
+            continue;
+        }
+        let clip = api.FPDFPageObj_GetClipPath(obj);
+        if clip.is_null() || api.FPDFClipPath_CountPaths(clip) != 1 {
+            continue;
+        }
+        let n = api.FPDFClipPath_CountPathSegments(clip, 0);
+        if !matches!(n, 4 | 5) {
+            continue;
+        }
+        let mut bounds = [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ];
+        let valid = (0..n).all(|j| {
+            let seg = api.FPDFClipPath_GetPathSegment(clip, 0, j);
+            let (mut x, mut y) = (0., 0.);
+            if seg.is_null()
+                || api.FPDFPathSegment_GetPoint(seg, &mut x, &mut y) == 0
+                || !x.is_finite()
+                || !y.is_finite()
+            {
+                return false;
+            }
+            bounds[0] = bounds[0].min(x as f64);
+            bounds[1] = bounds[1].min(y as f64);
+            bounds[2] = bounds[2].max(x as f64);
+            bounds[3] = bounds[3].max(y as f64);
+            true
+        });
+        if valid && bounds[0] < bounds[2] && bounds[1] < bounds[3] {
+            let (mut l, mut b, mut r, mut t) = (0., 0., 0., 0.);
+            if api.FPDFPageObj_GetBounds(obj, &mut l, &mut b, &mut r, &mut t) != 0
+                && l <= r
+                && b <= t
+                && bounds[0] <= l as f64
+                && bounds[1] <= b as f64
+                && r as f64 <= bounds[2]
+                && t as f64 <= bounds[3]
+            {
+                continue;
+            }
+            clips.insert(obj as usize, bounds);
+        }
+    }
+    clips
 }
 
 /// 返回旧 get_page_chars 的去重字符，尚未生成 span/line/block。
@@ -287,9 +351,37 @@ pub fn read(
                         && api.FPDFText_HasUnicodeMapError(owner.text, i) == 1,
                 });
             }
+            if !chars.is_empty() {
+                let clips = text_clips(api, owner.page);
+                if !clips.is_empty() {
+                    chars.retain(|c| {
+                        if c.char.trim().is_empty() {
+                            return true;
+                        }
+                        let i = c.char_idx as i32;
+                        let obj = api.FPDFText_GetTextObject(owner.text, i);
+                        let Some(&[x0, y0, x1, y1]) = clips.get(&(obj as usize)) else {
+                            return true;
+                        };
+                        let (mut l, mut r, mut b, mut t) = (0., 0., 0., 0.);
+                        let ok =
+                            api.FPDFText_GetCharBox(owner.text, i, &mut l, &mut r, &mut b, &mut t);
+                        !(ok != 0 && l < r && b < t && (r < x0 || l > x1 || t < y0 || b > y1))
+                    });
+                }
+            }
             let replacements = crate::unicode_fallback::recover(
-                api, owner.text, bytes, page_index,
-                chars.iter().map(|c| (c.char_idx, c.char.chars().next().unwrap() as u32, c.font.name.as_str())),
+                api,
+                owner.text,
+                bytes,
+                page_index,
+                chars.iter().map(|c| {
+                    (
+                        c.char_idx,
+                        c.char.chars().next().unwrap() as u32,
+                        c.font.name.as_str(),
+                    )
+                }),
             );
             if !replacements.is_empty() {
                 for c in &mut chars {

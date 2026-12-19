@@ -160,6 +160,7 @@ pub(crate) fn writing_angle(glyphs: &[Glyph]) -> Option<i32> {
 pub(crate) fn reading_rows(
     mut glyphs: Vec<Glyph>,
     height: f64,
+    cell: Option<Box4>,
 ) -> Result<(Vec<Glyph>, Vec<Vec<usize>>, f64), Error> {
     let a = writing_angle(&glyphs).ok_or_else(invalid)?;
     if a == 0 {
@@ -174,7 +175,15 @@ pub(crate) fn reading_rows(
             glyphs.iter().map(|g| g.visual_row).collect(),
             height,
         )?;
-        return Ok((glyphs, rows, height));
+        let mut refined = Vec::with_capacity(rows.len());
+        for row in rows {
+            if let Some(lines) = split_bridged_row(&glyphs, &row, height, cell)? {
+                refined.extend(lines);
+            } else {
+                refined.push(row);
+            }
+        }
+        return Ok((glyphs, refined, height));
     }
     for g in &mut glyphs {
         g.bbox = rotated(g.bbox, a);
