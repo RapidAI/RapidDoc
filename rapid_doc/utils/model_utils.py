@@ -167,6 +167,20 @@ def get_res_list_from_layout_res(layout_res, np_img, overlap_threshold=0.8):
     return ocr_res_list, table_res_list, single_page_mfdetrec_res
 
 
+_pages_since_cleanup = 0
+
+
+def clean_batch_memory(device, pages):
+    """Amortize full collections for short documents, retaining low-memory cleanup."""
+    global _pages_since_cleanup
+    if os.getenv("MINERU_DONOT_CLEAN_MEM") is not None:
+        return
+    _pages_since_cleanup += pages
+    if _pages_since_cleanup >= 16 or (str(device).startswith("cuda") and (get_vram(device) or 0) <= 8):
+        _pages_since_cleanup = 0
+        clean_memory(device)
+
+
 def clean_memory(device='cuda'):
     if device == 'cuda':
         torch_ = import_package("torch")

@@ -154,6 +154,7 @@ pub struct Model {
     max_elements: usize,
     ctc_alphabet: Option<std::sync::Arc<Vec<String>>>,
     formula_decoder: Option<formula::Decoder>,
+    rapidformula: Option<formula::rapidformula::Native>,
     graph_decoder: Option<Session>,
     // Fields drop in declaration order: Session must release its allocations
     // before the final arena lease unregisters the environment allocator.
@@ -704,6 +705,13 @@ impl Model {
             }
             Ok::<_, Error>(builder)
         };
+        let architecture = onnx::rapidformula::V1::detect(model);
+        let mut rapidformula = None;
+        let optimization = if architecture.is_some() {
+            None
+        } else {
+            optimization
+        };
         if optimization.is_some() && !matches!(device, Device::Cuda | Device::Auto) {
             return Err(error(
                 ErrorCode::InvalidInput,
@@ -713,7 +721,28 @@ impl Model {
         let try_cuda = optimization.filter(|_| {
             device == Device::Cuda || provider::detect(&runtime) == Device::Cuda
         });
-        let (session, graph_decoder, device, calibration) = if let Some(kind) = try_cuda {
+        let (session, graph_decoder, device, calibration) = if let Some(v1) = architecture {
+            let mut selected = match device {
+                Device::Auto => match provider::detect(&runtime) {
+                    Device::DirectML => Device::Cpu,
+                    detected => detected,
+                },
+                explicit => explicit,
+            };
+            let load = |d| {
+                formula::rapidformula::Native::open(&v1, d, &env, &runtime, threads, operator_libraries)
+            };
+            let (session, native) = match load(selected) {
+                Err(e) if device == Device::Auto && selected != Device::Cpu => {
+                    eprintln!("RapidFormula-M auto fallback to CPU: {}", e.message);
+                    selected = Device::Cpu;
+                    load(selected)?
+                }
+                other => other?,
+            };
+            rapidformula = Some(native);
+            (session, None, selected, provider::Calibration::default())
+        } else if let Some(kind) = try_cuda {
             // Keep a clean builder for auto: even registering an optional
             // custom-op library can fail before the CUDA session is created.
             let optimized = register(builder.clone())
@@ -741,6 +770,7 @@ impl Model {
             max_elements,
             ctc_alphabet: None,
             formula_decoder: None,
+            rapidformula,
             graph_decoder,
             _shared_arena_lease: shared_arena_lease,
         })
@@ -762,6 +792,42 @@ impl Model {
         image: rapiddoc_core::pillow_resize::Rgb,
     ) -> Result<Vec<detection::Detection>, Error> {
         self.detect_rgb_mode(image, detection::Config::body(), false)
+    }
+
+    /// Keep one detector input per inference. Even equal-sized regions can
+    /// change their coordinates when CUDA selects a different batch kernel.
+    pub fn detect_body_regions(
+        &mut self,
+        images: Vec<rapiddoc_core::pillow_resize::Rgb>,
+    ) -> Result<Vec<Vec<detection::Detection>>, Error> {
+        if self.device != Device::Cuda || images.len() < 2 {
+            return images
+                .into_iter()
+                .map(|rgb| self.detect_model_rgb(rgb))
+                .collect();
+        }
+        let config = detection_preprocess::DetectionConfig {
+            max_elements: self.max_elements,
+            ..Default::default()
+        };
+        let mut result = Vec::with_capacity(images.len());
+        recognition_runtime::ordered_batches(
+            &images,
+            true,
+            |rgb| detection_preprocess::prepare_rgb(&rgb.data, rgb.w, rgb.h, &config),
+            |rgb, input| {
+                result.push(self.detect_tensor(
+                    input,
+                    rgb.w,
+                    rgb.h,
+                    true,
+                    detection::Config::body(),
+                    std::time::Instant::now(),
+                )?);
+                Ok(())
+            },
+        )?;
+        Ok(result)
     }
 
     /// Table RGB pixels retain the original RGB-to-BGR conversion and DB policy.
@@ -860,35 +926,66 @@ impl Model {
                 return Ok(Vec::new());
             }
         }
-        let profile = std::env::var_os("RAPIDDOC_CUDA_PROFILE").is_some();
         let started = std::time::Instant::now();
         let tensor = detection_preprocess::prepare(bgr, width, height, config)?;
+        self.detect_tensor(tensor, width, height, pipeline, post, started)
+    }
+
+    fn detect_tensor(
+        &mut self,
+        tensor: preprocess::PreparedTensor,
+        width: usize,
+        height: usize,
+        pipeline: bool,
+        post: detection::Config,
+        started: std::time::Instant,
+    ) -> Result<Vec<detection::Detection>, Error> {
+        let profile = std::env::var_os("RAPIDDOC_CUDA_PROFILE").is_some();
         let prepared_at = started.elapsed();
-        let outputs = self.run(tensor.shape, tensor.values)?;
-        let inferred_at = started.elapsed();
-        if outputs.len() != 1 {
-            return Err(error(ErrorCode::Unsupported, "DB 检测需要单输出模型"));
-        }
-        let output = outputs
-            .into_values()
-            .next()
-            .ok_or_else(|| error(ErrorCode::InvalidInput, "检测模型输出为空"))?;
-        if output.shape.len() != 4
-            || output.shape[0] != 1
-            || output.shape[1] != 1
-            || output.shape[2] <= 0
-            || output.shape[3] <= 0
-        {
-            return Err(error(ErrorCode::Unsupported, "DB 输出必须为 1x1xHxW"));
-        }
-        let mut boxes = detection::boxes(
-            &output.values,
-            output.shape[3] as usize,
-            output.shape[2] as usize,
-            width,
-            height,
-            &post,
-        )?;
+        // Consume the ORT output while its allocation is alive. Avoid a second
+        // full probability map on the host. Keep partitioned graphs supported.
+        let postprocess = |shape: &[i64], values: &[f32]| {
+            let inferred_at = started.elapsed();
+            if shape.len() != 4 || shape[0] != 1 || shape[1] != 1 || shape[2] <= 0 || shape[3] <= 0
+            {
+                return Err(error(ErrorCode::Unsupported, "DB output must be 1x1xHxW"));
+            }
+            let boxes = detection::boxes(
+                values,
+                shape[3] as usize,
+                shape[2] as usize,
+                width,
+                height,
+                &post,
+            )?;
+            Ok((boxes, inferred_at))
+        };
+        let (mut boxes, inferred_at) = if self.graph_decoder.is_some() {
+            let outputs = self.run(tensor.shape, tensor.values)?;
+            if outputs.len() != 1 {
+                return Err(error(ErrorCode::Unsupported, "Expected one DB output"));
+            }
+            let output = outputs.into_values().next().unwrap();
+            postprocess(&output.shape, &output.values)?
+        } else {
+            Self::run_f32(
+                &mut self.session,
+                &mut self.calibration,
+                &mut self.device,
+                self.max_elements,
+                tensor.shape,
+                tensor.values,
+                |outputs| {
+                    if outputs.len() != 1 {
+                        return Err(error(ErrorCode::Unsupported, "Expected one DB output"));
+                    }
+                    let (shape, values) = outputs[0]
+                        .try_extract_tensor::<f32>()
+                        .map_err(|e| error(ErrorCode::Unsupported, e))?;
+                    postprocess(shape, values)
+                },
+            )?
+        };
         if pipeline {
             detection::sort_reading_order(&mut boxes);
         }

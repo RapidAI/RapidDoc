@@ -170,10 +170,18 @@ def main():
                 "libcudart.so.12",
                 "--exclude",
                 "libcudnn.so.9",
+                "--exclude",
+                "libcublas.so.12",
                 "--wheel-dir",
                 wheels,
                 f,
             )
+    if a.cuda:
+        from build_rapidformula_cuda import verify_bundle
+
+        wheel, = wheels.glob("*.whl")
+        verify_bundle(wheel, "rapid_doc_rust/runtime/onnx_ops/", os.name == "nt")
+        verify_bundle(native.with_suffix(".zip"), "onnx_ops/", os.name == "nt")
     run(sys.executable, "-m", "twine", "check", *wheels.glob("*.whl"))
     run(
         "go",

@@ -1,4 +1,4 @@
-"""Make separate, lossy FP16-storage candidates for regression tests.
+"""Make separate, lossy ONNX storage candidates for regression tests.
 
 Only for the single-file RapidDoc ONNX models. Keep inputs, outputs and
 operators in their original precision. Never overwrite a model or its cache.
@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import onnx
-from onnx import TensorProto, helper
+from onnx import TensorProto, helper, numpy_helper
 
 
 COMPACT = {
@@ -68,9 +68,61 @@ def convert(graph, prefixes=None):
         graph.node.insert(0, node)
 
 
-def save_candidate(source, output, prefixes=None):
+def pack_vocab(body, name, matrix, axis, keep=8192):
+    """Keep a vocabulary prefix in FP16, store the rest as per-token INT8."""
+    rows = matrix if axis == 0 else matrix.T
+    tail = rows[keep:]
+    scales = np.maximum(np.abs(tail).max(axis=1, keepdims=True) / 127, 1e-15)
+    quantized = np.round(tail / scales).astype(np.int8)
+
+    def store(suffix, values):
+        key = name + suffix
+        body.initializer.append(numpy_helper.from_array(values if axis == 0 else values.T, key))
+        return key
+
+    # Keep constants inside the loop so the encoder/decoder split still has
+    # exactly one captured feature. ORT can fold these nodes at session creation.
+    q = store("_q", quantized)
+    scale = store("_scale", scales)
+    high = store("_hi", rows[:keep].astype(np.float16))
+    return [
+        helper.make_node("Cast", [q], [name + "_float"], to=TensorProto.FLOAT),
+        helper.make_node("Mul", [name + "_float", scale], [name + "_tail"]),
+        helper.make_node("Cast", [high], [name + "_prefix"], to=TensorProto.FLOAT),
+        helper.make_node("Concat", [name + "_prefix", name + "_tail"], [name], axis=axis),
+    ]
+
+
+def convert_formula_vocab(graph):
+    body = next(a.g for a in graph.node[-1].attribute if a.name == "body")
+    axes = {"Mul.3": 0, "linear_231.w_0": 1}
+    weights = {}
+    for i in reversed(range(len(body.initializer))):
+        tensor = body.initializer[i]
+        if tensor.name in axes:
+            weights[tensor.name] = numpy_helper.to_array(tensor)
+            del body.initializer[i]
+    if weights.keys() != axes.keys():
+        raise ValueError("Unexpected FormulaNet vocabulary")
+    convert(graph)
+    nodes = []
+    for name, matrix in weights.items():
+        nodes.extend(pack_vocab(body, name, matrix, axes[name]))
+    for node in reversed(nodes):
+        body.node.insert(0, node)
+
+
+def save_candidate(source, output, prefixes=None, *, formula_vocab=False):
+    if formula_vocab:
+        catalog = Path(__file__).resolve().parents[2] / "rust/rapiddoc-inference/models.json"
+        entry = json.loads(catalog.read_text(encoding="utf-8"))["models"]["pp_formulanet_plus_m"]
+        if sha256(source) != entry["sha256"]:
+            raise ValueError("Expected original PP-FormulaNet Plus M weights")
     model = onnx.load(source, load_external_data=False)
-    convert(model.graph, prefixes)
+    if formula_vocab:
+        convert_formula_vocab(model.graph)
+    else:
+        convert(model.graph, prefixes)
     onnx.checker.check_model(model)
     with output.open("xb") as stream:
         onnx.save(model, stream)
@@ -114,6 +166,7 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--formula-vocab", action="store_true", help="FormulaNet M: FP16 with INT8 vocabulary tails")
     mode.add_argument("--pair", action="store_true", help="Build FP16 storage candidates for both models")
     mode.add_argument("--mixed", action="store_true", help="Only narrow selected formula and layout weights")
     args = parser.parse_args()
@@ -123,7 +176,7 @@ def main():
     if args.pair or args.mixed:
         build_pair(args.source, args.output, mixed=args.mixed)
     else:
-        save_candidate(args.source, args.output)
+        save_candidate(args.source, args.output, formula_vocab=args.formula_vocab)
 
 
 if __name__ == "__main__":

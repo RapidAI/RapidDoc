@@ -118,6 +118,17 @@ result = engine(
 
 ### 模型切换
 
+默认公式模型 RapidFormula-M（143.92 MB）在 CPU、CUDA、WebGPU 上共用 `rapid_formula_m.onnx`。离线使用时，请将文件放到 `RAPID_MODELS_DIR`。原版 Plus-M 的文件名为 `pp_formulanet_plus_m.onnx`，两个文件可放在同一目录。只切换公式模型时，其余模块沿用默认配置。
+
+```python
+from rapid_doc_rust import RapidDoc
+
+engine = RapidDoc()  # RapidFormula-M
+original = RapidDoc(formula_config={"model_type": "pp_formulanet_plus_m"})
+```
+
+下面的示例同时切换版面、公式和表格模型。
+
 ```python
 engine = RapidDoc(
     layout_config={"model_type": "pp_doclayoutv3"},
@@ -134,7 +145,7 @@ engine = RapidDoc(
 | 配置 | 默认模型 | 可选模型 |
 | --- | --- | --- |
 | `layout_config.model_type` | `pp_doclayoutv4` | `pp_doclayoutv3`、`pp_doclayoutv2`、`docvortex_rule` |
-| `formula_config.model_type` | `pp_formulanet_plus_m` | `pp_formulanet_plus_s`、`pp_formulanet_plus_l` |
+| `formula_config.model_type` | `rapid_formula_m` | `pp_formulanet_plus_m`、`pp_formulanet_plus_s`、`pp_formulanet_plus_l` |
 | `table_config.model_type` | `lynxtsr` | `unet_slanet_plus`、`slanet_plus`、`unet`、`table_transformer` |
 
 上例显式开启了 OCR 规则表格、备用模型和文字回退。默认规则引擎为 `docvortex`；备用模型与文字回退默认关闭，可分别用 `fallback_model_type=None`、`fallback_to_text=False` 关闭。

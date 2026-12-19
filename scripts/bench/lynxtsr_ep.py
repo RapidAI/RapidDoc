@@ -34,7 +34,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("device", choices=["auto", "cpu", "dml", "webgpu", "cuda"])
     parser.add_argument("--dataset", type=Path, required=True)
-    parser.add_argument("--models", type=Path, required=True, help="Directory with eyes_splitter.onnx and head.onnx")
+    parser.add_argument("--models", type=Path, required=True, help="Directory with lynxtsr_eyes_splitter.onnx and lynxtsr_head.onnx")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     os.environ["RAPID_DOC_DEVICE_MODE"] = args.device

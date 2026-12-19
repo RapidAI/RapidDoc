@@ -297,11 +297,18 @@ impl RapidDoc {
             },
             &mut |event| (**progress.borrow_mut())(event),
         )?;
+        let export_start = std::time::Instant::now();
         output.render_document(
             &self.config.make_md_mode,
             prefix,
             self.resources.locate(Resource::Ort).ok().as_deref(),
         )?;
+        if std::env::var("RAPIDDOC_PROFILE").as_deref() == Ok("1") {
+            eprintln!(
+                "RAPIDDOC_PROFILE document_export {}",
+                export_start.elapsed().as_secs_f64()
+            );
+        }
         let kinds = [
             (options.draw_layout, rapiddoc_pdf::drawing::Kind::Layout),
             (options.draw_span, rapiddoc_pdf::drawing::Kind::Span),

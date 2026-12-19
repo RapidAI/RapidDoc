@@ -13,7 +13,7 @@ from loguru import logger
 from tqdm import tqdm
 
 from .analyze_utils import _extract_text_from_pdf, _run_ocr_det_batch, _process_single_table, _run_ocr_rec_postprocess
-from .layout_recovery import format_image_text, recover_layout_text, recover_unread_body_lines
+from .layout_recovery import format_image_text, recover_layout_text, recover_unread_body_lines, split_native_columns
 from .native_formula_number import mask_native_formula_number, native_formula_numbers, trim_following_prose
 from .table_formula import prepare_table_formula_crops
 from .model_init import AtomModelSingleton
@@ -136,6 +136,10 @@ class BatchAnalyze:
             table_config=self.table_config,
         )
         atom_model_manager = AtomModelSingleton()
+        if "batch_num" not in self.formula_config:
+            engine = getattr(getattr(self.model, "formula_model", None), "latex_engine", None)
+            if getattr(getattr(engine, "session", None), "native_cuda", False) is True:
+                self.formula_base_batch_size = 8
         self.use_custom_ocr = isinstance(self.model.ocr_model, CustomBaseModel)
         
         # 预处理数据
@@ -168,6 +172,10 @@ class BatchAnalyze:
 
         # 1. 版面识别
         images_layout_res = self._run_layout_detection(np_images, pdf_dict_list, scale_list, orient_pages)
+        if self.ocr_config.get("use_det_mode") != "ocr":
+            for layout, (_, scale, ocr, _, page) in zip(images_layout_res, images_with_extra_info):
+                if not ocr and "_docvortex_layout" not in page:
+                    split_native_columns(page, layout, scale)
         # 2. 收集各类型检测区域
         ocr_res_all_page, table_res_all_page, formula_res_all_page = self._collect_detection_regions(
             images_layout_res, np_images, images_with_extra_info

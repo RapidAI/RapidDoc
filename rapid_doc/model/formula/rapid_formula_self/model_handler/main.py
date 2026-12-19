@@ -17,7 +17,7 @@ class ModelHandler:
         model_type = cfg.model_type.value
         # self.logger.info(f"{model_type} contains {session.characters}")
 
-        if model_type.startswith("pp_formulanet"):
+        if model_type == "rapid_formula_m" or model_type.startswith("pp_formulanet"):
             if model_type.endswith("_l"):
                 target_size = (768, 768)
             else:

@@ -70,6 +70,76 @@ def _conflicts_with_recognized(line, layout):
     return False
 
 
+def _column_parts(line, regions):
+    """Separate native runs only across a wide gutter confirmed by layout."""
+    if line.get("rotation") or not line.get("bbox"):
+        return None
+    x0, y0, x1, y1 = line["bbox"]
+    height = y1 - y0
+    if height <= 0 or x1 - x0 < 3 * height:
+        return None
+    # Only inspect glyphs if independent text blocks intersect this baseline.
+    cy = (y0 + y1) / 2
+    owners = [b for b in regions if b[1] <= cy <= b[3] and b[0] < x1 and b[2] > x0]
+    if len(owners) < 2 or min(b[2] for b in owners) >= max(b[0] for b in owners):
+        return None
+    chars = [c for span in line["spans"] for c in span["chars"]]
+    visible = [(i, c["bbox"]) for i, c in enumerate(chars) if c["char"].strip()]
+    if len(visible) < 2:
+        return None
+    starts = [0]
+    for j in range(1, len(visible)):
+        left, right = visible[j - 1][1], visible[j][1]
+        if right[0] - left[2] < 2 * height:
+            continue
+        if any(a[0] <= left[0] and a[2] >= left[2] and a[2] < b[0]
+               and b[0] <= right[0] and b[2] >= right[2] for a in owners for b in owners):
+            starts.append(j)
+    if len(starts) == 1:
+        return None
+    # Keep font, links and script metadata even when a run crosses font changes.
+    parts = []
+    for first, end in zip(starts, starts[1:] + [len(visible)]):
+        lo, hi = visible[first][0], visible[end - 1][0] + 1
+        spans = []
+        offset = 0
+        for span in line["spans"]:
+            glyphs = span["chars"][max(0, lo - offset):max(0, hi - offset)]
+            offset += len(span["chars"])
+            if not glyphs:
+                continue
+            spans.append(dict(span, chars=glyphs, bbox=_glyph_box(glyphs, span["bbox"]),
+                              text="".join(c["char"] for c in glyphs),
+                              char_start_idx=glyphs[0].get("char_idx"),
+                              char_end_idx=glyphs[-1].get("char_idx")))
+        box = _glyph_box(chars[lo:hi], line["bbox"])
+        if not any(b[0] <= (box[0] + box[2]) / 2 <= b[2] for b in owners):
+            return None
+        parts.append(dict(line, spans=spans, bbox=box))
+    return parts
+
+
+def _glyph_box(chars, source):
+    boxes = [c["bbox"] for c in chars if c["char"].strip()] or [c["bbox"] for c in chars]
+    return type(source)([min(b[0] for b in boxes), min(b[1] for b in boxes),
+                         max(b[2] for b in boxes), max(b[3] for b in boxes)])
+
+
+def split_native_columns(page, layout, scale):
+    if not page.get("blocks") or page.get("rotate_label") in ("90", "180", "270"):
+        return
+    regions = [tuple(v / scale for v in _bounds(d["poly"])) for d in layout
+               if d["category_id"] in (CategoryId.Title, CategoryId.Text)]
+    if len(regions) < 2 or min(b[2] for b in regions) >= max(b[0] for b in regions):
+        return
+    for block in page["blocks"]:
+        lines = block["lines"]
+        for i in range(len(lines) - 1, -1, -1):
+            parts = _column_parts(lines[i], regions)
+            if parts:
+                lines[i:i + 1] = parts
+
+
 def _native_lines(page, scale):
     for block in page["blocks"]:
         for line in block["lines"]:
@@ -102,11 +172,29 @@ def _table_text_key(text):
     return "".join(normalize("NFKC", text).casefold().split())
 
 
+def _table_rows(html):
+    soup = BeautifulSoup(html, "html.parser")
+    return [_table_text_key(row.get_text()) for row in soup.find_all("tr")]
+
+
+def filter_table_captions(spans, checks):
+    """Defer a table-edge duplicate decision until native text is available."""
+    if not checks:
+        return spans
+    rows = lru_cache(maxsize=None)(_table_rows)
+    kept = []
+    for span in spans:
+        tables = checks.get(id(span))
+        if tables:
+            key = _table_text_key(span.get("content") or "")
+            if not key or any(not rows(html) or any(key in row for row in rows(html)) for html in tables):
+                continue
+        kept.append(span)
+    return kept
+
+
 def _native_table_boundary_lines(lines, regions, tables):
-    @lru_cache(maxsize=None)
-    def table_rows(html):
-        soup = BeautifulSoup(html, "html.parser")
-        return [_table_text_key(row.get_text()) for row in soup.find_all("tr")]
+    table_rows = lru_cache(maxsize=None)(_table_rows)
 
     for box, text in lines:
         left, top, right, bottom = box

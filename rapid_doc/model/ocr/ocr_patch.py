@@ -32,13 +32,27 @@ rapidocr_version = Version(version("rapidocr"))
 _patches_applied = False
 # print(f"rapidocr_version=={rapidocr_version}")
 
+class _LookupDetPreProcess(DetPreProcess):
+    """Use the installed RapidOCR normalization for every possible byte value."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        ramp = np.arange(256, dtype=np.uint8).reshape(256, 1, 1)
+        self._lut = super().normalize(np.repeat(ramp, 3, axis=2)).astype(np.float32)
+
+    def normalize(self, img):
+        if img.dtype == np.uint8 and img.ndim == 3 and img.shape[2] == 3:
+            return cv2.LUT(img, self._lut)
+        return super().normalize(img)
+
+
 def patch_text_detector():
     """修复 TextDetector 的 get_preprocess 方法"""
     def new_get_preprocess(self, max_wh: int | None = None) -> DetPreProcess:
         # 3.10+ calls without max_wh; retain the legacy argument for callers
         # using older RapidOCR or RapidDoc's batched detection path.
         limit_side_len = self.limit_side_len
-        return DetPreProcess(limit_side_len, self.limit_type, self.mean, self.std)
+        return _LookupDetPreProcess(limit_side_len, self.limit_type, self.mean, self.std)
 
     # 覆盖原始方法
     TextDetector.get_preprocess = new_get_preprocess

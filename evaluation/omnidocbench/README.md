@@ -13,6 +13,10 @@
 
 运行全量预测前，在对应脚本内设置输入、输出目录和模型配置。评分和汇总可以直接传入路径。
 
+Rust 评测脚本按照文件名排序，单线程预读最多 4 个 PDF，排队文件合计不超过 192 MiB。超限文件按路径同步读取。脚本会跳过已有 Markdown 的页面，每次比较不同版本请使用空的独立输出目录。记录解析总耗时时，后台读取与推理重叠，只计入实际等待。设置 `RAPIDDOC_PROFILE=1` 可查看分阶段计时，嵌套阶段不能重复累加。
+
+2026-12-18 在 RTX 4090 上抽测同一批 150 页 PDF。Rust + CUDA 使用 RapidFormula-M 和原生 CUDA 解码插件，耗时从 133.38 秒降到 124.54 秒。逐页比较 Markdown、导出图片和两类 JSON，150 页全部一致。该抽测保留 OCR 识别批次、检测单区域输入和原有补白方式。150 页抽测只用于优化前后对比，不折算全量耗时。
+
 ```powershell
 .\evaluation\omnidocbench\omnidocbench-eval.ps1 -GroundTruth 'E:\Download\OmniDocBench\OmniDocBench.json' -Predictions 'E:\Download\OmniDocBench\full_omni_v4_rapid' -Results 'E:\Download\OmniDocBench\result_full_omni_v4_rapid'
 python evaluation/omnidocbench/generate_result_tables.py 'E:\Download\OmniDocBench\result_full_omni_v4_rapid' evaluation/omnidocbench/results/overall_full_omni_v4_rapid.csv
@@ -26,10 +30,14 @@ python evaluation/omnidocbench/generate_result_tables.py 'E:\Download\OmniDocBen
 另见 [Rust 设备对照](rust_providers.md)，包含核显上的整页解析和公式批量测试。
 模型体积、无损压缩和半精度权重对照见[默认模型抽查](model_storage.md)。
 
-OmniDocBench v1.6 全量 1,651 页，各组均在同一张 RTX 4090 上完成解析，失败 0 页。CUDA 耗时仅统计解析。
+OmniDocBench v1.6 全量 1,651 页，各组均在同一张 RTX 4090 上完成解析，失败 0 页。CUDA 耗时仅统计解析。12 月 18 日的两组成绩来自各自完整的解析和评分，未计入之后的 Python 公式恢复、批量解码及多栏文本修复。
 
 | 后端 | 总分 ↑ | 文字编辑距离 ↓ | 公式 CDM ↑ | 表格 TEDS ↑ | TEDS-S ↑ | 阅读顺序编辑距离 ↓ | CUDA 解析耗时 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Rust（RapidFormula-M，2026-12-18）](results/overall_full_v4_lynxtsr_rust_rapidformula_20261218.csv) | **93.509** | 0.046 | 95.051 | 90.048 | 95.027 | 0.126 | 1,353.97 s |
+| [Python 原生（RapidFormula-M，2026-12-18）](results/overall_full_v4_lynxtsr_python_rapidformula_20261218.csv) | **93.379** | 0.046 | 94.816 | 89.940 | 95.027 | 0.126 | 1,724.30 s |
+| Rust（RapidFormula-M，早期原生 CUDA 解码插件） | **93.475** | 0.046 | 95.051 | 89.948 | 95.027 | 0.126 | 1,849.0 s |
+| [Rust（原版 Plus-M，三档表格旋转）](results/overall_full_v4_lynxtsr_rust_default_20261216.csv) | **93.406** | 0.046 | 94.865 | 89.952 | 95.027 | 0.127 | 2,712.6 s |
 | [Rust（2c8ae0a）](results/overall_full_v4_lynxtsr_rust_2c8ae0a_20261213.csv) | **93.362** | 0.046 | 94.865 | 89.820 | 94.995 | 0.127 | 2,645.8 s |
 | [Python（2c8ae0a，auto 选中 CUDA）](results/overall_full_v4_lynxtsr_python_2c8ae0a_20261213.csv) | **93.355** | 0.046 | 94.852 | 89.812 | 94.995 | 0.127 | 3,013.6 s |
 | [Rust（V4 版面规则）](results/overall_full_v4_lynxtsr_rust_layout_policy_20261212.csv) | **93.362** | 0.046 | 94.865 | 89.820 | 94.995 | 0.127 | 2,636.6 s |
@@ -40,7 +48,9 @@ OmniDocBench v1.6 全量 1,651 页，各组均在同一张 RTX 4090 上完成解
 
 Python 的 CUDA 评测使用 ORT GPU 1.23.0，启用 LynxTSR CUDA I/O 绑定，每张表重新绑定动态输出。1,651 份 Markdown 中有一份为空，该页仅标注页眉。各轮之间还有表格后处理、预处理和文件写出方式的变化。
 
-### Rust 表格旋转增量评测
+2026-12-16 使用 Rust CUDA 在 RTX 4090 上重新解析并评分全部 1,651 页，解析失败 0 页。默认配置使用 OmniDocAI 的 PP-DocLayoutV4 权重、LynxTSR、PP-OCRv6 Small（检测和识别）及 PP-FormulaNet Plus-M，关闭表格回退。
+
+### Rust 表格旋转规则对照
 
 2026-12-14。从 OmniDocBench v1.6 选取标注有表或 `2c8ae0a` 输出有表的 480 页，沿用 RTX 4090 和 V4 + LynxTSR，关闭表格回退。评分覆盖 458 页的 665 张标注表格。
 
@@ -52,7 +62,7 @@ Python 的 CUDA 评测使用 ORT GPU 1.23.0，启用 LynxTSR CUDA I/O 绑定，�
 
 三档和四档的 480 份 Markdown 逐字节一致。相对基线仅一页的表格变动，单表 TEDS 从 12.047 升至 72.254。三档将竖框条件统一为至少 8 个且占比至少三分之二，低置信度候选通过 OCR 复核后才旋转。
 
-将 480 页三档预测与其余 1,171 页旧预测合并。确认变动页的表格外 Markdown 一致后，沿用旧版文字、公式和阅读顺序评分，使用重新计算的表格分，得到 **93.406**。这是增量结果。 [评分汇总](results/overall_v4_lynxtsr_rust_rotation_3stage_incremental_20261214.csv)
+随后用三档规则重跑全部 1,651 页，各项汇总指标与此前的对照结果一致。 [全量评分](results/overall_full_v4_lynxtsr_rust_default_20261216.csv)
 
 ### 自适应 DPI 子集对照
 

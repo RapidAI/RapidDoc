@@ -560,7 +560,8 @@ class RapidOcrModel(object):
             prepro_img_list.append(prepro_img)
 
         # 拼接 batch
-        img_inputs = np.concatenate(prepro_img_list, axis=0)
+        img_inputs = (np.ascontiguousarray(prepro_img_list[0]) if len(prepro_img_list) == 1
+                      else np.concatenate(prepro_img_list, axis=0))
 
         # 2、批处理推理
         batch_preds = self.text_detector.session(img_inputs)

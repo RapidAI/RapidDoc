@@ -6,10 +6,10 @@ class ModelSwitching(unittest.TestCase):
     def test_layout_formula_and_table_selection(self):
         r=runtime_module()
         for layout in ['pp_doclayout_plus_l','pp_doclayoutv2','pp_doclayoutv3','pp_doclayoutv4']:
-            for formula in ['pp_formulanet_plus_s','pp_formulanet_plus_m','pp_formulanet_plus_l']:
+            for formula in ['rapid_formula_m','pp_formulanet_plus_s','pp_formulanet_plus_m','pp_formulanet_plus_l']:
                 models=r.load_models({'model_type':layout},{},{'model_type':formula},{'model_type':'table_transformer','rule_table_engine':'docvortex_ocr'})
                 self.assertEqual(models['layout_model'].model_id,'layout'if layout=='pp_doclayoutv4'else layout)
-                self.assertEqual(models['formula_model'].model_id,'formula'if formula=='pp_formulanet_plus_m'else formula)
+                self.assertEqual(models['formula_model'].model_id,formula)
                 self.assertEqual(models['table_model'].model_id,'table_transformer_v1_1_all')
                 self.assertEqual(models['table_variant'],'table-transformer')
 

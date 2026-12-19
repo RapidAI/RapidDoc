@@ -153,6 +153,14 @@ fn find_local(
     if !directory.exists() {
         return Ok(None);
     }
+    // Legacy names are generic. Reuse only known locations with matching weights.
+    if let Some(old) = model.filename.strip_prefix("lynxtsr_") {
+        for path in [directory.join(old), directory.join("lynxtsr").join(old)] {
+            if path.is_file() && digest(&path)?.eq_ignore_ascii_case(&model.sha256) {
+                return Ok(Some(path));
+            }
+        }
+    }
     // Search only the configured/shared model directory. Never follow links
     // into a source tree or walk an installed Python package.
     let mut pending = vec![directory.to_path_buf()];

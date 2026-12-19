@@ -19,7 +19,7 @@ class CudaConfig(unittest.TestCase):
         r=runtime_module();mapping={'det':'ocr_detection','rec':'ocr_recognition','seal_det':'ocr_detection',
             'layout':'layout','table':'slanet','wired':'unet','formula':'formula'}
         with patch.object(r,'prepare_cuda_runtime'),patch.object(r,'runtime_path',return_value=Path('runtime')), \
-             patch.object(r,'resolve_model',side_effect=lambda role,override:(Path(role+'.onnx'),r.CATALOG['models']['pp_doclayoutv3']['sha256'] if role=='layout' else r.MANIFEST[role]['sha256'])), \
+             patch.object(r,'resolve_model',side_effect=lambda role,override:(Path(role+'.onnx'),r.CATALOG['models']['pp_doclayoutv3']['sha256'] if role=='layout' else r.CATALOG['models']['pp_formulanet_plus_m']['sha256'] if role=='formula' else r.MANIFEST[role]['sha256'])), \
              patch.object(r,'operator_library',return_value=Path('operators')), \
              patch.dict(os.environ,{'RAPIDDOC_CUDA_MODEL_MANIFEST':'missing-obsolete-manifest.json'}):
             for role,optimization in mapping.items():
@@ -57,7 +57,9 @@ class CudaConfig(unittest.TestCase):
         with patch.dict(sys.modules),patch.object(r.importlib.metadata,'version',return_value='4.13.0'):
             sys.modules.pop('cv2',None);self.assertEqual(r.reference_crop_sampling(),'opencv4');self.assertNotIn('cv2',sys.modules)
         r.reference_crop_sampling.cache_clear()
-        with patch.object(r.importlib.metadata,'version',side_effect=r.importlib.metadata.PackageNotFoundError):self.assertEqual(r.reference_crop_sampling(),'opencv5')
+        with patch.dict(sys.modules), patch.object(r.importlib.metadata, 'version', side_effect=r.importlib.metadata.PackageNotFoundError):
+            sys.modules.pop('cv2', None)
+            self.assertEqual(r.reference_crop_sampling(), 'opencv5')
 
     def test_cuda_libraries_preload_once_and_failed_setup_can_retry(self):
         r=runtime_module();fake=Mock();fake.preload_dlls.side_effect=[OSError('missing dependency'),None]

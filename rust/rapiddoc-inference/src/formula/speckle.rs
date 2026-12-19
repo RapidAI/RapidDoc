@@ -41,6 +41,29 @@ fn neighbors(index: usize, width: usize, height: usize) -> impl Iterator<Item = 
     })
 }
 
+// Avoid removing small subscripts and dots on low-resolution crops. Sample
+// the background first to skip clean white pages and colored slides cheaply.
+pub(super) fn clean_scan(image: &Rgb) -> Option<Rgb> {
+    if image.w.min(image.h) < 64 || image.w * image.h > 2_000_000 {
+        return None;
+    }
+    let mut white = 0;
+    let mut gray = 0;
+    let mut ink = 0;
+    let mut total = 0;
+    for pixel in image.data.chunks_exact(3).step_by(17) {
+        total += 1;
+        white += usize::from(pixel.iter().all(|&c| c > 245));
+        gray += usize::from((135..220).contains(&pixel[1]));
+        ink += usize::from(pixel.iter().all(|&c| c < 60));
+    }
+    // On faded scans a mid-gray component may be the stroke itself.
+    if white * 2 < total || gray * 40 < total || ink * 200 < total {
+        return None;
+    }
+    clean(image)
+}
+
 pub(super) fn clean(image: &Rgb) -> Option<Rgb> {
     let (w, h) = (image.w, image.h);
     if w.min(h) < 32 {
@@ -117,6 +140,28 @@ pub(super) fn clean(image: &Rgb) -> Option<Rgb> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rapidformula_protects_faint_strokes_and_small_crops() {
+        let mut image = Rgb {
+            data: vec![255; 96 * 96 * 3],
+            w: 96,
+            h: 96,
+        };
+        for y in (0..96).step_by(4) {
+            for x in (0..96).step_by(4) {
+                let i = (y * 96 + x) * 3;
+                image.data[i..i + 3].fill(if x % 8 == 0 { 100 } else { 180 });
+            }
+        }
+        image.data[96 * 3..96 * 9].fill(110);
+        assert!(clean_scan(&image).is_none());
+        image.data[96 * 3..96 * 9].fill(0);
+        assert!(clean_scan(&image).is_some());
+        image.h = 48;
+        image.data.truncate(96 * 48 * 3);
+        assert!(clean_scan(&image).is_none());
+    }
 
     #[test]
     fn detects_repeated_fragments_in_long_decoder_output() {

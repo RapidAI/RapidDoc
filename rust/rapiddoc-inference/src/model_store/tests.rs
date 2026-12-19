@@ -26,11 +26,36 @@ fn catalog() -> Catalog {
 }
 
 #[test]
+fn lynxtsr_prefers_new_names_and_checks_legacy_weights() {
+    let dir = Directory::new();
+    let mut catalog = Catalog::bundled().unwrap();
+    fs::create_dir(dir.0.join("lynxtsr")).unwrap();
+    for (id, old) in [("lynxtsr_head", "head.onnx"), ("lynxtsr_splitter", "eyes_splitter.onnx")] {
+        let model = catalog.models.get_mut(id).unwrap();
+        let name = format!("lynxtsr_{old}");
+        assert_eq!(model.filename, name);
+        assert!(model.url.ends_with(&format!("/lynxtsr/{name}")));
+        model.sha256 = format!("{:x}", Sha256::digest(b"weights"));
+        let flat = dir.0.join(old);
+        let nested = dir.0.join("lynxtsr").join(old);
+        let new = dir.0.join(name);
+        fs::write(&flat, b"unrelated").unwrap();
+        assert_eq!(find_local(&dir.0, model, None).unwrap(), None);
+        for path in [nested, flat, new] {
+            fs::write(&path, b"weights").unwrap();
+            assert_eq!(find_local(&dir.0, model, None).unwrap(), Some(path));
+        }
+    }
+}
+
+#[test]
 fn defaults_and_variants_are_separate() {
     let c = Catalog::bundled().unwrap();
     assert!(c.model("pp_doclayoutv3").is_ok());
     assert_eq!(c.model("layout").unwrap().0, "pp_doclayoutv4");
-    assert_eq!(c.model("formula").unwrap().0, "pp_formulanet_plus_m");
+    assert_eq!(c.model("formula").unwrap().0, "rapid_formula_m");
+    assert_eq!(c.model("formula").unwrap().1.filename, "rapid_formula_m.onnx");
+    assert_eq!(c.model("pp_formulanet_plus_m").unwrap().1.filename, "pp_formulanet_plus_m.onnx");
     assert_eq!(c.model("table").unwrap().0, "slanet_plus");
     assert!(c.model("table_transformer_v1_1_all").is_ok());
     for model in c.models.values() {

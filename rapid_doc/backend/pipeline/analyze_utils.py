@@ -235,7 +235,7 @@ def _run_ocr_det_batch(
             for info in group_crops:
                 img = info[1] # _det_image
                 h, w = img.shape[:2]
-                padded_img = np.ones((target_h, target_w, 3), dtype=np.uint8) * 255
+                padded_img = np.full((target_h, target_w, 3), 255, dtype=np.uint8)
                 padded_img[:h, :w] = img
                 batch_images.append(padded_img)
 

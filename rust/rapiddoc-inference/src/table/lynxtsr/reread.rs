@@ -7,6 +7,8 @@ use crate::{
 use rapiddoc_core::Error;
 use std::collections::BTreeSet;
 
+mod formula_text;
+
 type Rect = [usize; 4];
 
 struct Picture {
@@ -380,6 +382,35 @@ pub fn refine_cell_text(
                 line_num: 0,
                 span_num: 0,
             });
+        }
+    }
+    // Keep the geometry, split decisions and existing OCR batches unchanged.
+    let mut labels = Vec::new();
+    let mut crops = Vec::new();
+    for (i, token) in text_tokens.iter_mut().take(tokens.len()).enumerate() {
+        if !token.text.starts_with('$') || !protected.contains(&token.text) {
+            continue;
+        }
+        if let Some(number) = formula_text::join_digits(&token.text) {
+            token.text = number;
+        } else if labels.len() < 32 {
+            if let Some(label) = formula_text::label(&token.text) {
+                let rect = picture.bounds(token.bbox);
+                let w = rect[2].saturating_sub(rect[0]);
+                let h = rect[3].saturating_sub(rect[1]);
+                if w >= 4 && h >= 4 && w <= 32 * h && w * h <= 128_000 {
+                    labels.push((i, label));
+                    crops.push(rect);
+                }
+            }
+        }
+    }
+    if !crops.is_empty() {
+        let readings = recognize(&picture, &crops, &mut read)?;
+        for ((i, label), (text, confidence)) in labels.into_iter().zip(readings) {
+            if formula_text::confirmed(&label, text.trim(), confidence) {
+                text_tokens[i].text = text.trim().to_owned();
+            }
         }
     }
     for (cell, indices) in cells.iter_mut().zip(assigned) {

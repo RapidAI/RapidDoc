@@ -56,3 +56,22 @@ fn formula_preprocess_limits() {
     rgb[0] = 255;
     assert!(prepare(&rgb, 2000, 1, 768, 768).is_err());
 }
+
+#[test]
+fn padding_and_foreground_match_original_fma_bits() {
+    let data: Vec<_> = (0..37 * 17 * 3).map(|i| (i * 13) as u8).collect();
+    for (w, h) in [(64, 64), (57, 73)] {
+        let p = rapiddoc_inference::formula_preprocess::prepare(&data, 37, 17, h, w).unwrap();
+        let norm = |v: u8| (v as f32 * (1. / 255.) as f32 - 0.7931f32) / 0.1738f32;
+        for (i, px) in p.rgb.chunks_exact(3).enumerate() {
+            let expected = norm(px[2]).mul_add(
+                0.299f32,
+                norm(px[1]).mul_add(0.587f32, norm(px[0]) * 0.114f32),
+            );
+            assert_eq!(
+                p.values[(i / w) * w.div_ceil(16) * 16 + i % w].to_bits(),
+                expected.to_bits()
+            );
+        }
+    }
+}

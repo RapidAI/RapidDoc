@@ -5,7 +5,7 @@
     "rec": "pp_ocrv6_rec_small",
     "orientation": "rapid_orientation",
     "layout": "pp_doclayoutv4",
-    "formula": "pp_formulanet_plus_m",
+    "formula": "rapid_formula_m",
     "table": "slanet_plus",
     "wired": "unet",
     "classifier": "paddle_cls",
@@ -42,6 +42,11 @@
       "filename": "pp_doclayoutv4.onnx",
       "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/layout/PP-DocLayoutV4/pp_doclayoutv4.onnx",
       "sha256": "61fd6769007e78ff2163440730281d04d46c62d1e72b22b69db2a57ccbed659a"
+    },
+    "rapid_formula_m": {
+      "filename": "rapid_formula_m.onnx",
+      "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/formula/RapidFormula-M/rapid_formula_m.onnx",
+      "sha256": "780151a2ef4b176a94aad053a999ff1323bb19ac176fe354f2152ee01bb2f58e"
     },
     "pp_formulanet_plus_m": {
       "filename": "pp_formulanet_plus_m.onnx",
@@ -89,13 +94,13 @@
       "sha256": "2c361306169b92b8fdf1ae677b0bbcc5111503729b598c388e5ef20237dc9085"
     },
     "lynxtsr_splitter": {
-      "filename": "eyes_splitter.onnx",
-      "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/table/lynxtsr/eyes_splitter.onnx",
+      "filename": "lynxtsr_eyes_splitter.onnx",
+      "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/table/lynxtsr/lynxtsr_eyes_splitter.onnx",
       "sha256": "49fce9ac7aed286352c6590e5e3fd954039b309ada764f92d6a0c49566402198"
     },
     "lynxtsr_head": {
-      "filename": "head.onnx",
-      "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/table/lynxtsr/head.onnx",
+      "filename": "lynxtsr_head.onnx",
+      "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/table/lynxtsr/lynxtsr_head.onnx",
       "sha256": "f1e88cd6255c7083ce0a49fbd0210949686a0be921984e21e5507d9b114103bb"
     },
     "pp_doclayout_plus_l": {

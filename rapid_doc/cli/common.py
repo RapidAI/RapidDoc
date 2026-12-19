@@ -74,8 +74,10 @@ def convert_pdf_bytes_to_bytes_by_pypdfium2(pdf_bytes, start_page_id=0, end_page
             pdf = pdfium.PdfDocument(pdf_bytes)
             if strategies is not None and len(strategies) != len(pdf):
                 raise ValueError("Pagination mapping count differs from the PDF page count")
-            output_pdf = pdfium.PdfDocument.new()
             end_page_id = get_end_page_id(end_page_id, len(pdf))
+            if start_page_id == 0 and end_page_id == len(pdf) - 1 and len(pdf):
+                return _pdf_subset(pdf_bytes, metadata, range(len(pdf)))
+            output_pdf = pdfium.PdfDocument.new()
 
             # 选择要导入的页面索引
             page_indices = list(range(start_page_id, end_page_id + 1))

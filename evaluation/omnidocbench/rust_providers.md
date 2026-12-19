@@ -1,5 +1,13 @@
 # Rust Release 设备对照
 
+## RapidFormula-M 运行检查（2026-12-18）
+
+Linux 服务器，Rust 0.1.2 Release，CUDA 和 WebGPU 使用同一张 RTX 4090。CPU、CUDA 和 WebGPU 在 4 张纯公式和 4 张中文混排裁图上生成的 LaTeX 逐字一致。另用同一页含 20 个公式区域的 PDF 检查完整解析流程，三个后端导出的 Markdown 与图片一致。中间 JSON 的坐标、置信度和页眉空格存在差异。此次仅检查后端可用性，未测核显性能，也未验证全量跨设备一致性。
+
+默认模型为 `rapid_formula_m`，另在 CUDA 上显式选择 `pp_formulanet_plus_m` 验证原版加载和整页解析。
+
+## Windows 设备对照（2026-12-13）
+
 2026-12-13，Windows 11，Core Ultra 9 185H，Intel Arc 核显，驱动 32.0.101.8243。通过 Python 绑定调用 Rust Release，CPU 和 auto 共用 DirectML 1.24.4 运行库。auto 已有校准缓存，版面、公式、OCR 和拆表选择 DirectML，表格合并和方向分类选择 CPU。
 
 按下表顺序解析 OmniDocBench 的三个 PDF，共 8 张表。启用 PP-DocLayoutV4、PP-FormulaNet Plus M、PP-OCRv6 Small、LynxTSR 和跨单元格 OCR，关闭规则表格和 DocVortex。每种模式各开一个进程，同一实例连续跑两轮。计时范围为整页解析调用，首轮包含模型首次加载，不含生成校准缓存的耗时。

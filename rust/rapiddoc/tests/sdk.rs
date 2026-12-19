@@ -204,7 +204,7 @@ fn lynxtsr_loads_both_artifacts_in_primary_and_fallback_modes() {
     let request = config.request(&ParseOptions::default(), &plan).unwrap();
     assert_eq!(plan.models["table_model"].model_id, "lynxtsr_splitter");
     assert_eq!(plan.models["table_model_head"].model_id, "lynxtsr_head");
-    assert_eq!(plan.models["table_model_head"].path.as_deref(), Some(Path::new("weights").join("head.onnx").as_path()));
+    assert_eq!(plan.models["table_model_head"].path.as_deref(), Some(Path::new("weights").join("lynxtsr_head.onnx").as_path()));
     assert!(plan.warmup_roles(&request).contains(&"table_model_head"));
 
     config.table_config = json!({"model_type":"table_transformer", "fallback_model_type":"lynxtsr",
@@ -213,7 +213,7 @@ fn lynxtsr_loads_both_artifacts_in_primary_and_fallback_modes() {
     let request = config.request(&ParseOptions::default(), &plan).unwrap();
     assert_eq!(plan.models["fallback_table_model"].model_id, "lynxtsr_splitter");
     assert_eq!(plan.models["fallback_table_model_head"].model_id, "lynxtsr_head");
-    assert_eq!(plan.models["fallback_table_model"].path.as_deref(), Some(Path::new("backup").join("eyes_splitter.onnx").as_path()));
+    assert_eq!(plan.models["fallback_table_model"].path.as_deref(), Some(Path::new("backup").join("lynxtsr_eyes_splitter.onnx").as_path()));
     assert!(plan.warmup_roles(&request).contains(&"fallback_table_model_head"));
     assert!(!plan.warmup_roles(&request).contains(&"table_model_head"));
 }

@@ -23,10 +23,13 @@ jobs:
       - name: Display Python version
         run: python -c "import sys; print(sys.version)"
 
+      - name: Verify the published default formula model
+        run: python scripts/release/check_rapidformula.py
+
       - name: Unit testings
         run: |
           pip install .[test]
-          pytest tests/unittest/test_e2e.py
+          python -m pytest tests/unittest/test_e2e.py tests/test_formula_unified.py tests/test_rapidformula_cuda.py tests/release/test_rapidformula_delivery.py
 
   build-wheels:
     strategy:
@@ -47,6 +50,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install build wheel twine
 
+      - uses: Jimver/cuda-toolkit@v0.2.24
+        with:
+          cuda: '12.6.3'
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - name: Build RapidFormula-M CUDA decoder
+        run: python scripts/release/build_rapidformula_cuda.py
+
       - name: Build wheel
         run: |
           python -m build --wheel --outdir raw-dist
@@ -59,7 +70,7 @@ jobs:
           # CUDA/cuDNN are supplied by the GPU environment and preloaded by
           # onnx_ops/native.py. Do not bundle or rename NVIDIA runtime libraries.
           # auditwheel validates the bundled plugin's GLIBC/GLIBCXX requirements.
-          auditwheel repair raw-dist/*.whl --plat manylinux_2_34_x86_64 --exclude libcudart.so.12 --exclude libcudnn.so.9 --wheel-dir dist
+          auditwheel repair raw-dist/*.whl --plat manylinux_2_34_x86_64 --exclude libcudart.so.12 --exclude libcudnn.so.9 --exclude libcublas.so.12 --wheel-dir dist
 
       - name: Collect Windows wheel
         if: runner.os == 'Windows'
@@ -67,6 +78,15 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path dist
           Copy-Item raw-dist/*.whl dist/
+
+      - name: Check native decoder in platform wheel
+        shell: python
+        run: |
+          from pathlib import Path
+          import sys
+          from scripts.release.build_rapidformula_cuda import verify_bundle
+          wheel, = Path('dist').glob('*.whl')
+          verify_bundle(wheel, 'rapid_doc/backend/onnx_ops/lib/', sys.platform == 'win32')
 
       - name: Build portable wheel without CUDA custom ops
         if: runner.os == 'Linux'

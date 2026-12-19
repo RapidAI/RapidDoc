@@ -10,8 +10,8 @@ pub struct Output {
     pub images: Vec<(String, Vec<u8>)>,
     pub formula_pixels: Vec<(String, rapiddoc_core::pillow_resize::Rgb)>,
 }
-struct Crops {
-    page: Pixels,
+struct Crops<'a> {
+    page: &'a Pixels,
     index: u64,
     images: Vec<(String, Vec<u8>)>,
     formula_pixels: Vec<(String, rapiddoc_core::pillow_resize::Rgb)>,
@@ -19,7 +19,7 @@ struct Crops {
     pixels: usize,
     bytes: usize,
 }
-impl Crops {
+impl Crops<'_> {
     fn image(
         &mut self,
         b: [i64; 4],
@@ -233,20 +233,22 @@ pub(crate) fn clipped_inline_formula_retry(
 
 /// 仅规划/导出区域；模型推理执行器必须继续按旧公式→OCR→表格→后处理顺序执行。
 pub fn prepare(request: &Value, png: &[u8]) -> Result<Output, Error> {
-    prepare_impl(request, png, false, false)
+    prepare_impl(request, png, None, false, false)
 }
 /// Production callers consume formula pixels directly. Polygon masks when
 /// expansion is zero still use the original PNG route and masking kernel.
+#[cfg(test)]
 pub(crate) fn prepare_with_formula_pixels(
     request: &Value,
     png: &[u8],
     pixel_table_crop: bool,
 ) -> Result<Output, Error> {
-    prepare_impl(request, png, true, pixel_table_crop)
+    prepare_impl(request, png, None, true, pixel_table_crop)
 }
-fn prepare_impl(
+pub(crate) fn prepare_impl(
     request: &Value,
     png: &[u8],
+    cached: Option<&Pixels>,
     raw_formula: bool,
     pixel_table_crop: bool,
 ) -> Result<Output, Error> {
@@ -265,7 +267,13 @@ fn prepare_impl(
     if dets.len() > rapiddoc_core::resources::limit(1000) {
         return Err(limit());
     }
-    let page = Pixels::decode(png)?;
+    let decoded;
+    let page = if let Some(pixels) = cached {
+        pixels
+    } else {
+        decoded = Pixels::decode(png)?;
+        &decoded
+    };
     if page.channels != 3 {
         return Err(unsupported("模型路由页图仅支持8-bit RGB PNG"));
     }
@@ -384,9 +392,22 @@ mod tests {
         ]}});
         let legacy = prepare(&request, &png).unwrap();
         let pixel = prepare_with_formula_pixels(&request, &png, true).unwrap();
-        assert_eq!(legacy.plan["tables"][0]["useful_list"], json!([0,0,0,5,40,35,40,30]));
-        assert_eq!(pixel.plan["tables"][0]["useful_list"], json!([0,0,3,6,37,34,34,28]));
-        assert_eq!(pixel.plan["tables"][1]["useful_list"], json!([0,0,0,4,40,30,40,26]));
+        let source = Pixels::rendered_rgb(40, 40, vec![255; 40 * 40 * 3]).unwrap();
+        let cached = prepare_impl(&request, &[], Some(&source), true, true).unwrap();
+        assert_eq!(pixel.plan, cached.plan);
+        assert_eq!(pixel.images, cached.images);
+        assert_eq!(
+            legacy.plan["tables"][0]["useful_list"],
+            json!([0, 0, 0, 5, 40, 35, 40, 30])
+        );
+        assert_eq!(
+            pixel.plan["tables"][0]["useful_list"],
+            json!([0, 0, 3, 6, 37, 34, 34, 28])
+        );
+        assert_eq!(
+            pixel.plan["tables"][1]["useful_list"],
+            json!([0, 0, 0, 4, 40, 30, 40, 26])
+        );
     }
 
     #[test]

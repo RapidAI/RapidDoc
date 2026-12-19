@@ -15,12 +15,12 @@ result = engine("input.pdf")
 也可以在现有表格模型配置中加入 `"fallback_model_type": "lynxtsr"`，由现有回退选择器决定何时采用候选。
 指定 `model_dir_or_path` 或 `fallback_model_dir_or_path` 时，传入包含以下两个文件的目录。
 两套引擎都从魔塔 `RapidAI/RapidDoc` 的 `table/lynxtsr/` 自动下载并核对 SHA-256。
-原 Python 缓存到 `$RAPID_MODELS_DIR/lynxtsr/`。Rust SDK 沿用统一模型目录，两个文件直接放在该目录下。
+Python、Rust SDK 和 Docker 默认把两个文件直接放在 `RAPID_MODELS_DIR` 根目录，与版面和公式模型同级。已有的 `eyes_splitter.onnx` 和 `head.onnx` 可保留在根目录或旧的 `lynxtsr/` 子目录，校验通过后直接复用。
 
 | 文件 | SHA-256 |
 | --- | --- |
-| `eyes_splitter.onnx` | `49fce9ac7aed286352c6590e5e3fd954039b309ada764f92d6a0c49566402198` |
-| `head.onnx` | `f1e88cd6255c7083ce0a49fbd0210949686a0be921984e21e5507d9b114103bb` |
+| `lynxtsr_eyes_splitter.onnx` | `49fce9ac7aed286352c6590e5e3fd954039b309ada764f92d6a0c49566402198` |
+| `lynxtsr_head.onnx` | `f1e88cd6255c7083ce0a49fbd0210949686a0be921984e21e5507d9b114103bb` |
 
 CPU 和 CUDA 共用这两个模型。两个 ORT 会话都在同一 CUDA 设备时，合并头通过 I/O Binding 读取 splitter 的显存特征。
 

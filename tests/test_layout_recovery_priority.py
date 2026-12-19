@@ -1,14 +1,76 @@
 import pytest
+import numpy as np
+
+from rapid_doc.utils.enum_class import CategoryId, ContentType
+from rapid_doc.utils.span_pre_proc import (
+    remove_overlaps_low_confidence_spans,
+    remove_overlaps_min_spans,
+)
 
 from rapid_doc.backend.pipeline.analyze_utils import _native_row_gaps, _without_native_rows
 from rapid_doc.backend.pipeline.layout_recovery import _conflicts_with_recognized, _native_lines
 from rapid_doc.backend.pipeline.layout_recovery import (
     _attach_recovered_row_fragments, _between_layout_blocks, _has_foreground_ink,
-    _prose_media, _poly, recover_unread_body_lines,
+    _prose_media, _poly, filter_table_captions, recover_unread_body_lines, split_native_columns,
 )
 from rapid_doc.backend.utils.utils import filter_overlap_boxes
 from rapid_doc.utils.span_block_fix import fill_spans_in_blocks
-import numpy as np
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("content,keep", [("Oil price", True), ("Total sales", False), ("", False)])
+def test_table_caption_checked_after_native_fill(reverse, content, keep):
+    media = dict(type="table", bbox=[0, 20, 100, 100],
+                 html="<table><tr><td>Total</td><td>sales</td></tr></table>")
+    title = dict(type="text", bbox=[10, 20, 90, 29], original_label="table_title",
+                 original_order=2, content="")
+    block = [5, 16, 96, 30, None, None, None, "text", None, None, "table_title", 2]
+    checks = {}
+    spans = [title, media] if reverse else [media, title]
+    kept, dropped = remove_overlaps_min_spans(spans, blocks=[block], table_checks=checks)
+    assert not dropped
+    title["content"] = content
+    assert filter_table_captions(kept, checks) == (spans if keep else [media])
+
+
+@pytest.mark.parametrize("top,order,keep", [(90, 2, True), (90, 3, False), (50, 2, False)])
+def test_image_edge_requires_matching_owner(top, order, keep):
+    image = dict(type="image", bbox=[0, 20, 100, 100])
+    text = dict(type="text", bbox=[10, top, 90, top + 9], original_label="vision_footnote",
+                original_order=2, content="")
+    block = [5, top, 96, 104, None, None, None, "text", None, None, "vision_footnote", order]
+    kept, _ = remove_overlaps_min_spans([image, text], blocks=[block])
+    assert (text in kept) == keep
+
+
+def _column_page(xs, rotation=0):
+    chars = [dict(char=c, bbox=[x, 0, x + 5, 10], char_idx=i)
+             for i, (c, x) in enumerate(zip("AB 中 文", xs))]
+    box = [0, 0, xs[-1] + 5, 10]
+    span = dict(chars=chars, bbox=box, text="AB 中 文", font={"size": 10})
+    line = dict(spans=[span], bbox=box, rotation=rotation)
+    return {"blocks": [{"lines": [line]}]}
+
+
+def test_native_columns_preserve_internal_spaces_and_indices():
+    page = _column_page([0, 5, 56, 65, 70, 75])
+    layout = [dict(category_id=1, poly=_poly(b)) for b in
+              ([0, 0, 24, 20], [126, 0, 164, 20])]
+    split_native_columns(page, layout, 2)
+    split_native_columns(page, layout, 2)
+    assert list(_native_lines(page, 1)) == [((0, 0, 10, 10), "AB"), ((65, 0, 80, 10), "中 文")]
+    right = page["blocks"][0]["lines"][1]["spans"][0]
+    assert (right["char_start_idx"], right["char_end_idx"]) == (3, 5)
+    assert right["font"]["size"] == 10
+
+
+@pytest.mark.parametrize("rotation,gap,category", [(90, 60, 1), (0, 60, 5), (0, 14, 1)])
+def test_native_columns_skip_rotated_table_and_narrow_gap(rotation, gap, category):
+    page = _column_page([0, 5, gap, gap+10, gap+15, gap+20], rotation)
+    layout = [dict(category_id=1, poly=_poly([0, 0, 12, 10])),
+              dict(category_id=category, poly=_poly([gap+8, 0, gap+30, 10]))]
+    split_native_columns(page, layout, 1)
+    assert len(page["blocks"][0]["lines"]) == 1
 
 
 @pytest.mark.parametrize("reverse", [False, True])
@@ -130,11 +192,6 @@ def test_pale_bleed_through_is_not_foreground_but_gray_text_is():
     image[:] = 60
     image[5:15, 10:40] = 240
     assert _has_foreground_ink(image, (0, 0, 100, 20))
-from rapid_doc.utils.enum_class import CategoryId, ContentType
-from rapid_doc.utils.span_pre_proc import (
-    remove_overlaps_low_confidence_spans,
-    remove_overlaps_min_spans,
-)
 
 
 def test_scanned_prose_only_releases_weak_unstructured_media():

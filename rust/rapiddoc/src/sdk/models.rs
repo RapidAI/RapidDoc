@@ -177,10 +177,11 @@ impl ModelPlan {
         ) {
             return Err(unsupported(format!("Unsupported layout model: {layout}")));
         }
-        let formula = text(f, "model_type", "pp_formulanet_plus_m");
+        let formula = text(f, "model_type", "rapid_formula_m");
         if !matches!(
             formula,
             "pp_formulanet_plus_s" | "pp_formulanet_plus_m" | "pp_formulanet_plus_l"
+                | "rapid_formula_m"
         ) {
             return Err(unsupported(format!("Unsupported formula model: {formula}")));
         }
@@ -266,7 +267,7 @@ impl ModelPlan {
             }
             let m = models.get_mut("formula_model").unwrap();
             m.path = option_path(f, "model_dir_or_path");
-            if formula != "pp_formulanet_plus_m" {
+            if f.get("model_type").is_some_and(Value::is_string) {
                 m.model_id = formula.into();
             }
             models.get_mut("detector").unwrap().path = option_path(o, "Det.model_path");
@@ -322,13 +323,25 @@ impl ModelPlan {
             if variant != Some("lynxtsr") {
                 continue;
             }
+            let model_path = |old: &str| {
+                directory.as_ref().map(|dir| {
+                    let new = dir.join(format!("lynxtsr_{old}"));
+                    if new.is_file() {
+                        return new;
+                    }
+                    [dir.join(old), dir.join("lynxtsr").join(old)]
+                        .into_iter()
+                        .find(|p| p.is_file())
+                        .unwrap_or(new)
+                })
+            };
             let splitter = models.get_mut(role).unwrap();
             splitter.model_id = "lynxtsr_splitter".into();
-            splitter.path = directory.as_ref().map(|dir| dir.join("eyes_splitter.onnx"));
+            splitter.path = model_path("eyes_splitter.onnx");
             splitter.optimize = false;
             let mut head = splitter.clone();
             head.model_id = "lynxtsr_head".into();
-            head.path = directory.map(|dir| dir.join("head.onnx"));
+            head.path = model_path("head.onnx");
             models.insert(format!("{role}_head"), head);
         }
         Ok(Self {
@@ -526,7 +539,17 @@ impl ModelSelection {
         } else {
             self.optimization(&resolved.sha256)?
         };
-        let operator_libraries = if matches!(
+        let operator_libraries = if self.role == "formula" && optimization.is_none()
+            && matches!(self.device.as_str(), "cuda" | "auto")
+        {
+            // The CUDA decoder ships beside the operator library. RapidFormula-M uses
+            // its own sessions and does not register this as an ONNX op.
+            resources
+                .locate(Resource::Operators)
+                .ok()
+                .into_iter()
+                .collect()
+        } else if matches!(
             optimization,
             Some(
                 rapiddoc_inference::onnx::Optimization::OcrDetection
@@ -582,7 +605,12 @@ impl ModelSelection {
             return Ok(None);
         }
         let catalog = Catalog::bundled().map_err(store_error)?;
-        let original_id = if self.role == "layout" { "pp_doclayoutv3" } else { &self.role };
+        // The original CUDA graph rewrite is tied to Plus-M, independent of the default.
+        let original_id = match self.role.as_str() {
+            "layout" => "pp_doclayoutv3",
+            "formula" => "pp_formulanet_plus_m",
+            role => role,
+        };
         let (canonical, original) = catalog.model(original_id).map_err(store_error)?;
         if sha != original.sha256 && catalog.graph_id(sha) != Some(canonical) {
             return Ok(None);
@@ -597,5 +625,26 @@ impl ModelSelection {
             "formula" => Some(O::Formula),
             _ => None,
         })
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn rapidformula_default_and_original_cuda_rewrite_are_independent() {
+    let catalog = Catalog::bundled().unwrap();
+    for (choice, expected) in [
+        (None, "rapid_formula_m"),
+        (Some("rapid_formula_m"), "rapid_formula_m"),
+        (Some("pp_formulanet_plus_m"), "pp_formulanet_plus_m"),
+    ] {
+        let config = choice.map_or_else(Config::default, |id| Config::default().formula_model(id));
+        let plan = config.model_plan().unwrap();
+        let selection = &plan.models["formula_model"];
+        let (id, model) = catalog.model(&selection.model_id).unwrap();
+        assert_eq!(id, expected);
+        assert_eq!(
+            selection.cuda_optimization(&model.sha256).unwrap().is_some(),
+            expected == "pp_formulanet_plus_m"
+        );
     }
 }

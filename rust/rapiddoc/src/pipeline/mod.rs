@@ -14,7 +14,8 @@ mod export;
 mod native_formula_number;
 mod ocr;
 mod orientation;
-mod recovery;
+mod columns;
+pub(crate) mod recovery;
 mod seals;
 mod table_fallback;
 mod table_evidence;
@@ -190,6 +191,7 @@ pub(super) struct Page {
     native_text: bool,
     facts: Value,
     image: rapiddoc_pdf::render::RenderedPage,
+    rendered_pixels: Option<crate::legacy_page::assets::Pixels>,
     original_image: Option<rapiddoc_pdf::render::RenderedPage>,
     orientation_label: Option<String>,
     layout_rotated: bool,
@@ -448,9 +450,14 @@ impl Engine {
             return Err(error("Invalid PDF pipeline options"));
         }
         let mut timings = Timings::default();
+        let profiling = std::env::var("RAPIDDOC_PROFILE").as_deref() == Ok("1");
+        let pipeline_start = std::time::Instant::now();
         let initialization_base = self.models.initialization_time();
         let limits = Limits::pdf_host();
         let count = rapiddoc_pdf::page_count(library, data, None, &limits)?;
+        if profiling {
+            timings.add("pdf_open", pipeline_start, 1);
+        }
         if mappings.is_some_and(|items| {
             items.len() != count
                 || items
@@ -493,18 +500,30 @@ impl Engine {
         let mut text_routes = vec![];
         for first in (range.start..range.end).step_by(r.window) {
             let batch_base = timings.clone();
+            // Bound the extra live memory across the entire page window.
+            let mut rgb_budget = 48_000_000usize;
+            let classify_start = std::time::Instant::now();
             let last = range.end.min(first + r.window);
             // Keep the existing window classification for inputs without pagination metadata.
             let (batch_native_text, page_modes) = match (r.auto_classify, mappings) {
                 (true, Some(items)) => (
                     r.native_text,
                     Some(classify_prepared_pages(
-                        library, data, &items[first..last], progress,
+                        library,
+                        data,
+                        &items[first..last],
+                        progress,
                     )?),
                 ),
-                (true, None) => (classify_native_text(library, data, first, last, progress)?, None),
+                (true, None) => (
+                    classify_native_text(library, data, first, last, progress)?,
+                    None,
+                ),
                 (false, _) => (r.native_text, None),
             };
+            if profiling {
+                timings.add("pdf_classification", classify_start, last - first);
+            }
             let batch_mode = if let Some(modes) = &page_modes {
                 match modes.iter().filter(|&&native| native).count() {
                     0 => "ocr",
@@ -597,10 +616,19 @@ impl Engine {
                 let mut facts = value(&rapiddoc_pdf::legacy_chars::read_page(
                     library, data, index, None, true, &limits,
                 )?)?;
-                let (mut rendered, mut pixels) =
-                    rapiddoc_pdf::render::render_model_page_with_pixels(
-                        library, data, index, r.dpi, 16_000_000, None, &limits,
-                    )?;
+                if profiling {
+                    timings.add("pdf_chars", phase_started, 1);
+                }
+                let (mut rendered, mut pixels) = rapiddoc_pdf::render::render_pipeline_page(
+                    library,
+                    data,
+                    index,
+                    r.dpi,
+                    16_000_000,
+                    None,
+                    &limits,
+                    last - first == 1,
+                )?;
                 timings.add("render", phase_started, 1);
                 let mut original_image = None;
                 let mut orientation_label = None;
@@ -679,7 +707,22 @@ impl Engine {
                     resolve,
                     &mut correction,
                 )?;
-                drop(pixels);
+                // A layout correction or orientation restore swaps the page bitmap.
+                // Keep using its PNG in those cases, and for windows over budget.
+                let rendered_pixels = if correction.is_none()
+                    && original_image.is_none()
+                    && pixels.len() <= rgb_budget
+                    && rendered.png.len() <= rapiddoc_core::resources::limit(64_000_000)
+                {
+                    rgb_budget -= pixels.len();
+                    Some(crate::legacy_page::assets::Pixels::rendered_rgb(
+                        rendered.width,
+                        rendered.height,
+                        pixels,
+                    )?)
+                } else {
+                    None
+                };
                 let layout_rotated = correction.is_some();
                 if let Some((image, turns)) = correction {
                     let size = facts["size"]
@@ -712,6 +755,11 @@ impl Engine {
                 let rule_layout = route
                     .as_ref()
                     .is_some_and(|route| route["method"] == "native");
+                if native_text && !rule_layout && !layout_rotated && r.use_det_mode != "ocr"
+                    && !matches!(orientation_label.as_deref(), Some("90" | "180" | "270"))
+                {
+                    columns::separate(&mut facts, &model, rendered.scale);
+                }
                 if let Some(mut route) = route {
                     route["page_index"] = json!(index);
                     layout_routes.push(route);
@@ -731,6 +779,7 @@ impl Engine {
                     native_text,
                     facts,
                     image: rendered,
+                    rendered_pixels,
                     original_image,
                     orientation_label,
                     layout_rotated,
@@ -781,9 +830,11 @@ impl Engine {
                 for page in group.iter_mut() {
                     let index = page.index;
                     let phase_started = std::time::Instant::now();
-                    let mut crop = crate::legacy_model::crops::prepare_with_formula_pixels(
+                    let mut crop = crate::legacy_model::crops::prepare_impl(
                         &json!({"model":page.plan["model"],"page_index":index,"formula_bbox_expand_px":2}),
                         &page.image.png,
+                        page.rendered_pixels.as_ref(),
+                        true,
                         r.table_variant == "lynxtsr",
                     )?;
                     rapiddoc_inference::crop_mask::apply(&crop.plan, &mut crop.images, 2)?;
@@ -1062,6 +1113,7 @@ impl Engine {
                         )?;
                     }
                 }
+                let recovery_start = std::time::Instant::now();
                 let rotated = matches!(
                     page.orientation_label.as_deref(),
                     Some("90" | "180" | "270")
@@ -1098,6 +1150,9 @@ impl Engine {
                         page.image.height as f64,
                     );
                 }
+                if profiling {
+                    timings.add("text_recovery", recovery_start, 1);
+                }
                 let phase_started = std::time::Instant::now();
                 progress(Progress {
                     completed: None,
@@ -1126,9 +1181,10 @@ impl Engine {
                 if page.native_text {
                     q["native_page"] = page.facts.clone();
                 }
-                let output = crate::legacy_page::assets::assemble_with_table_images(
+                let output = crate::legacy_page::assets::assemble_rendered(
                     &q,
                     &page.image.png,
+                    page.rendered_pixels.as_ref(),
                     &originals,
                     extract_original_image,
                     r.extract_original_image_iou_thresh,
@@ -1189,6 +1245,9 @@ impl Engine {
         let initialized = self.models.initialization_time() - initialization_base;
         if !initialized.is_zero() {
             timings.0.insert("model_initialization", (initialized, 1));
+        }
+        if profiling {
+            timings.add("pipeline_total", pipeline_start, range.len());
         }
         for row in timings.rows() {
             progress(Progress {

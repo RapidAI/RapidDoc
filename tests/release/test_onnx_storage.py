@@ -84,6 +84,40 @@ def test_mixed_policy_keeps_sensitive_tensors():
         assert not narrow(numpy_helper.from_array(values[:8], converted), PREFIXES[key])
 
 
+@pytest.mark.parametrize("axis", [0, 1])
+def test_formula_vocab_preserves_shape_and_token_scales(axis):
+    onnx = pytest.importorskip("onnx")
+    np = pytest.importorskip("numpy")
+    from onnx.reference import ReferenceEvaluator
+    from scripts.bench.onnx_storage_candidate import pack_vocab
+
+    rows = np.array([[0.12345, 2], [0, 0], [-127, 35], [0.5, -0.031]], dtype=np.float32)
+    weights = rows if axis == 0 else rows.T
+    output = onnx.helper.make_tensor_value_info("w", onnx.TensorProto.FLOAT, weights.shape)
+    graph = onnx.helper.make_graph([], "vocab", [], [output])
+    graph.node.extend(pack_vocab(graph, "w", weights, axis, keep=1))
+    model = onnx.helper.make_model(graph)
+    onnx.checker.check_model(model)
+    result, = ReferenceEvaluator(model).run(None, {})
+    assert result.shape == weights.shape
+    restored = result if axis == 0 else result.T
+    np.testing.assert_array_equal(restored[0], rows[0].astype(np.float16))
+    np.testing.assert_array_equal(restored[1:3], rows[1:3])
+    np.testing.assert_allclose(restored[3], rows[3], atol=0.5 / 254)
+
+
+def test_formula_vocab_rejects_unknown_source(tmp_path):
+    pytest.importorskip("onnx")
+    from scripts.bench.onnx_storage_candidate import save_candidate
+
+    source = tmp_path / "unknown.onnx"
+    source.write_bytes(b"other model")
+    output = tmp_path / "candidate.onnx"
+    with pytest.raises(ValueError, match="FormulaNet"):
+        save_candidate(source, output, formula_vocab=True)
+    assert not output.exists()
+
+
 def test_export_requires_matching_pages(tmp_path, monkeypatch):
     for name in ("pp_formulanet_plus_m.onnx", "pp_doclayoutv4.onnx"):
         (tmp_path / name).touch()

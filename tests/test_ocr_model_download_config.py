@@ -31,7 +31,7 @@ def test_default_downloads(downloader, monkeypatch, tmp_path, device):
 
     monkeypatch.setattr(downloader.DownloadFile, "_should_skip_download", staticmethod(cached))
     assert downloader.download_pipeline_models()
-    expected = {"lynxtsr/eyes_splitter.onnx", "lynxtsr/head.onnx", "pp_formulanet_plus_m.onnx"}
+    expected = {"lynxtsr_eyes_splitter.onnx", "lynxtsr_head.onnx", "rapid_formula_m.onnx"}
     if device != "npu:0":
         expected.add("pp_doclayoutv4.onnx")
     if device in ("npu:0", "all"):
@@ -40,7 +40,32 @@ def test_default_downloads(downloader, monkeypatch, tmp_path, device):
 
 
 @pytest.mark.parametrize("subdir", ["", "lynxtsr"])
-def test_lynxtsr_local_cache(tmp_path, monkeypatch, subdir):
+def test_lynxtsr_prefetch_reuses_verified_legacy_files(downloader, monkeypatch, tmp_path, subdir):
+    import hashlib
+    from types import SimpleNamespace
+    from omegaconf import OmegaConf
+
+    directory = tmp_path / subdir
+    directory.mkdir(exist_ok=True)
+    hashes = {}
+    for old in ("eyes_splitter.onnx", "head.onnx"):
+        (directory / old).write_bytes(old.encode())
+        hashes["lynxtsr_" + old] = hashlib.sha256(old.encode()).hexdigest()
+    config = OmegaConf.create({"lynxtsr": {"model_dir_or_path": "https://example.test/lynxtsr",
+                                          "cache_subdir": ".", "SHA256": hashes}})
+    monkeypatch.setattr(downloader, "read_yaml", lambda _: config)
+    requested = []
+    monkeypatch.setattr(downloader.DownloadFile, "run", lambda request: requested.append(request.save_path))
+    package = SimpleNamespace(__file__=__file__)
+    downloader.default_download(tmp_path, None, package)
+    assert requested == []
+    (directory / "head.onnx").write_bytes(b"unrelated")
+    downloader.default_download(tmp_path, None, package)
+    assert requested == [tmp_path / "lynxtsr_head.onnx"]
+
+
+@pytest.mark.parametrize("subdir,prefix", [("", "lynxtsr_"), ("", ""), ("lynxtsr", "")])
+def test_lynxtsr_local_cache(tmp_path, monkeypatch, subdir, prefix):
     import hashlib
     from rapid_doc.model.table.rapid_table_self.model_processor.main import DownloadFile, ModelProcessor, ModelType
 
@@ -48,11 +73,11 @@ def test_lynxtsr_local_cache(tmp_path, monkeypatch, subdir):
     directory.mkdir(exist_ok=True)
     hashes = {}
     for name in ("head.onnx", "eyes_splitter.onnx"):
-        (directory / name).write_bytes(name.encode())
-        hashes[name] = hashlib.sha256(name.encode()).hexdigest()
+        (directory / (prefix + name)).write_bytes(name.encode())
+        hashes["lynxtsr_" + name] = hashlib.sha256(name.encode()).hexdigest()
     monkeypatch.setattr(ModelProcessor, "DEFAULT_MODEL_DIR", tmp_path)
     monkeypatch.setattr(ModelProcessor, "model_map", {"lynxtsr": {
-        "model_dir_or_path": "https://example.test/lynxtsr", "SHA256": hashes}})
+        "model_dir_or_path": "https://example.test/lynxtsr", "cache_subdir": ".", "SHA256": hashes}})
     monkeypatch.setattr(DownloadFile, "run", lambda _: pytest.fail("unexpected download"))
     paths = ModelProcessor.get_model_path(ModelType.LYNXTSR)
-    assert paths == {Path(n).stem: str(directory / n) for n in hashes}
+    assert paths == {key: str(directory / f"{prefix}{key}.onnx") for key in ("head", "eyes_splitter")}

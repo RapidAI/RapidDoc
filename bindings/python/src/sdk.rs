@@ -248,8 +248,16 @@ impl DocumentEngine {
                     if let Some(data) = data {
                         let document =
                             engine.parse_with_host(&data, &options, &mut report, &mut prepare)?;
+                        let started = std::time::Instant::now();
+                        let metadata = serialize(&document)?;
+                        if std::env::var("RAPIDDOC_PROFILE").as_deref() == Ok("1") {
+                            eprintln!(
+                                "RAPIDDOC_PROFILE binding_serialize {}",
+                                started.elapsed().as_secs_f64()
+                            );
+                        }
                         Ok(RunOutput::Document(
-                            serialize(&document)?,
+                            metadata,
                             document.images,
                             document.drawings,
                         ))

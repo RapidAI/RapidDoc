@@ -12,16 +12,16 @@ from rapid_doc.backend.utils.html_image_utils import replace_inline_base64_img_s
 from rapid_doc.backend.utils.utils import cross_page_table_merge
 from rapid_doc.model.custom import CustomBaseModel
 from rapid_doc.utils.char_utils import full_to_half
-from rapid_doc.utils.config_reader import get_device, get_formula_enable
+from rapid_doc.utils.config_reader import get_formula_enable
 from rapid_doc.backend.pipeline.model_init import AtomModelSingleton
 from rapid_doc.backend.pipeline.para_split import para_split
 from rapid_doc.backend.pipeline.page_orientation import upright_page, restore_page_coordinates
 from rapid_doc.utils.block_pre_proc import prepare_block_bboxes, process_groups
 from rapid_doc.utils.block_sort import sort_blocks_by_bbox
-from rapid_doc.utils.cut_image import cut_image_and_table
+from rapid_doc.utils.cut_image import cut_image_batch
 from rapid_doc.utils.enum_class import BlockType, CategoryId, ContentType
-from rapid_doc.utils.model_utils import clean_memory
 from rapid_doc.backend.pipeline.pipeline_magic_model import MagicModel
+from rapid_doc.backend.pipeline.layout_recovery import filter_table_captions
 from rapid_doc.utils.ocr_utils import OcrConfidence
 from rapid_doc.utils.pdf_image_tools import save_table_fill_image
 from rapid_doc.utils.span_block_fix import fill_spans_in_blocks, fix_discarded_block, fix_block_spans
@@ -63,7 +63,7 @@ def page_model_info_to_page_info(
     """
     scale = image_dict["scale"]
     page_pil_img = image_dict["img_pil"]
-    page_img_md5 = bytes_md5(page_pil_img.tobytes())
+    page_img_md5 = None
     page_w, page_h = map(int, page_dict['size'])
 
     # 原生表格的单元格图片与普通 PDF 图片使用同一输出目录。
@@ -87,11 +87,12 @@ def page_model_info_to_page_info(
     extract_original_image_iou_thresh = image_config.get("extract_original_image_iou_thresh", 0.9) if image_config else 0.9
     
     # 保存表格里的图片
-    save_table_fill_image(
-        page_model_info['layout_dets'],
-        page_dict.get('table_fill_image_list', []),
-        page_img_md5, page_index, image_writer
-    )
+    if image_writer and page_dict.get('table_fill_image_list'):
+        page_img_md5 = bytes_md5(page_pil_img.tobytes())
+        save_table_fill_image(
+            page_model_info['layout_dets'], page_dict['table_fill_image_list'],
+            page_img_md5, page_index, image_writer
+        )
     
     # 获取各类区块信息
     discarded_blocks = magic_model.get_discarded()
@@ -159,7 +160,10 @@ def page_model_info_to_page_info(
     # 过滤 spans
     spans = remove_outside_spans(spans, all_bboxes, all_discarded_blocks)
     spans, _ = remove_overlaps_low_confidence_spans(spans)
-    spans, _ = remove_overlaps_min_spans(spans, blocks=all_bboxes, page_area=page_w * page_h)
+    table_checks = {}
+    spans, _ = remove_overlaps_min_spans(
+        spans, blocks=all_bboxes, page_area=page_w * page_h, table_checks=table_checks
+    )
     
     # 根据 OCR 模式处理 spans
     if use_vl_ocr:
@@ -171,6 +175,7 @@ def page_model_info_to_page_info(
             page_dict, spans, page_pil_img, scale, all_bboxes, all_discarded_blocks
         )
     
+    spans = filter_table_captions(spans, table_checks)
     # 处理 discarded blocks
     discarded_block_with_spans, spans = fill_spans_in_blocks(all_discarded_blocks, spans, 0.4)
     fix_discarded_blocks = fix_discarded_block(discarded_block_with_spans)
@@ -180,13 +185,16 @@ def page_model_info_to_page_info(
         return None
     
     # 对 image/table/interline_equation 截图
-    for span in spans:
-        if span['type'] in [ContentType.IMAGE, ContentType.TABLE, ContentType.INTERLINE_EQUATION]:
-            span = cut_image_and_table(
-                span, page_dict['ori_image_list'],
-                extract_original_image, extract_original_image_iou_thresh,
-                page_pil_img, page_img_md5, page_index, image_writer, scale=scale
-            )
+    crops = [s for s in spans if s['type'] in (
+        ContentType.IMAGE, ContentType.TABLE, ContentType.INTERLINE_EQUATION)]
+    if crops:
+        if image_writer and page_img_md5 is None:
+            page_img_md5 = bytes_md5(page_pil_img.tobytes())
+        cut_image_batch(
+            crops, page_dict['ori_image_list'], extract_original_image,
+            extract_original_image_iou_thresh, page_pil_img, page_img_md5,
+            page_index, image_writer, scale,
+        )
     
     # span 填充进 block
     block_with_spans, spans = fill_spans_in_blocks(all_bboxes, spans, 0.5)
@@ -507,9 +515,6 @@ def result_to_middle_json(
     for page_index, (original_size, turns) in rotated_pages.items():
         restore_page_coordinates(middle_json["pdf_info"][page_index], original_size, turns)
     
-    # 清理内存
-    if os.getenv('MINERU_DONOT_CLEAN_MEM') is None:
-        clean_memory(get_device())
     
     return middle_json
 

@@ -276,9 +276,10 @@ impl Engine {
             .ok_or_else(|| error("Invalid crop plan"))?
             .extend(prepared.plan.as_object().unwrap().clone());
         let mut pixels: BTreeMap<_, _> = prepared.pixels.into_iter().collect();
-        let mut detections = vec![];
         let started = std::time::Instant::now();
-        for task in array(&page.plan["detect"])? {
+        let tasks = array(&page.plan["detect"])?;
+        let mut inputs = Vec::with_capacity(tasks.len());
+        for task in tasks {
             let key = task["source"]
                 .as_str()
                 .ok_or_else(|| error("Invalid detection source"))?;
@@ -294,11 +295,24 @@ impl Engine {
                     &json!({"width":rgb.w,"height":rgb.h,"task":task}),
                 )?;
             }
-            let values = self
-                .models
-                .with_lazy("detector", resolve, |model| model.detect_model_rgb(rgb))?;
-            detections.push(wire(&values.iter().map(|d| d.points).collect::<Vec<_>>())?);
-            super::parity_trace(&format!("{key}-boxes.json"), detections.last().unwrap())?;
+            inputs.push(rgb);
+        }
+        let outputs = if inputs.is_empty() {
+            vec![]
+        } else {
+            self.models.with_lazy("detector", resolve, |model| {
+                model.detect_body_regions(inputs)
+            })?
+        };
+        if outputs.len() != tasks.len() {
+            return Err(error("Detector output count mismatch"));
+        }
+        let mut detections = Vec::with_capacity(tasks.len());
+        for (task, values) in tasks.iter().zip(outputs) {
+            let key = task["source"].as_str().ok_or_else(|| error("Invalid detection source"))?;
+            let boxes = wire(&values.iter().map(|d| d.points).collect::<Vec<_>>())?;
+            super::parity_trace(&format!("{key}-boxes.json"), &boxes)?;
+            detections.push(boxes);
         }
         timings.add("ocr_detector_execution", started, detections.len());
         let started = std::time::Instant::now();

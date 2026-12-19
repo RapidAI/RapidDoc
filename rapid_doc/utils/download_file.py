@@ -1,5 +1,6 @@
 import os
 import sys
+from uuid import uuid4
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,9 +21,9 @@ class DownloadFileInput:
 
 # OCR and orientation models ship in the wheel. Other backends are opt-in.
 SHARED_MODELS = [
-    "pp_formulanet_plus_m.onnx",
-    "lynxtsr/eyes_splitter.onnx",
-    "lynxtsr/head.onnx",
+    "rapid_formula_m.onnx",
+    "lynxtsr/lynxtsr_eyes_splitter.onnx",
+    "lynxtsr/lynxtsr_head.onnx",
 ]
 CPU_MODEL = ["pp_doclayoutv4.onnx", *SHARED_MODELS]
 GPU_MODEL = CPU_MODEL
@@ -30,7 +31,7 @@ NPU_MODEL = ["doclayout_yolo_docstructbench_imgsz1024.onnx", *SHARED_MODELS]
 
 
 class DownloadFile:
-    BLOCK_SIZE = 1024  # 1 KiB
+    BLOCK_SIZE = 64 * 1024
     REQUEST_TIMEOUT = 60
 
     @classmethod
@@ -53,8 +54,17 @@ class DownloadFile:
         if cls._should_skip_download(save_path, input_params.sha256):
             return
 
-        response = cls._make_http_request(input_params.file_url)
-        cls._save_response_with_progress(response, save_path)
+        # Publish only a complete, verified file. Each concurrent caller owns its temp file.
+        with cls._make_http_request(input_params.file_url) as response:
+            partial = save_path.with_name(f".{save_path.name}.{uuid4().hex}.part")
+            try:
+                cls._save_response_with_progress(response, partial)
+                if input_params.sha256 and not cls.check_file_sha256(partial, input_params.sha256):
+                    raise DownloadFileException(f"SHA-256 mismatch for {save_path.name}")
+                partial.replace(save_path)
+                logger.info("Successfully saved to: {}", save_path)
+            finally:
+                partial.unlink(missing_ok=True)
 
     @staticmethod
     def _ensure_parent_dir_exists(path: Path):
@@ -102,12 +112,11 @@ class DownloadFile:
             unit_scale=True,
             disable=not cls.check_is_atty(),
         ) as progress_bar:
-            with open(save_path, "wb") as output_file:
+            with open(save_path, "xb") as output_file:
                 for chunk in response.iter_content(chunk_size=cls.BLOCK_SIZE):
                     progress_bar.update(len(chunk))
                     output_file.write(chunk)
 
-        logger.info("Successfully saved to: {}", save_path)
 
     @staticmethod
     def check_file_sha256(file_path: Union[str, Path], gt_sha256: str) -> bool:

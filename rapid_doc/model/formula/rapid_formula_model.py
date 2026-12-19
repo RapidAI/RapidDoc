@@ -5,7 +5,7 @@ from rapid_doc.utils.config_reader import get_device
 
 class RapidFormulaModel(object):
     def __init__(self, formula_config=None):
-        cfg = RapidFormulaInput(model_type=ModelType.PP_FORMULANET_PLUS_M, engine_type=EngineType.ONNXRUNTIME)
+        cfg = RapidFormulaInput()
         device = get_device()
         if device.startswith('cuda'):
             device_id = int(device.split(':')[1]) if ':' in device else 0  # GPU 编号

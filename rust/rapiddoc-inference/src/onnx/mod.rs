@@ -1,4 +1,5 @@
 //! Process-local ONNX optimization. No generated model files or disk cache.
+pub(crate) mod rapidformula;
 mod partition;
 pub(crate) use partition::formula_split;
 mod proto;

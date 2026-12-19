@@ -8,7 +8,7 @@ from tqdm import tqdm
 from .inference_engine.base import get_engine
 from .model_handler import ModelHandler, ModelProcessor
 from .utils.load_image import LoadImage
-from .utils.typings import ModelType, RapidFormulaInput, RapidFormulaOutput
+from .utils.typings import EngineType, ModelType, RapidFormulaInput, RapidFormulaOutput
 from .utils.utils import is_url
 
 
@@ -17,6 +17,10 @@ class RapidFormula:
         if cfg is None:
             cfg = RapidFormulaInput()
 
+        cfg.engine_type = EngineType(cfg.engine_type)
+        cfg.model_type = ModelType(cfg.model_type)
+        if cfg.engine_type == EngineType.TORCH and cfg.model_type == ModelType.RAPID_FORMULA_M:
+            cfg.model_type = ModelType.PP_FORMULANET_PLUS_M
         if not cfg.model_dir_or_path:
             cfg.model_dir_or_path = ModelProcessor.get_model_path(cfg.model_type, cfg.engine_type)
 
@@ -30,13 +34,23 @@ class RapidFormula:
     ) -> List[RapidFormulaOutput]:
         # 先读取所有图片
         img_contents = [self.load_img(img_content) for img_content in img_contents]
-        batch_results = []
+        # A bounded queue lets newly finished CUDA slots take another crop.
+        # Start large crops early and restore the caller's order below.
+        worker = getattr(getattr(self, "session", None), "decoder_worker", None)
+        order = list(range(len(img_contents)))
+        if getattr(worker, "batch_width", 1) in (2, 4, 8) and batch_size > 1:
+            order.sort(key=lambda i: img_contents[i].size, reverse=True)
+        batch_results = [None] * len(order)
         with tqdm(total=len(img_contents), desc="Formula Predict", disable=not tqdm_enable) as pbar:
             # 分批处理
             for i in range(0, len(img_contents), batch_size):
-                batch_imgs = img_contents[i:i + batch_size]
+                indices = order[i:i + batch_size]
+                batch_imgs = [img_contents[j] for j in indices]
                 results = self.model_handler(batch_imgs)
-                batch_results.extend(results)
+                if len(results) != len(indices):
+                    raise RuntimeError("Unexpected formula result count")
+                for j, result in zip(indices, results):
+                    batch_results[j] = result
                 pbar.update(len(batch_imgs))  # 用实际处理的数量更新进度条
         return batch_results
 
@@ -48,7 +62,7 @@ def parse_args(arg_list: Optional[List[str]] = None):
         "-m",
         "--model_type",
         type=str,
-        default=ModelType.PP_FORMULANET_PLUS_S.value,
+        default=ModelType.RAPID_FORMULA_M.value,
         choices=[v.value for v in ModelType],
         help="Support model type",
     )

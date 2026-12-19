@@ -81,7 +81,7 @@ python -m scripts.bench.model_ep cpu --models /path/to/models --runs 5
 
 ## CUDA 变尺寸回归
 
-用同一对会话连续推理 5×6、4×3、9×8、1×1、6×3、5×6 网格，比较 CUDA I/O 绑定与标准 `session.run` 的拆表分数和合并输出。RTX 4090 通过。复现时将 `LYNXTSR_CUDA_MODELS` 指向包含 `eyes_splitter.onnx` 和 `head.onnx` 的目录。
+用同一对会话连续推理 5×6、4×3、9×8、1×1、6×3、5×6 网格，比较 CUDA I/O 绑定与标准 `session.run` 的拆表分数和合并输出。RTX 4090 通过。复现时将 `LYNXTSR_CUDA_MODELS` 指向包含 `lynxtsr_eyes_splitter.onnx` 和 `lynxtsr_head.onnx` 的目录。
 
 在 RTX 4090 上使用相同代码、权重和上述 10 页输入，仅切换 LynxTSR 的 I/O 绑定与标准推理，两轮 Markdown 逐字节一致。与 Windows CPU 的输出比较，7 页逐字节一致，另外 3 页分别出现空格、公式粗体标记和单个汉字差异。两台机器的系统和运行库不同，无法据此将差异归因于显卡。
 

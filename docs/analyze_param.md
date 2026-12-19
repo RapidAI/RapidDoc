@@ -206,7 +206,7 @@ ocr_config = {
 |        参数名        |   说明    |         默认值          |                备注                 |
 |:-----------------:|:-------:|:--------------------:|:---------------------------------:|
 |   custom_model    |  自定义模型  |  |                                   |
-|    model_type     |   模型    | PP_FORMULANET_PLUS_M |                                   |
+|    model_type     |   模型    | RAPID_FORMULA_M |                                   |
 |    engine_type    |  推理引擎   | ONNXRUNTIME |                                   |
 |   formula_level   | 公式识别等级  |          0           | 公式识别等级，默认为0，全识别。1:仅识别行间公式，行内公式不识别 |
 |     batch_num     |  批处理大小  |          1           |                                   |

@@ -19,6 +19,11 @@ os.environ['USE_DOC_ORIENTATION_CLASSIFY'] = 'false'
 from loguru import logger
 from rapid_doc_rust import RapidDoc
 
+if __package__:
+    from .prefetch import prefetched_pdfs
+else:
+    from prefetch import prefetched_pdfs
+
 
 def main():
     files = sorted(p for p in FILES_DIR.iterdir() if p.is_file() and p.suffix.lower() == '.pdf')
@@ -45,17 +50,17 @@ def main():
 
     engine = RapidDoc(parse_method='auto', formula_enable=True)
     started = time.perf_counter()
-    completed = skipped = failed = 0
-    for index, source in enumerate(files, 1):
+    completed = failed = 0
+    pending = [p for p in files if not (OUTPUT_DIR / f'{p.stem}.md').exists()]
+    skipped = len(files) - len(pending)
+    for index, (source, stream, read_s, wait_s) in enumerate(prefetched_pdfs(pending), 1):
         destination = OUTPUT_DIR / f'{source.stem}.md'
-        if destination.exists():
-            skipped += 1
-            logger.info('[{}/{}] Skip {}', index, len(files), source.name)
-            continue
-        logger.info('[{}/{}] Parse {}', index, len(files), source.name)
+        logger.info('[{}/{}] Parse {}', index, len(pending), source.name)
         try:
-            result = engine(source, image_dir_name='images',
+            begin = time.perf_counter()
+            result = engine(stream, image_dir_name='images',
                             f_dump_middle_json=False, f_dump_content_list=False)
+            parsed = time.perf_counter()
             for name, data in result.images.items():
                 if Path(name).name != name or name in ('.', '..'):
                     raise ValueError(f'Invalid image name: {name}')
@@ -68,6 +73,8 @@ def main():
             temporary.write_text(result.markdown, encoding='utf-8')
             temporary.replace(destination)
             completed += 1
+            logger.info('{} prefetch={:.4f}s wait={:.4f}s parse={:.4f}s write={:.4f}s',
+                        source.name, read_s, wait_s, parsed - begin, time.perf_counter() - parsed)
         except Exception as error:
             failed += 1
             with failures_path.open('a', encoding='utf-8') as stream:

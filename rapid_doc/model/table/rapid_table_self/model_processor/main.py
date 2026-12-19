@@ -54,7 +54,10 @@ class ModelProcessor:
             key = Path(file_name).stem
             save_path = save_model_dir / file_name
             if model_type == ModelType.LYNXTSR:
-                for candidate in (save_path, cls.DEFAULT_MODEL_DIR / file_name):
+                key = key.removeprefix("lynxtsr_")
+                old = f"{key}.onnx"
+                root = cls.DEFAULT_MODEL_DIR
+                for candidate in (save_path, root / old, root / "lynxtsr" / old):
                     if candidate.is_file() and DownloadFile.check_file_sha256(candidate, sha256):
                         results[key] = str(candidate)
                         break

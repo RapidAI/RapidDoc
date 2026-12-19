@@ -67,6 +67,24 @@ python scripts/migration/windows_ort_bundle.py --accelerator webgpu --ort-direct
 模型清单位于 `rust/rapiddoc-inference/models.json`，编译进 Rust 公共推理库。
 模型查找、流式下载、SHA256 校验及失败清理由 Rust 完成，Python 仅传递参数。
 
+默认配置的完整离线模型目录共 8 个 ONNX 文件，合计约 368.70 MB（不含运行库）。
+
+```text
+models/
+├── pp_doclayoutv4.onnx
+├── rapid_formula_m.onnx
+├── lynxtsr_eyes_splitter.onnx
+├── lynxtsr_head.onnx
+├── PP-OCRv6_det_small.onnx
+├── PP-OCRv6_rec_small.onnx
+├── pp-ocrv4_mobile_seal_det.onnx
+└── rapid_orientation.onnx
+```
+
+印章识别默认开启。印章检测使用 `pp-ocrv4_mobile_seal_det.onnx`（约 4.83 MB），文字识别复用 `PP-OCRv6_rec_small.onnx`。原生 Python wheel 已包含普通 OCR、印章检测和方向分类权重，默认还需下载版面、公式与两个表格模型，合计约 325.98 MB。
+
+新下载的 LynxTSR 文件直接放在模型根目录。原有的 `eyes_splitter.onnx` 和 `head.onnx` 在根目录或 `lynxtsr/` 子目录中校验通过后仍可复用。
+
 默认原始模型目录为 `~/.cache/rapid_doc/models`。需要共享已有模型时设置：
 
 ```python
@@ -112,7 +130,24 @@ result = engine("example.pdf")
 
 完整 PDF 版面默认使用 `pp_doclayoutv4`（OmniDocAI 权重，RapidDoc 前后处理），也可选择 `pp_doclayoutv3`、`pp_doclayoutv2` 或 `docvortex_rule`。
 `pp_doclayout_plus_l` 可通过模型加载器与独立版面检测接口使用；其模型没有阅读顺序，Python 对应的 XY-cut 分支此前暂缓迁移，本次确认继续暂缓，因此不会拿检测框顺序替代阅读顺序。PDF 入口会明确提示这一限制。
-公式可选 `pp_formulanet_plus_s`、`pp_formulanet_plus_m`、`pp_formulanet_plus_l`。
+公式默认使用 `rapid_formula_m`，可选 `pp_formulanet_plus_s`、`pp_formulanet_plus_m`、`pp_formulanet_plus_l`。
+
+| 公式模型 | 模型目录中的文件 | SHA-256 |
+| --- | --- | --- |
+| RapidFormula-M（默认） | `rapid_formula_m.onnx` | `780151a2ef4b176a94aad053a999ff1323bb19ac176fe354f2152ee01bb2f58e` |
+| 原版 PP-FormulaNet Plus-M | `pp_formulanet_plus_m.onnx` | `52afa60ff51ad66cd7840a74188a058fe99081e617d3bd780117a2d67d94f50d` |
+
+两份权重可同时保留。Rust 调用方可以通过 `Config::default().formula_model("pp_formulanet_plus_m")` 选择原版。CPU、CUDA 和 WebGPU 共用同一份 RapidFormula-M 权重。
+
+### RapidFormula-M CUDA
+
+专用推理由 ONNX 内的模型名称和架构版本选择。相同架构微调后，用 `model_dir_or_path` 加载新版文件即可。文件大小和下载校验值不决定解码器。详见[导出与版本](rapidformula.md#导出与版本)。
+
+Linux 和 Windows x86-64 的 Python 平台 wheel 和 Rust CUDA SDK 随包提供解码器，使用 CUDA 12、cuBLAS 和支持 CUDA 的 ONNX Runtime 时自动加载。解码器使用逻辑设备 0，编译目标从 SM 7.5 起。Python 原生引擎通过 ctypes 调用，文档解析仍由 Python 执行。CPU、WebGPU 和原版 Plus-M 不使用该插件。
+
+纯 Python 通用 wheel 不带原生库。插件缺失或自动加载失败时，Python 保留 CPU 解码，Rust 使用 ONNX Runtime 解码。需要排查问题时，可将 `RAPIDDOC_RAPIDFORMULA_CUDA_LIBRARY` 设为空字符串禁用插件，或设为可信动态库的绝对路径。显式指定的库加载失败会报错。
+
+维护者在源码目录打包时，先用 CUDA 12 工具包执行 `python scripts/release/build_rapidformula_cuda.py`，再构建 Python 平台 wheel。Rust SDK 的 CUDA 发布脚本在准备运行库时自动编译。
 表格默认使用 [`lynxtsr`](lynxtsr.md)。可显式选择 `unet_slanet_plus`、`unet`、`slanet_plus` 或 `table_transformer`。设置 `table_config={"model_type": "unet_tatr"}` 时，有线表走 UNet，无线表走 Table Transformer。
 各模型原有 `model_dir_or_path` 显式路径仍可使用。
 

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 376 88" role="img" aria-labelledby="title">
+  <title id="title">RapidDoc</title>
+  <style>
+    .rapid { fill: #162642 }
+    .doc { fill: #2463eb }
+    @media (prefers-color-scheme: dark) {
+      .rapid { fill: #f0f6ff }
+      .doc { fill: #69acff }
+    }
+  </style>
+  <defs>
+    <linearGradient id="page" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#11b8ed"/>
+      <stop offset=".6" stop-color="#2463eb"/>
+      <stop offset="1" stop-color="#4646cd"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(18 5) skewX(-9)">
+    <path fill="url(#page)" d="M12 0H44L65 21V66Q65 78 53 78H12Q0 78 0 66V12Q0 0 12 0Z"/>
+    <path fill="#92e6ff" d="M44 0V14Q44 21 51 21H65Z"/>
+    <path fill="white" d="M39 13 11 44H29L23 66 54 33H35Z"/>
+  </g>
+  <text x="95" y="64" font-family="Arial, 'Liberation Sans', sans-serif" font-size="62" font-weight="700" letter-spacing="-2.6"><tspan class="rapid">Rapid</tspan><tspan class="doc">Doc</tspan></text>
+</svg>

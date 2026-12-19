@@ -366,6 +366,7 @@ class RapidDoc:
         for index, (item, language) in enumerate(zip(items, languages)):
             started = time.perf_counter()
             name, data, empty_format = _read_input(item, index)
+            loaded_at = time.perf_counter()
             stage = "classify"
             current = None
             progress_view = None
@@ -530,9 +531,11 @@ class RapidDoc:
                     draw_span=bool(f_draw_span_bbox and (outdir or mw)),
                 )
                 stage = "office" if office else "parse"
+                invoke = time.perf_counter()
                 metadata, blobs, drawings = engine.parse(
                     data, json.dumps(options, allow_nan=False), progress, prepare_device
                 )
+                returned = time.perf_counter()
                 collect_times()
                 if processing_times:
                     progress_view.clear()
@@ -543,7 +546,14 @@ class RapidDoc:
                             f"{key}={seconds:.3f}s" for key, seconds in processing_times.items()
                         ),
                     )
+                decode_start = time.perf_counter()
                 parsed = json.loads(metadata)
+                if os.getenv("RAPIDDOC_PROFILE") == "1":
+                    logger.info("RAPIDDOC_PROFILE {}", json.dumps({
+                        "name": name, "load": loaded_at - started, "setup": invoke - loaded_at,
+                        "call": returned - invoke, "json": time.perf_counter() - decode_start,
+                        "stages": parsed.get("metadata", {}).get("timings", []),
+                    }, ensure_ascii=False))
                 for message in parsed["diagnostics"]:
                     logger.warning("{}: {}", name, message)
                 for route in parsed["metadata"].get("native_layout_routes", []):

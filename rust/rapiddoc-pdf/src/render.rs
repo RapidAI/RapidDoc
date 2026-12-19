@@ -312,6 +312,24 @@ pub fn render_model_page_with_pixels(
     password: Option<&str>,
     limits: &Limits,
 ) -> Result<(RenderedPage, Vec<u8>), Error> {
+    render_pipeline_page(
+        library, bytes, page_index, dpi, max_pixels, password, limits, false,
+    )
+}
+
+/// A transient single-page buffer can use lossless uncompressed PNG. Never
+/// use this flag for published PNGs or large multi-page render windows.
+#[allow(clippy::too_many_arguments)]
+pub fn render_pipeline_page(
+    library: &Path,
+    bytes: &[u8],
+    page_index: usize,
+    dpi: f64,
+    max_pixels: usize,
+    password: Option<&str>,
+    limits: &Limits,
+    transient: bool,
+) -> Result<(RenderedPage, Vec<u8>), Error> {
     let max_pixels = rapiddoc_core::resources::limit(max_pixels);
     let (page, pixels) = render_mode_pixels(
         library,
@@ -329,6 +347,7 @@ pub fn render_model_page_with_pixels(
                 "1" | "true" | "yes" | "on"
             )
         }),
+        transient,
     )?;
     Ok((page, pixels))
 }
@@ -402,7 +421,7 @@ fn render_mode(
 ) -> Result<RenderedPage, Error> {
     let max_pixels = rapiddoc_core::resources::limit(max_pixels);
     render_mode_pixels(
-        library, bytes, page_index, dpi, max_pixels, password, limits, rgb, max_edge, false,
+        library, bytes, page_index, dpi, max_pixels, password, limits, rgb, max_edge, false, false,
     )
     .map(|(page, _)| page)
 }
@@ -419,6 +438,7 @@ fn render_mode_pixels(
     rgb: bool,
     max_edge: Option<f64>,
     auto_upscale: bool,
+    transient: bool,
 ) -> Result<(RenderedPage, Vec<u8>), Error> {
     let max_pixels = rapiddoc_core::resources::limit(max_pixels);
     limits.check_input(bytes)?;
@@ -555,13 +575,30 @@ fn render_mode_pixels(
     } else {
         ExtendedColorType::Rgba8
     };
+    let encode_start = std::time::Instant::now();
     let mut png = Vec::new();
-    PngEncoder::new(&mut png)
+    let encoder = if transient && pixels.len() <= 24_000_000 {
+        use image::codecs::png::{CompressionType, FilterType};
+        PngEncoder::new_with_quality(
+            &mut png,
+            CompressionType::Uncompressed,
+            FilterType::NoFilter,
+        )
+    } else {
+        PngEncoder::new(&mut png)
+    };
+    encoder
         .write_image(&pixels, width, height, color)
         .map_err(|value| Error {
             code: ErrorCode::InvalidInput,
             message: value.to_string(),
         })?;
+    if std::env::var("RAPIDDOC_PROFILE").as_deref() == Ok("1") {
+        eprintln!(
+            "RAPIDDOC_PROFILE page_png_encode {}",
+            encode_start.elapsed().as_secs_f64()
+        );
+    }
     Ok((
         RenderedPage {
             width,
@@ -711,6 +748,7 @@ fn adaptive_scan_dpi_respects_image_resolution_and_form_scale() {
             true,
             Some(3500.),
             true,
+            false,
         )
         .unwrap();
         assert!(

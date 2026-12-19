@@ -65,8 +65,13 @@ class LynxTSRRecognition:
         if not isinstance(paths, dict):
             directory = Path(paths)
             if not directory.is_dir():
-                raise ValueError("LynxTSR needs a directory containing eyes_splitter.onnx and head.onnx")
-            paths = {name: directory / f"{name}.onnx" for name in ("eyes_splitter", "head")}
+                raise ValueError("LynxTSR needs a directory containing lynxtsr_eyes_splitter.onnx and lynxtsr_head.onnx")
+            paths = {}
+            for name in ("eyes_splitter", "head"):
+                old = f"{name}.onnx"
+                preferred = directory / f"lynxtsr_{old}"
+                candidates = (preferred, directory / old, directory / "lynxtsr" / old)
+                paths[name] = next((p for p in candidates if p.is_file()), preferred)
         if not {"eyes_splitter", "head"} <= paths.keys():
             raise ValueError("LynxTSR requires eyes_splitter and head model paths")
 

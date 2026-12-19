@@ -93,6 +93,16 @@ pub(super) fn configure(
     runtime: &Path,
     device: Device,
 ) -> Result<SessionBuilder, Error> {
+    configure_capture(builder, env, runtime, device, false)
+}
+
+pub(super) fn configure_capture(
+    builder: SessionBuilder,
+    env: &Environment,
+    runtime: &Path,
+    device: Device,
+    capture: bool,
+) -> Result<SessionBuilder, Error> {
     match device {
         Device::Cpu => Ok(builder),
         #[cfg(feature = "cuda")]
@@ -139,7 +149,7 @@ pub(super) fn configure(
                 .ok_or_else(|| unavailable("WebGPU plugin found no hardware GPU"))?;
             let options = [
                 ("preferredLayout", "NHWC"),
-                ("enableGraphCapture", "0"),
+                ("enableGraphCapture", if capture { "1" } else { "0" }),
                 ("powerPreference", "high-performance"),
             ]
             .map(|(k, v)| (format!("WebGpuExecutionProvider.{k}"), v.to_owned()));

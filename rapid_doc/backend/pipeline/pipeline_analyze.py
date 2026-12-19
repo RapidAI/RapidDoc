@@ -11,7 +11,7 @@ from ...utils.enum_class import ImageType
 from ...utils.hash_utils import make_hashable
 from ...utils.pdf_classify import classify
 from ...utils.pdf_image_tools import load_images_from_pdf, get_ori_image
-from ...utils.model_utils import get_vram, clean_memory
+from ...utils.model_utils import get_vram, clean_batch_memory
 from ...utils.pdf_text_tool import PdfGlyphResolver, get_page
 from ...model.docvortex_adapter import analyze_docvortex_layout, get_docvortex_mode, use_docvortex_table_rules
 from ...utils import PyPDFium2Parser
@@ -361,6 +361,6 @@ def batch_image_analyze(
     batch_model = BatchAnalyze(model_manager, batch_ratio, formula_enable, table_enable, layout_config, ocr_config, formula_config, table_config, checkbox_config, image_config)
     results = batch_model(images_with_extra_info)
 
-    clean_memory(get_device())
+    clean_batch_memory(device, len(images_with_extra_info))
 
     return results

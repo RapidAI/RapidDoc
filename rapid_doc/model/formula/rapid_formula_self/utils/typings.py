@@ -11,6 +11,7 @@ logger = Logger(logger_name=__name__).get_log()
 
 
 class ModelType(Enum):
+    RAPID_FORMULA_M = "rapid_formula_m"
     PP_FORMULANET_PLUS_S = "pp_formulanet_plus_s"
     PP_FORMULANET_PLUS_M = "pp_formulanet_plus_m"
     PP_FORMULANET_PLUS_L = "pp_formulanet_plus_l"
@@ -24,7 +25,7 @@ class EngineType(Enum):
 
 @dataclass
 class RapidFormulaInput:
-    model_type: ModelType = ModelType.PP_FORMULANET_PLUS_M
+    model_type: ModelType = ModelType.RAPID_FORMULA_M
     model_dir_or_path: Union[str, Path, None] = None
     dict_keys_path: Union[str, Path, None] = None #yml字典路径（torch使用）
 

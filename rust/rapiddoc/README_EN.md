@@ -33,7 +33,7 @@ use rapiddoc::{RapidDoc, RapidDocConfig, RuntimeResources, ParseOptions};
 
 let config = RapidDocConfig::default()
     .layout_model("pp_doclayoutv3")
-    .formula_model("pp_formulanet_plus_m")
+    .formula_model("rapid_formula_m")
     .table_model("unet_slanet_plus");
 let resources = RuntimeResources {
     bundle_dirs: vec!["runtime".into()],

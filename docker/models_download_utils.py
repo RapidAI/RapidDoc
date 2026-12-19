@@ -29,8 +29,9 @@ def default_download(mineru_models_dir, models_pkg, configs_pkg):
             for file_name, sha256 in model_info["SHA256"].items():
                 save_path = save_model_dir / file_name
                 if model_name == "lynxtsr" and not save_path.exists():
-                    flat = model_dir / file_name
-                    if flat.is_file() and DownloadFile.check_file_sha256(flat, sha256):
+                    old = file_name.removeprefix("lynxtsr_")
+                    legacy = (model_dir / old, model_dir / "lynxtsr" / old)
+                    if any(p.is_file() and DownloadFile.check_file_sha256(p, sha256) for p in legacy):
                         continue
 
                 download_params = DownloadFileInput(

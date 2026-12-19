@@ -40,6 +40,27 @@ pub fn prepare(
     height: usize,
     config: &DetectionConfig,
 ) -> Result<PreparedTensor, Error> {
+    prepare_channels(bytes, width, height, config, [0, 1, 2])
+}
+
+/// The fixed-point bilinear resize is independent per channel. Swap RGB
+/// planes while writing CHW, leaving the source crop available for lookahead.
+pub(crate) fn prepare_rgb(
+    bytes: &[u8],
+    width: usize,
+    height: usize,
+    config: &DetectionConfig,
+) -> Result<PreparedTensor, Error> {
+    prepare_channels(bytes, width, height, config, [2, 1, 0])
+}
+
+fn prepare_channels(
+    bytes: &[u8],
+    width: usize,
+    height: usize,
+    config: &DetectionConfig,
+    order: [usize; 3],
+) -> Result<PreparedTensor, Error> {
     let pixels = check_size(
         width,
         height,
@@ -75,17 +96,28 @@ pub fn prepare(
     }
     let resized = resize_linear(bytes, width, height, target_width, target_height);
     let mut values = vec![0.; elements];
-    for y in 0..target_height {
-        for x in 0..target_width {
-            for channel in 0..3 {
-                let scaled = resized[(y * target_width + x) * 3 + channel] as f32 * (1f32 / 255.);
-                let value = ((scaled as f64 - config.mean[channel]) / config.std[channel]) as f32;
-                if !value.is_finite() {
-                    return Err(error(ErrorCode::InvalidInput, "检测归一化产生非有限值"));
-                }
-                values[channel * target_height * target_width + y * target_width + x] = value;
-            }
+    // Calculate the original mixed-precision expression once per byte value.
+    let mut lut = [[0f32; 256]; 3];
+    for (channel, table) in lut.iter_mut().enumerate() {
+        for (i, slot) in table.iter_mut().enumerate() {
+            let scaled = i as f32 * (1f32 / 255.);
+            *slot = ((scaled as f64 - config.mean[channel]) / config.std[channel]) as f32;
         }
+    }
+    for (channel, plane) in values
+        .chunks_exact_mut(target_width * target_height)
+        .enumerate()
+    {
+        let table = &lut[channel];
+        for (dst, src) in plane.iter_mut().zip(resized.as_chunks::<3>().0) {
+            *dst = table[src[order[channel]] as usize];
+        }
+    }
+    if values.iter().any(|x| !x.is_finite()) {
+        return Err(error(
+            ErrorCode::InvalidInput,
+            "Invalid detection normalization",
+        ));
     }
     Ok(PreparedTensor {
         shape: vec![1, 3, target_height, target_width],
@@ -112,4 +144,17 @@ fn error(code: ErrorCode, message: &str) -> Error {
         code,
         message: message.into(),
     }
+}
+
+#[test]
+fn rgb_preparation_matches_explicit_swap() {
+    let mut pixels: Vec<_> = (0..119 * 69 * 3).map(|i| (i * 17) as u8).collect();
+    let config = DetectionConfig::default();
+    let direct = prepare_rgb(&pixels, 119, 69, &config).unwrap();
+    for p in pixels.chunks_exact_mut(3) {
+        p.swap(0, 2);
+    }
+    let original = prepare(&pixels, 119, 69, &config).unwrap();
+    assert_eq!(direct.shape, original.shape);
+    assert_eq!(direct.values, original.values);
 }

@@ -117,23 +117,113 @@ pub(crate) fn recognize(
     progress(0, images.len())?;
     let mut completed = 0;
     let mut results: Vec<Option<ctc::Recognition>> = (0..images.len()).map(|_| None).collect();
-    for batch in batches {
-        let tensor = recognition_batch::prepare(images, &batch, max_elements)?;
-        let recognition = run(tensor.shape, tensor.values)?.decode()?;
-        if recognition.len() != batch.indices.len() {
-            return Err(error(
-                ErrorCode::Unsupported,
-                "识别模型 batch 输出长度不一致",
-            ));
-        }
-        for (index, result) in batch.indices.into_iter().zip(recognition) {
-            results[index] = Some(result);
-            completed += 1;
-        }
-        progress(completed, images.len())?;
-    }
+    let overlap = batches
+        .iter()
+        .all(|b| b.indices.len().saturating_mul(b.width) <= 32_768);
+    ordered_batches(
+        &batches,
+        overlap,
+        |batch| recognition_batch::prepare(images, batch, max_elements),
+        |batch, tensor| {
+            let recognition = run(tensor.shape, tensor.values)?.decode()?;
+            if recognition.len() != batch.indices.len() {
+                return Err(error(
+                    ErrorCode::Unsupported,
+                    "识别模型 batch 输出长度不一致",
+                ));
+            }
+            for (&index, result) in batch.indices.iter().zip(recognition) {
+                results[index] = Some(result);
+                completed += 1;
+            }
+            progress(completed, images.len())
+        },
+    )?;
     results
         .into_iter()
         .map(|r| r.ok_or_else(|| error(ErrorCode::InvalidInput, "识别结果缺失")))
         .collect()
+}
+
+/// Keep batch padding, inference, progress and error order unchanged. At most
+/// one future tensor is being prepared. Only the caller touches the session.
+pub(crate) fn ordered_batches<B: Sync, T: Send>(
+    batches: &[B],
+    overlap: bool,
+    prepare: impl Fn(&B) -> Result<T, Error> + Sync,
+    mut consume: impl FnMut(&B, T) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let compatible = rapiddoc_core::resources::is_python_compatible();
+    if overlap && batches.len() > 1 {
+        return std::thread::scope(|scope| {
+            let (tx, rx) = std::sync::mpsc::sync_channel(0);
+            let prepare_ref = &prepare;
+            let worker = std::thread::Builder::new().spawn_scoped(scope, move || {
+                let _scope = compatible.then(rapiddoc_core::resources::python_compatible);
+                for b in batches {
+                    let next = prepare_ref(b);
+                    let stop = next.is_err();
+                    if tx.send(next).is_err() || stop {
+                        break;
+                    }
+                }
+            });
+            for b in batches {
+                let item = if worker.is_ok() {
+                    rx.recv()
+                        .map_err(|e| error(ErrorCode::RuntimeUnavailable, e))??
+                } else {
+                    prepare(b)?
+                };
+                consume(b, item)?;
+            }
+            Ok(())
+        });
+    }
+    for b in batches {
+        consume(b, prepare(b)?)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod batch_tests {
+    use super::*;
+
+    #[test]
+    fn ordered_and_cancellable() {
+        let _scope = rapiddoc_core::resources::python_compatible();
+        for parallel in [false, true] {
+            for fail in [0, 1, 2] {
+                let mut seen = vec![];
+                let result = ordered_batches(
+                    &[5, 1, 4, 3],
+                    parallel,
+                    |&i| {
+                        assert!(rapiddoc_core::resources::is_python_compatible());
+                        if fail == 1 && i == 1 {
+                            return Err(error(ErrorCode::InvalidInput, "prepare"));
+                        }
+                        Ok(i * 2)
+                    },
+                    |&i, v| {
+                        if fail == 2 && i == 1 {
+                            return Err(error(ErrorCode::InvalidInput, "consume"));
+                        }
+                        seen.push(v);
+                        Ok(())
+                    },
+                );
+                assert_eq!(result.is_err(), fail != 0);
+                assert_eq!(
+                    seen,
+                    if fail == 0 {
+                        vec![10, 2, 8, 6]
+                    } else {
+                        vec![10]
+                    }
+                );
+            }
+        }
+    }
 }

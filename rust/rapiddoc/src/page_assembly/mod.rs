@@ -360,13 +360,65 @@ fn merge_contained(blocks: &mut Vec<Value>, work: &mut Work) -> Result<(), Error
     remove_values(blocks, &remove);
     Ok(())
 }
+// Native spans still have empty content until the PDF characters are assigned.
+// The caption must have a separate owner extending outside the media boundary.
+fn media_edge_caption(text: &Value, media: &Value, blocks: &[Value], work: &mut Work) -> Result<bool, Error> {
+    if text["type"] != "text"
+        || !matches!(media["type"].as_str(), Some("image" | "table"))
+        || !matches!(text["original_label"].as_str(), Some("figure_title" | "table_title" | "vision_footnote"))
+        || text["original_order"].is_null() || truth(&media["latex"])
+    {
+        return Ok(false);
+    }
+    let [_, top, _, bottom] = bb(&text["bbox"]);
+    let [_, start, _, end] = bb(&media["bbox"]);
+    let height = bottom - top;
+    if height <= 0. || end - start < 3. * height {
+        return Ok(false);
+    }
+    work.charge(blocks.len())?;
+    Ok(blocks.iter().any(|b| {
+        eq(&b[11], &text["original_order"]) && b[10] == text["original_label"]
+            && matches!(b[7].as_str(), Some("text" | "title" | "image_caption" | "image_footnote" | "table_caption" | "table_footnote"))
+            && ((num(&b[1]) < start && (top - start).abs() <= height)
+                || (num(&b[3]) > end && (bottom - end).abs() <= height))
+            && overlap(&text["bbox"], &box4(b)) > 0.5
+    }))
+}
+
+#[derive(Default)]
+struct CaptionChecks {
+    // Store normalized rows once per table, never duplicate the table HTML.
+    rows: std::collections::HashMap<usize, Vec<String>>,
+    candidates: Vec<(Value, Value, usize)>,
+}
+
+impl CaptionChecks {
+    fn apply(self, spans: &mut Vec<Value>) {
+        if self.candidates.is_empty() {
+            return;
+        }
+        spans.retain(|s| {
+            s["type"] != "text" || !self.candidates.iter().any(|(bbox, order, i)| {
+                if s["bbox"] != *bbox || !eq(&s["original_order"], order) {
+                    return false;
+                }
+                let key = crate::pipeline::recovery::key(s["content"].as_str().unwrap_or(""));
+                let rows = &self.rows[i];
+                key.is_empty() || rows.is_empty() || rows.iter().any(|r| r.contains(&key))
+            })
+        });
+    }
+}
+
 fn filter_spans(
     spans: &mut Vec<Value>,
     blocks: &[Value],
     discarded: &[Value],
     page_area: f64,
     work: &mut Work,
-) -> Result<(), Error> {
+) -> Result<CaptionChecks, Error> {
+    let mut checks = CaptionChecks::default();
     let mut kept = Vec::new();
     for span in spans.iter() {
         let mut keep = false;
@@ -399,7 +451,7 @@ fn filter_spans(
     for mode in 0..2 {
         let mut dropped = Vec::new();
         for a in spans.iter() {
-            for b in spans.iter() {
+            for (j, b) in spans.iter().enumerate() {
                 work.charge(1)?;
                 if eq(a, b) || contains(&dropped, a) || contains(&dropped, b) {
                     continue;
@@ -447,6 +499,15 @@ fn filter_spans(
                             continue;
                         }
                         let (smaller, larger) = if first { (a, b) } else { (b, a) };
+                        if media_edge_caption(smaller, larger, blocks, work)? {
+                            if first && larger["type"] == "table" {
+                                if let Some(html) = larger["html"].as_str().filter(|h| !h.is_empty()) {
+                                    checks.rows.entry(j).or_insert_with(|| crate::pipeline::recovery::table_rows(html));
+                                    checks.candidates.push((smaller["bbox"].clone(), smaller["original_order"].clone(), j));
+                                }
+                            }
+                            continue;
+                        }
                         if smaller["type"] == "text"
                             && truth(&smaller["content"])
                             && !smaller["original_order"].is_null()
@@ -475,7 +536,7 @@ fn filter_spans(
         }
         remove_values(spans, &dropped);
     }
-    Ok(())
+    Ok(checks)
 }
 fn compatible(span: &str, block: &str) -> bool {
     match span {
@@ -494,6 +555,31 @@ fn compatible(span: &str, block: &str) -> bool {
         "image" => block == "image_body",
         "table" => block == "table_body",
         _ => false,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn table_caption_is_checked_after_native_fill() {
+    let blocks = [
+        json!([0,20,100,100,null,null,null,"table_body",null,null,"table",1]),
+        json!([5,16,96,30,null,null,null,"text",null,null,"table_title",2]),
+    ];
+    for (content, expected) in [("Oil price", 2), ("Total sales", 1), ("", 1)] {
+        for reverse in [false, true] {
+            let mut spans = vec![
+                json!({"type":"table","bbox":[0,20,100,100],"html":"<table><tr><td>Total</td><td>sales</td></tr></table>"}),
+                json!({"type":"text","bbox":[10,20,90,29],"content":"","original_label":"table_title","original_order":2}),
+            ];
+            if reverse {
+                spans.reverse();
+            }
+            let checks = filter_spans(&mut spans, &blocks, &[], 10000., &mut Work(0)).unwrap();
+            assert_eq!(spans.len(), 2);
+            spans.iter_mut().find(|s| s["type"] == "text").unwrap()["content"] = json!(content);
+            checks.apply(&mut spans);
+            assert_eq!(spans.len(), expected);
+        }
     }
 }
 
@@ -936,7 +1022,7 @@ fn assemble_validated(
         json!({"bbox":bbox,"text":d["text"],"score":d["score"]})
     }).collect();
     let (blocks, discarded, footnotes) = prepare(&categories, width, height, work)?;
-    filter_spans(
+    let checks = filter_spans(
         &mut spans,
         &blocks,
         &discarded,
@@ -946,6 +1032,7 @@ fn assemble_validated(
     if let Some(fill) = native.as_mut() {
         fill(&mut spans, &blocks, &discarded, work)?;
     }
+    checks.apply(&mut spans);
     let discarded = fill(&discarded, &mut spans, 0.4, work)?
         .into_iter()
         .map(|b| fix(b, true))

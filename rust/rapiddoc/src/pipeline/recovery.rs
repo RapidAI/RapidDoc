@@ -70,14 +70,14 @@ fn bounds(value: &Value) -> Option<Bounds> {
     ])
 }
 
-fn key(text: &str) -> String {
+pub(crate) fn key(text: &str) -> String {
     text.nfkc()
         .filter(|c| !c.is_whitespace())
         .flat_map(char::to_lowercase)
         .collect()
 }
 
-fn table_rows(html: &str) -> Vec<String> {
+pub(crate) fn table_rows(html: &str) -> Vec<String> {
     let rows = crate::cached_regex!(r"(?is)<tr\b[^>]*>(.*?)</tr\s*>");
     let tags = crate::cached_regex!(r"(?s)<[^>]*>");
     rows.captures_iter(html)
@@ -444,7 +444,9 @@ fn attach_recovered_row_fragments(dets: &mut [Value], reliable: &[Bounds]) {
         l <= x0 && x0 < x1 && x1 <= r && t <= y0 && y0 < y1 && y1 <= b
     };
     for det in dets.iter_mut().filter(|d| d["unassigned_text"] == true) {
-        let Some((b @ [x0, y0, x1, y1], _, _, _, _)) = region(det) else { continue };
+        let Some((b @ [x0, y0, x1, y1], _, _, _, _)) = region(det) else {
+            continue;
+        };
         if !reliable.contains(&b) {
             continue;
         }
@@ -608,11 +610,20 @@ impl super::Engine {
         let dets = page.plan["model"]["layout_dets"].as_array_mut().unwrap();
         let width = page.image.width as f64;
         let height = page.image.height as f64;
+        let detect = |model: &mut rapiddoc_inference::Model| {
+            if let Some(rgb) = &page.rendered_pixels {
+                model.detect_model_rgb(rapiddoc_core::pillow_resize::Rgb {
+                    w: rgb.width,
+                    h: rgb.height,
+                    data: rgb.data.clone(),
+                })
+            } else {
+                model.detect_model_png(&page.image.png)
+            }
+        };
         let mut boxes = Vec::new();
         if body_ocr {
-            boxes = self.models.with_lazy("detector", resolve, |model| {
-                model.detect_model_png(&page.image.png)
-            })?;
+            boxes = self.models.with_lazy("detector", resolve, detect)?;
         }
         let with_bounds = |item: &rapiddoc_inference::detection::Detection| {
             let [x, y] = item.points[0];
@@ -673,9 +684,7 @@ impl super::Engine {
             .filter(|(i, _)| !figure_text.contains_key(i))
             .collect();
         if !body_ocr && !figures.is_empty() {
-            boxes = self.models.with_lazy("detector", resolve, |model| {
-                model.detect_model_png(&page.image.png)
-            })?;
+            boxes = self.models.with_lazy("detector", resolve, detect)?;
         }
         let mut pending = Vec::new();
         for item in boxes {

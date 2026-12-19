@@ -145,6 +145,26 @@ pub(crate) struct Pixels {
     transparency: Option<Vec<u8>>,
 }
 impl Pixels {
+    // Only for the opaque RGB buffer returned together with its own rendered PNG.
+    pub(crate) fn rendered_rgb(width: u32, height: u32, data: Vec<u8>) -> Result<Self, Error> {
+        let (width, height) = (width as usize, height as usize);
+        let count = width.checked_mul(height).ok_or_else(limit)?;
+        if count == 0
+            || count > rapiddoc_core::resources::limit(16_000_000)
+            || count.checked_mul(3) != Some(data.len())
+        {
+            return Err(invalid());
+        }
+        Ok(Self {
+            width,
+            height,
+            data,
+            channels: 3,
+            icc: None,
+            transparency: None,
+        })
+    }
+
     pub(crate) fn decode(png: &[u8]) -> Result<Self, Error> {
         if png.len() > rapiddoc_core::resources::limit(64_000_000) {
             return Err(limit());
@@ -358,6 +378,29 @@ pub fn assemble_with_table_images(
     prefix: &str,
     fills: &[TableFillImage],
 ) -> Result<Output, Error> {
+    assemble_rendered(
+        request,
+        page_png,
+        None,
+        originals,
+        extract_original,
+        threshold,
+        prefix,
+        fills,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn assemble_rendered(
+    request: &Value,
+    page_png: &[u8],
+    cached: Option<&Pixels>,
+    originals: &[OriginalImage],
+    extract_original: bool,
+    threshold: f64,
+    prefix: &str,
+    fills: &[TableFillImage],
+) -> Result<Output, Error> {
     super::validate_tree(request)?;
     if fills.len() > rapiddoc_core::resources::limit(256)
         || prefix.len() > rapiddoc_core::resources::limit(4096)
@@ -384,12 +427,18 @@ pub fn assemble_with_table_images(
     if originals.len() > rapiddoc_core::resources::limit(256) {
         return Err(limit());
     }
-    let page = Pixels::decode(page_png)?;
+    let decoded;
+    let page = if let Some(pixels) = cached {
+        pixels
+    } else {
+        decoded = Pixels::decode(page_png)?;
+        &decoded
+    };
     // The full-page hash is only an asset-name seed. Text-only pages still
     // undergo the same PNG/native validation, but need no pixel checksum.
     let page_md5 = std::cell::OnceCell::<String>::new();
     let mut native = if request.get("native_page").is_some() {
-        Some(NativeCrops::new(&page, request)?)
+        Some(NativeCrops::new(page, request)?)
     } else {
         None
     };

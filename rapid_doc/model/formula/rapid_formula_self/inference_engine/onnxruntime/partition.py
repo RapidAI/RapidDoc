@@ -8,6 +8,11 @@ def partition_formula(path):
     model = onnx.load(str(path))
     onnx.external_data_helper.convert_model_from_external_data(model)
     graph = model.graph
+    from .rapidformula import is_supported
+    if is_supported(model):
+        from .unified_runtime import webgpu_parts
+
+        return webgpu_parts(model)
     if len(graph.input) != 1 or not graph.node or graph.node[-1].op_type != "Loop":
         raise ValueError("Expected a single-input FormulaNet model with a final Loop")
     body = next(attr.g for attr in graph.node[-1].attribute if attr.name == "body")

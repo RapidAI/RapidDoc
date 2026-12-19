@@ -42,6 +42,9 @@ jobs:
           toolchain: '1.92.0'
       - name: Native build prerequisites
         run: sudo apt-get update && sudo apt-get install -y build-essential cmake ninja-build nasm
+      - name: Verify the published default formula model
+        if: inputs.publish
+        run: python scripts/release/check_rapidformula.py
       - name: Version and package readiness guards
         env:
           VERSION: ${{ inputs.version }}

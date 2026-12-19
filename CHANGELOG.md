@@ -4,10 +4,12 @@
 
 ### OmniDocBench（v1.6_full）评测
 
+0.9.13 默认使用 RapidFormula-M，原版可通过 `formula_config={"model_type": "pp_formulanet_plus_m"}` 选择。下表使用 2026-12-18 的 Rust + CUDA 全量记录，解析 1,651 页 PDF 用时 1,353.97 秒。 [全量评分](evaluation/omnidocbench/results/overall_full_v4_lynxtsr_rust_rapidformula_20261218.csv)
+
 | RapidDoc 版本 | Overall ↑ | TextEdit ↓ | FormulaCDM ↑ | TableTEDS ↑ | TableTEDS-S ↑ | Read OrderEdit ↓ |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 0.9.12 | 90.479 | 0.047 | 94.342 | 81.797 | 88.433 | 0.135 |
-| **0.9.13** | **93.406** | **0.046** | **94.865** | **89.952** | **95.027** | **0.127** |
+| **0.9.13** | **93.509** | **0.046** | **95.051** | **90.048** | **95.027** | **0.126** |
 | 较上版变化 | +2.927 | −0.001 | +0.523 | +8.155 | +6.594 | −0.008 |
 
 ### 升级注意事项

@@ -287,6 +287,8 @@ def stage(cuda=False):
             or not (runtime / "onnx_ops/licenses").is_dir()
         ):
             raise ValueError("CUDA operators and their licenses are required")
+        from build_rapidformula_cuda import build
+        build(runtime / "onnx_ops")
     return platform, runtime, ort
 
 

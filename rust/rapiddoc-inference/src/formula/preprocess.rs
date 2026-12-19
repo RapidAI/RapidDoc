@@ -133,8 +133,13 @@ pub fn prepare(
     let (oh, ow) = (target_h.div_ceil(16) * 16, target_w.div_ceil(16) * 16);
     let mut values = vec![1.; oh * ow];
     let norm = |v: u8| (v as f32 * (1. / 255.) as f32 - 0.7931f32) / 0.1738f32;
-    for y in 0..target_h {
-        for x in 0..target_w {
+    // Padding is black in RGB space, not zero in normalized space.
+    let black = norm(0).mul_add(0.299f32, norm(0).mul_add(0.587f32, norm(0) * 0.114f32));
+    for row in values.chunks_exact_mut(ow).take(target_h) {
+        row[..target_w].fill(black);
+    }
+    for y in top..top + im.h {
+        for x in left..left + im.w {
             let p = &padded[(y * target_w + x) * 3..][..3];
             // OpenCV公开SIMD表达式；IPP/CPU派发可有少量末位舍入差异。
             values[y * ow + x] = norm(p[2]).mul_add(

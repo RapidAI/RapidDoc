@@ -10,6 +10,7 @@ use std::{
 use tokenizers::{AddedToken, Tokenizer};
 
 mod speckle;
+pub mod rapidformula;
 pub use speckle::repetitive as has_repetitive_output;
 
 fn check_text(s: &str) -> Result<(), Error> {
@@ -415,7 +416,17 @@ impl Model {
         }
         let side = shape[2] as usize;
         // Static single-image models retain their original legal input shape.
-        let batch_size = if shape[0] == 1 { 1 } else { batch_size };
+        let single_input = shape[0] == 1;
+        let batch_cuda = batch_size > 1
+            && std::env::var_os("RAPIDDOC_DIAGNOSTIC_FORMULA_DIR").is_none()
+            && self.cuda_batch_enabled()?;
+        let batch_size = if batch_cuda {
+            batch_size.min(32)
+        } else if single_input || self.rapidformula.is_some() {
+            1
+        } else {
+            batch_size
+        };
         if self.formula_decoder.is_none() {
             let metadata = self
                 .session
@@ -426,7 +437,13 @@ impl Model {
             self.formula_decoder = Some(Decoder::new(&metadata)?);
         }
         let input_name = self.session.inputs()[0].name().to_owned();
-        let output_name = self.graph_decoder.as_ref().unwrap_or(&self.session).outputs()[0].name().to_owned();
+        let output_name = self
+            .graph_decoder
+            .as_ref()
+            .unwrap_or(&self.session)
+            .outputs()[0]
+            .name()
+            .to_owned();
         let mut total = 0usize;
         let mut pixels = 0usize;
         // 先验证全部输入；固定批量受现有max_elements约束。
@@ -485,7 +502,12 @@ impl Model {
         // sequence. Geometry provides an input-only grouping hint; restore every
         // result to its original slot after recognition.
         let mut order: Vec<usize> = (0..decoded.len()).collect();
-        if batch_size > 1 {
+        if batch_cuda {
+            order.sort_by_key(|&i| {
+                let rgb = decoded[i].rgb();
+                std::cmp::Reverse(rgb.w * rgb.h)
+            });
+        } else if batch_size > 1 {
             order.sort_by(|&a, &b| {
                 let x = decoded[a].rgb();
                 let y = decoded[b].rgb();
@@ -496,107 +518,173 @@ impl Model {
         timings.validation += started.elapsed();
         let mut text_work = crate::unicode_fix::Work::default();
         let mut output_bytes = 0usize;
-        let mut work = 0usize;
+        // The preparer runs serially, either inline or on one scoped worker.
+        // Charge work per crop before allocating the next one in the batch.
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let work = AtomicUsize::new(0);
         let mut done = 0;
         progress(0, images.len())?;
-        for batch in order.chunks(batch_size) {
-            let started = std::time::Instant::now();
-            let mut values = Vec::with_capacity(batch.len() * side * side);
-            for &index in batch {
-                let rgb = decoded[index].rgb();
-                let p = crate::formula_preprocess::prepare(&rgb.data, rgb.w, rgb.h, side, side)?;
-                work = work.checked_add(p.work).ok_or_else(|| {
-                    error(
-                        ErrorCode::ResourceLimit,
-                        "Formula preprocessing work counter overflow",
-                    )
-                })?;
-                if work > rapiddoc_core::resources::limit(256_000_000) {
-                    return Err(error(
-                        ErrorCode::ResourceLimit,
-                        "公式累计预处理工作量超过预算",
-                    ));
+        let batches: Vec<_> = order.chunks(batch_size).collect();
+        let clean = self.rapidformula.is_some() && retry_speckles;
+        let overlap = self.rapidformula.is_some() && self.device == crate::Device::Cuda;
+        let mut waiting = std::time::Instant::now();
+        crate::recognition_runtime::ordered_batches(
+            &batches,
+            overlap,
+            |&batch| {
+                let mut values = Vec::new();
+                for &index in batch {
+                    let rgb = decoded[index].rgb();
+                    let cleaned = if clean {
+                        speckle::clean_scan(rgb)
+                    } else {
+                        None
+                    };
+                    let rgb = cleaned.as_ref().unwrap_or(rgb);
+                    let p =
+                        crate::formula_preprocess::prepare(&rgb.data, rgb.w, rgb.h, side, side)?;
+                    let next = work
+                        .load(Ordering::Relaxed)
+                        .checked_add(p.work)
+                        .ok_or_else(|| {
+                            error(
+                                ErrorCode::ResourceLimit,
+                                "Formula preprocessing work counter overflow",
+                            )
+                        })?;
+                    if next > rapiddoc_core::resources::limit(256_000_000) {
+                        return Err(error(
+                            ErrorCode::ResourceLimit,
+                            "Formula preprocessing budget exceeded",
+                        ));
+                    }
+                    work.store(next, Ordering::Relaxed);
+                    if batch.len() == 1 {
+                        values = p.values;
+                    } else {
+                        values.extend(p.values);
+                    }
                 }
-                values.extend(p.values);
-            }
-            timings.preprocessing += started.elapsed();
-            // Explicit developer diagnostic only; never enabled for normal parsing
-            // or performance measurements. Preserve exact FP32 bits for replay.
-            let trace = trace_formula_input(&values, batch.len(), side, &decoded, batch)?;
-            let started = std::time::Instant::now();
-            let mut output = self.run_named(BTreeMap::from([(
-                input_name.clone(),
-                named::Input {
-                    shape: vec![batch.len(), 1, side, side],
-                    values,
-                },
-            )]))?;
-            timings.inference += started.elapsed();
-            let started = std::time::Instant::now();
-            let Some(named::Output::Int64 { shape, values }) = output.remove(&output_name) else {
-                return Err(error(ErrorCode::Unsupported, "公式输出须int64 token"));
-            };
-            if let Some(prefix) = trace {
-                std::fs::write(
-                    prefix.with_extension("tokens.json"),
-                    serde_json::to_vec(&serde_json::json!({"shape":shape,"values":values}))
-                        .unwrap(),
-                )
-                .map_err(|e| error(ErrorCode::InvalidInput, e))?;
-            }
-            if shape.len() != 2
-                || shape[0] != batch.len() as i64
-                || shape[1] <= 0
-                || shape[1] > rapiddoc_core::resources::limit(8192)
-            {
-                return Err(error(ErrorCode::Unsupported, "公式输出形状不匹配"));
-            }
-            let rows = values
-                .chunks(shape[1] as usize)
-                .map(|r| {
-                    r.iter()
-                        .map(|v| {
-                            u32::try_from(*v)
-                                .map_err(|_| error(ErrorCode::InvalidInput, "公式token超出u32"))
-                        })
-                        .collect()
-                })
-                .collect::<Result<Vec<Vec<u32>>, Error>>()?;
-            let texts = self
-                .formula_decoder
-                .as_ref()
-                .unwrap()
-                .decode_with_work(&rows, &mut text_work)?;
-            timings.decoding += started.elapsed();
-            for (&index, mut text) in batch.iter().zip(texts) {
-                if retry_speckles && speckle::repetitive(&text) {
-                    let started = std::time::Instant::now();
-                    let cleaned = speckle::clean(decoded[index].rgb());
-                    timings.preprocessing += started.elapsed();
-                    if let Some(cleaned) = cleaned {
-                        let mut retry = self.recognize_formula_images_impl(
-                            &[FormulaImage::Rgb(&cleaned)],
-                            1,
-                            timings,
-                            &mut |_, _| Ok(()),
-                            false,
-                        )?;
-                        if let Some(candidate) = retry.pop() {
-                            if !candidate.trim().is_empty() && !speckle::repetitive(&candidate) {
-                                text = candidate;
+                Ok(values)
+            },
+            |&batch, values| {
+                // Count only visible wait, not CPU preparation overlapped with GPU work.
+                timings.preprocessing += waiting.elapsed();
+                // Explicit developer diagnostic only; never enabled for normal parsing
+                // or performance measurements. Preserve exact FP32 bits for replay.
+                let trace = trace_formula_input(&values, batch.len(), side, &decoded, batch)?;
+                let started = std::time::Instant::now();
+                let rows = if self.rapidformula.is_some() {
+                    let mut rows = if batch.len() > 1 {
+                        self.rapidformula_batch(&values)?
+                    } else {
+                        vec![self.rapidformula_tokens(&values)?]
+                    };
+                    for (ids, &index) in rows.iter_mut().zip(batch) {
+                        if ids.last() != Some(&2) && retry_speckles {
+                            if let Some(recovered) =
+                                self.recover_rapidformula(decoded[index].rgb())?
+                            {
+                                *ids = recovered;
                             }
                         }
                     }
+                    if let Some(prefix) = trace {
+                        let ids = &rows[0];
+                        std::fs::write(
+                            prefix.with_extension("tokens.json"),
+                            serde_json::to_vec(
+                                &serde_json::json!({"shape":[1,ids.len()],"values":ids}),
+                            )
+                            .unwrap(),
+                        )
+                        .map_err(|e| error(ErrorCode::InvalidInput, e))?;
+                    }
+                    rows
+                } else {
+                    let mut output = self.run_named(BTreeMap::from([(
+                        input_name.clone(),
+                        named::Input {
+                            shape: vec![batch.len(), 1, side, side],
+                            values,
+                        },
+                    )]))?;
+                    let Some(named::Output::Int64 { shape, values }) = output.remove(&output_name)
+                    else {
+                        return Err(error(ErrorCode::Unsupported, "公式输出须int64 token"));
+                    };
+                    if let Some(prefix) = trace {
+                        std::fs::write(
+                            prefix.with_extension("tokens.json"),
+                            serde_json::to_vec(&serde_json::json!({"shape":shape,"values":values}))
+                                .unwrap(),
+                        )
+                        .map_err(|e| error(ErrorCode::InvalidInput, e))?;
+                    }
+                    if shape.len() != 2
+                        || shape[0] != batch.len() as i64
+                        || shape[1] <= 0
+                        || shape[1] > rapiddoc_core::resources::limit(8192)
+                    {
+                        return Err(error(ErrorCode::Unsupported, "公式输出形状不匹配"));
+                    }
+                    values
+                        .chunks(shape[1] as usize)
+                        .map(|r| r.to_vec())
+                        .collect()
+                };
+                timings.inference += started.elapsed();
+                let started = std::time::Instant::now();
+                let rows = rows
+                    .iter()
+                    .map(|r| {
+                        r.iter()
+                            .map(|v| {
+                                u32::try_from(*v)
+                                    .map_err(|_| error(ErrorCode::InvalidInput, "公式token超出u32"))
+                            })
+                            .collect()
+                    })
+                    .collect::<Result<Vec<Vec<u32>>, Error>>()?;
+                let texts = self
+                    .formula_decoder
+                    .as_ref()
+                    .unwrap()
+                    .decode_with_work(&rows, &mut text_work)?;
+                timings.decoding += started.elapsed();
+                for (&index, mut text) in batch.iter().zip(texts) {
+                    if retry_speckles && speckle::repetitive(&text) {
+                        let started = std::time::Instant::now();
+                        let cleaned = speckle::clean(decoded[index].rgb());
+                        timings.preprocessing += started.elapsed();
+                        if let Some(cleaned) = cleaned {
+                            let mut retry = self.recognize_formula_images_impl(
+                                &[FormulaImage::Rgb(&cleaned)],
+                                1,
+                                timings,
+                                &mut |_, _| Ok(()),
+                                false,
+                            )?;
+                            if let Some(candidate) = retry.pop() {
+                                if !candidate.trim().is_empty() && !speckle::repetitive(&candidate)
+                                {
+                                    text = candidate;
+                                }
+                            }
+                        }
+                    }
+                    output_bytes += text.len();
+                    if output_bytes > rapiddoc_core::resources::limit(2_000_000) {
+                        return Err(error(ErrorCode::ResourceLimit, "公式累计输出超过2MB"));
+                    }
+                    result[index] = text;
                 }
-                output_bytes += text.len();
-                if output_bytes > rapiddoc_core::resources::limit(2_000_000) {
-                    return Err(error(ErrorCode::ResourceLimit, "公式累计输出超过2MB"));
-                }
-                result[index] = text;
-            }
-            done += batch.len();
-            progress(done, images.len())?;
-        }
+                done += batch.len();
+                progress(done, images.len())?;
+                waiting = std::time::Instant::now();
+                Ok(())
+            },
+        )?;
         Ok(result)
     }
 }

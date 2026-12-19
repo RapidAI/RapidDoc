@@ -77,7 +77,7 @@ public class DocumentParser {
 ```java
 try (RapidDoc engine = RapidDoc.builder()
         .layoutModel("pp_doclayoutv3")
-        .formulaModel("pp_formulanet_plus_m")
+        .formulaModel("rapid_formula_m")
         .tableModel("unet_slanet_plus")
         .imageConfig(java.util.Map.of("ocr_enable", true))
         .outputDirectory(Paths.get("output"))

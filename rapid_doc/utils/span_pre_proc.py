@@ -125,7 +125,31 @@ def remove_overlaps_low_confidence_spans(spans):
     return spans, dropped_spans
 
 
-def remove_overlaps_min_spans(spans, *, blocks=(), page_area=None):
+def _media_edge_caption(text, media, blocks):
+    # PDF text spans are still empty here. Use the caption's own layout box
+    # and the media edge, never confidence or the order of the two detections.
+    if (text["type"] != ContentType.TEXT or media["type"] not in (ContentType.IMAGE, ContentType.TABLE)
+            or text.get("original_label") not in ("figure_title", "table_title", "vision_footnote")
+            or text.get("original_order") is None or media.get("latex")):
+        return False
+    _, top, _, bottom = text["bbox"]
+    _, start, _, end = media["bbox"]
+    height = bottom - top
+    if height <= 0 or end - start < 3 * height:
+        return False
+    for block in blocks:
+        if (block[11] != text["original_order"] or block[10] != text["original_label"]
+                or block[7] not in (BlockType.TEXT, BlockType.TITLE, BlockType.IMAGE_CAPTION,
+                                    BlockType.TABLE_CAPTION, BlockType.IMAGE_FOOTNOTE, BlockType.TABLE_FOOTNOTE)):
+            continue
+        if ((block[1] < start and abs(top - start) <= height)
+                or (block[3] > end and abs(bottom - end) <= height)):
+            if calculate_overlap_area_in_bbox1_area_ratio(text["bbox"], block[:4]) > 0.5:
+                return True
+    return False
+
+
+def remove_overlaps_min_spans(spans, *, blocks=(), page_area=None, table_checks=None):
     dropped_spans = []
     text_blocks = {
         block[11]: block[:4]
@@ -166,6 +190,12 @@ def remove_overlaps_min_spans(spans, *, blocks=(), page_area=None):
                             continue
 
                         smaller, larger = (span1, span2) if span1['bbox'] == overlap_box else (span2, span1)
+                        if _media_edge_caption(smaller, larger, blocks):
+                            if larger["type"] == ContentType.IMAGE or not larger.get("html"):
+                                continue
+                            if table_checks is not None:
+                                table_checks.setdefault(id(smaller), set()).add(larger["html"])
+                                continue
                         if (page_area is not None and smaller['type'] == ContentType.TEXT
                                 and smaller.get('content') and larger['type'] == ContentType.IMAGE):
                             left, top, right, bottom = larger['bbox']

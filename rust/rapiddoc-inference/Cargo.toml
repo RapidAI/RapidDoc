@@ -3,6 +3,7 @@ repository = "https://github.com/RapidAI/RapidDoc"
 description = "ONNX model inference and preprocessing for RapidDoc."
 include = [
     "src/**",
+    "examples/rapidformula.rs",
     "build.rs",
     "build/**",
     "native/**",
