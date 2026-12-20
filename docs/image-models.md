@@ -44,7 +44,7 @@ for page in ocr(["demo/images/columns.png", "demo/images/table.png"], merge_frag
 | --- | --- | --- | --- |
 | `RapidLayout` | 整页图片 | `boxes`、`polygon_points`、`class_names`、`scores`、`orders` | 分类、位置、置信度和顺序 |
 | `RapidOCR` | 文字图片 | `boxes`、`txts`、`scores`、`orders`、`text` | 编号、文字框和右侧文字对照 |
-| `RapidTable` | 单个表格 | `html`、`cell_bboxes`、`logic_points` | 默认只画单元格框 |
+| `RapidTable` | 单个表格 | `html`、`cell_bboxes`、`logic_points` | 默认使用 LynxTSR，只画单元格框 |
 | `RapidFormula` | 单个公式 | `latex` | 原图和公式预览 |
 | `RapidSeal` | 已定位的单个印章 | `boxes`、`txts`、`scores`、`text` | 文字轮廓、识别结果和矫正后的文字条 |
 | `RapidOrientation` | 页面或有方向的裁图 | `angle`、`score`、`margin` | 原图与按预测角度逆时针矫正后的图片 |

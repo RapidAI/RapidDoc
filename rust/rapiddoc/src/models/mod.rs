@@ -25,6 +25,7 @@ pub struct ImageModel {
     geos: Option<PathBuf>,
     layout_v4: bool,
     threshold: f32,
+    lynxtsr_refine: Option<bool>,
     shape: String,
 }
 
@@ -57,24 +58,9 @@ impl Default for Options {
     }
 }
 impl ImageModel {
-    pub fn new(task: Task, mut config: Config, resources: Resources) -> Result<Self, Error> {
-        if task == Task::Table && config.table_config.get("model_type").is_none() {
-            config = config.table_model("slanet_plus");
-        }
+    pub fn new(task: Task, config: Config, resources: Resources) -> Result<Self, Error> {
         let plan = config.model_plan()?;
-        let roles: &[&str] = match task {
-            Task::Layout => &["layout_model"],
-            Task::Ocr => &["detector", "recognizer"],
-            Task::Table => {
-                if plan.table_variant != "slanet-plus" {
-                    return Err(invalid("Standalone table inference requires slanet_plus"));
-                }
-                &["table_model", "detector", "recognizer"]
-            }
-            Task::Seal => &["seal_detector", "seal_recognizer"],
-            Task::Orientation => &["orientation"],
-            Task::Formula => &["formula_model"],
-        };
+        let roles = model_roles(task, &plan.table_variant)?;
         let layout = config.layout_config["model_type"]
             .as_str()
             .unwrap_or("pp_doclayoutv4");
@@ -104,6 +90,9 @@ impl ImageModel {
             geos,
             layout_v4,
             threshold,
+            lynxtsr_refine: (plan.table_variant == "lynxtsr").then(|| {
+                config.table_config["lynxtsr_ocr_refine"].as_bool().unwrap_or(true)
+            }),
             shape: plan.layout_shape,
         })
     }
@@ -250,6 +239,19 @@ impl ImageModel {
             Vec::new()
         };
         if self.task == Task::Table {
+            if let Some(refine) = self.lynxtsr_refine {
+                let tokens = bounds.iter().zip(&rec).enumerate().map(|(i, (&bbox, row))| {
+                    rapiddoc_inference::table_transformer::Token {
+                        bbox,
+                        text: row.text.clone(),
+                        block_num: 0,
+                        line_num: i,
+                        span_num: 0,
+                        confidence: f64::from(row.confidence),
+                    }
+                }).collect::<Vec<_>>();
+                return crate::pipeline::standalone_lynxtsr(&mut self.models, png, &tokens, refine);
+            }
             let s = self.models.with("table_model", |m| {
                 m.table_structure_png(png, table_structure::Variant::SlanetPlus)
             })?;
@@ -336,3 +338,54 @@ fn join_lines(texts: &[&str], boxes: impl Iterator<Item = [f64; 4]>) -> String {
 mod export;
 pub use export::PreviewOptions;
 mod xycut_plus;
+
+fn model_roles(task: Task, table_variant: &str) -> Result<&'static [&'static str], Error> {
+    let roles: &[&str] = match task {
+        Task::Layout => &["layout_model"],
+        Task::Ocr => &["detector", "recognizer"],
+        Task::Table => match table_variant {
+            "lynxtsr" => &["table_model", "table_model_head", "detector", "recognizer"],
+            "slanet-plus" => &["table_model", "detector", "recognizer"],
+            _ => return Err(invalid("Expected lynxtsr or slanet_plus")),
+        },
+        Task::Seal => &["seal_detector", "seal_recognizer"],
+        Task::Orientation => &["orientation"],
+        Task::Formula => &["formula_model"],
+    };
+    Ok(roles)
+}
+
+#[cfg(test)]
+mod standalone_tests {
+    use super::*;
+
+    #[test]
+    fn table_defaults_to_document_models() {
+        let plan = Config::default().model_plan().unwrap();
+        assert_eq!(plan.table_variant, "lynxtsr");
+        let roles = model_roles(Task::Table, &plan.table_variant).unwrap();
+        assert_eq!(roles, ["table_model", "table_model_head", "detector", "recognizer"]);
+        for role in roles {
+            assert!(plan.models.contains_key(*role));
+        }
+        let legacy = Config::default().table_model("slanet_plus").model_plan().unwrap();
+        assert_eq!(model_roles(Task::Table, &legacy.table_variant).unwrap(),
+                   ["table_model", "detector", "recognizer"]);
+    }
+
+    #[test]
+    #[ignore = "requires local OCR weights, ONNX Runtime and LYNXTSR_DIR"]
+    fn standalone_table_inference() {
+        let mut config = Config::default();
+        config.table_config["model_dir_or_path"] = json!(std::env::var("LYNXTSR_DIR").unwrap());
+        let resources = Resources { allow_download: false, ..Resources::default() };
+        let mut model = ImageModel::new(Task::Table, config, resources).unwrap();
+        let image = std::fs::read("../../demo/images/table_04.png").unwrap();
+        let result = model.predict_png(&image, Options::default()).unwrap().data;
+        let count = result["cell_bboxes"].as_array().unwrap().len();
+        assert!(count > 0);
+        assert_eq!(result["logic_points"].as_array().unwrap().len(), count);
+        assert_eq!(result["cell_texts"].as_array().unwrap().len(), count);
+        assert!(result["html"].as_str().unwrap().contains("<td"));
+    }
+}

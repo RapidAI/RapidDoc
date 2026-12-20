@@ -609,64 +609,10 @@ impl Engine {
                     });
                 }
             }
-            let started = std::time::Instant::now();
-            let mut cells = if variant == "lynxtsr" {
-                self.models.lynxtsr_cells(role, &format!("{role}_head"), resolve, png, &tokens)?
-            } else {
-                self.models.with_lazy(role, resolve, |m| m.transformer_cells_png(png, &tokens))?
-            };
-            timings.add(if variant == "lynxtsr" { "lynxtsr" } else { "table_transformer" }, started, 1);
-            if variant == "lynxtsr" && lynxtsr_ocr_refine {
-                let started = std::time::Instant::now();
-                rapiddoc_inference::lynxtsr::refine_cell_text(
-                    png, &mut cells, &tokens, excluded, |images| {
-                        let results = self.models.with_lazy("recognizer", resolve, |model| {
-                            model.recognize_images(images, 6)
-                        })?;
-                        Ok(results.into_iter().map(|result| (result.text, result.confidence)).collect())
-                    },
-                )?;
-                timings.add("lynxtsr_ocr_refine", started, 1);
-            }
-            cells.sort_by_key(|c| (c.row_nums[0], c.column_nums[0]));
-            let nrows = cells
-                .iter()
-                .flat_map(|c| c.row_nums.iter())
-                .max()
-                .map_or(0, |n| n + 1);
-            let mut html = String::from("<table>");
-            for row in 0..nrows {
-                html.push_str("<tr>");
-                for c in cells.iter().filter(|c| c.row_nums[0] == row) {
-                    let tag = if c.column_header { "th" } else { "td" };
-                    html.push('<');
-                    html.push_str(tag);
-                    if c.row_nums.len() > 1 {
-                        html.push_str(&format!(
-                            " rowspan=\"{}\"",
-                            c.row_nums.last().unwrap() - c.row_nums[0] + 1
-                        ));
-                    }
-                    if c.column_nums.len() > 1 {
-                        html.push_str(&format!(
-                            " colspan=\"{}\"",
-                            c.column_nums.last().unwrap() - c.column_nums[0] + 1
-                        ));
-                    }
-                    html.push('>');
-                    html.push_str(
-                        &c.text
-                            .replace('&', "&amp;")
-                            .replace('<', "&lt;")
-                            .replace('>', "&gt;"),
-                    );
-                    html.push_str("</");
-                    html.push_str(tag);
-                    html.push('>');
-                }
-                html.push_str("</tr>");
-            }
-            html.push_str("</table>");
+            let (cells, html) = grid_structure(
+                &mut self.models, png, &tokens, role, variant, excluded,
+                lynxtsr_ocr_refine, resolve, timings,
+            )?;
             let (width, height) = table_direction::dimensions(png)?;
             let limits = [width as f64, height as f64, width as f64, height as f64];
             let grid = Grid::new(
@@ -1658,4 +1604,103 @@ impl Engine {
         }
         Ok(filled)
     }
+}
+
+fn grid_structure(
+    models: &mut Models,
+    png: &[u8],
+    tokens: &[rapiddoc_inference::table_transformer::Token],
+    role: &str,
+    variant: &str,
+    excluded: &[String],
+    lynxtsr_ocr_refine: bool,
+    resolve: &mut Resolver<'_>,
+    timings: &mut Timings,
+) -> Result<(Vec<rapiddoc_inference::table_transformer::Cell>, String), Error> {
+    let started = std::time::Instant::now();
+    let mut cells = if variant == "lynxtsr" {
+        models.lynxtsr_cells(role, &format!("{role}_head"), resolve, png, tokens)?
+    } else {
+        models.with_lazy(role, resolve, |m| m.transformer_cells_png(png, tokens))?
+    };
+    timings.add(if variant == "lynxtsr" { "lynxtsr" } else { "table_transformer" }, started, 1);
+    if variant == "lynxtsr" && lynxtsr_ocr_refine {
+        let started = std::time::Instant::now();
+        rapiddoc_inference::lynxtsr::refine_cell_text(
+            png, &mut cells, tokens, excluded, |images| {
+                let results = models.with_lazy("recognizer", resolve, |model| {
+                    model.recognize_images(images, 6)
+                })?;
+                Ok(results.into_iter().map(|result| (result.text, result.confidence)).collect())
+            },
+        )?;
+        timings.add("lynxtsr_ocr_refine", started, 1);
+    }
+    cells.sort_by_key(|c| (c.row_nums[0], c.column_nums[0]));
+    let nrows = cells
+        .iter()
+        .flat_map(|c| c.row_nums.iter())
+        .max()
+        .map_or(0, |n| n + 1);
+    let mut html = String::from("<table>");
+    for row in 0..nrows {
+        html.push_str("<tr>");
+        for c in cells.iter().filter(|c| c.row_nums[0] == row) {
+            let tag = if c.column_header { "th" } else { "td" };
+            html.push('<');
+            html.push_str(tag);
+            if c.row_nums.len() > 1 {
+                html.push_str(&format!(
+                    " rowspan=\"{}\"",
+                    c.row_nums.last().unwrap() - c.row_nums[0] + 1
+                ));
+            }
+            if c.column_nums.len() > 1 {
+                html.push_str(&format!(
+                    " colspan=\"{}\"",
+                    c.column_nums.last().unwrap() - c.column_nums[0] + 1
+                ));
+            }
+            html.push('>');
+            html.push_str(
+                &c.text
+                    .replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;"),
+            );
+            html.push_str("</");
+            html.push_str(tag);
+            html.push('>');
+        }
+        html.push_str("</tr>");
+    }
+    html.push_str("</table>");
+    Ok((cells, html))
+}
+
+pub(crate) fn standalone_lynxtsr(
+    models: &mut Models,
+    png: &[u8],
+    tokens: &[rapiddoc_inference::table_transformer::Token],
+    refine: bool,
+) -> Result<Value, Error> {
+    let (cells, html) = grid_structure(
+        models, png, tokens, "table_model", "lynxtsr", &[], refine,
+        &mut |role| Err(error(format!("Missing preloaded model {role}"))),
+        &mut Timings::default(),
+    )?;
+    let (width, height) = table_direction::dimensions(png)?;
+    let limits = [width as f64, height as f64, width as f64, height as f64];
+    let mut boxes = Vec::new();
+    let mut logic = Vec::new();
+    let mut texts = Vec::new();
+    for cell in cells {
+        let bbox: [f64; 4] = std::array::from_fn(|i| cell.bbox[i].clamp(0., limits[i]));
+        boxes.push(bbox);
+        logic.push([cell.row_nums[0], *cell.row_nums.last().unwrap(),
+                    cell.column_nums[0], *cell.column_nums.last().unwrap()]);
+        texts.push(cell.text);
+    }
+    Ok(json!({"html":html, "cell_bboxes":boxes, "cell_texts":texts,
+              "logic_points":logic, "score":null}))
 }

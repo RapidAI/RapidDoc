@@ -12,6 +12,14 @@ from rapid_doc.model.table.rapid_table_self.table_structure.lynxtsr.reread impor
 from rapid_doc.model.table.rapid_table_self.table_structure.table_transformer.main import cells_to_result, ocr_to_tokens
 
 
+def test_standalone_table_defaults():
+    from rapid_doc.model.table.rapid_table_self.main import parse_args
+
+    assert RapidTableInput().model_type == ModelType.LYNXTSR
+    assert parse_args(["table.png"]).model_type == "lynxtsr"
+    assert parse_args(["table.png", "-m", "slanet_plus"]).model_type == "slanet_plus"
+
+
 def test_merged_cell_preserves_grid_text_and_ocr_assignment():
     grid = np.array([[0, 1], [2, 3]])
     tokens = [

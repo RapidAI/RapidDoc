@@ -20,6 +20,7 @@ mod seals;
 mod table_fallback;
 mod table_evidence;
 mod tables;
+pub(crate) use tables::standalone_lynxtsr;
 mod table_recovery;
 mod table_formula;
 mod schedule;

@@ -26,7 +26,7 @@ class ModelType(Enum):
 
 @dataclass
 class RapidTableInput:
-    model_type: Optional[ModelType] = ModelType.SLANETPLUS
+    model_type: Optional[ModelType] = ModelType.LYNXTSR
     model_dir_or_path: Union[str, Path, None, Dict[str, str]] = None
 
     engine_type: Optional[EngineType] = None

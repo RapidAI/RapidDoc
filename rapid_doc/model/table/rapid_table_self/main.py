@@ -227,7 +227,7 @@ def parse_args(arg_list: Optional[List[str]] = None):
         "-m",
         "--model_type",
         type=str,
-        default=ModelType.SLANETPLUS.value,
+        default=RapidTableInput.model_type.value,
         choices=[v.value for v in ModelType],
         help="Supported table rec models",
     )
