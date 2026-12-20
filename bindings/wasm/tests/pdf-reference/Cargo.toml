@@ -1,0 +1,14 @@
+[workspace]
+[package]
+name = "pdf-reference"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+rapiddoc-pdf = {path="../../../../rust/rapiddoc-pdf"}
+rapiddoc-core={path="../../../../rust/rapiddoc-core"}
+serde_json="1"
+
+[profile.dev]
+debug=0

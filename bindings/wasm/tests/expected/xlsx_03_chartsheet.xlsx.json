@@ -1,0 +1,155 @@
+{
+  "assets": {},
+  "document": {
+    "content_list_json": [
+      {
+        "page_idx": 0,
+        "text": "Duck Observations",
+        "text_level": 2,
+        "type": "text"
+      },
+      {
+        "page_idx": 0,
+        "table_body": "<table>\n  <tr>\n    <th><p>Year</p></th>\n    <th><p>Freshwater Ducks</p></th>\n    <th><p>Saltwater Ducks</p></th>\n    <th><p>Ducks</p></th>\n  </tr>\n  <tr>\n    <td><p>2019</p></td>\n    <td><p>120</p></td>\n    <td><p>80</p></td>\n    <td><p>200</p></td>\n  </tr>\n  <tr>\n    <td><p>2020</p></td>\n    <td><p>135</p></td>\n    <td><p>95</p></td>\n    <td><p>230</p></td>\n  </tr>\n  <tr>\n    <td><p>2021</p></td>\n    <td><p>150</p></td>\n    <td><p>100</p></td>\n    <td><p>250</p></td>\n  </tr>\n  <tr>\n    <td><p>2022</p></td>\n    <td><p>170</p></td>\n    <td><p>110</p></td>\n    <td><p>280</p></td>\n  </tr>\n  <tr>\n    <td><p>2023</p></td>\n    <td><p>160</p></td>\n    <td><p>120</p></td>\n    <td><p>280</p></td>\n  </tr>\n  <tr>\n    <td><p>2024</p></td>\n    <td><p>180</p></td>\n    <td><p>130</p></td>\n    <td><p>310</p></td>\n  </tr>\n</table>",
+        "table_caption": [],
+        "type": "table"
+      },
+      {
+        "page_idx": 1,
+        "text": "Duck Chart",
+        "text_level": 2,
+        "type": "text"
+      },
+      {
+        "page_idx": 1,
+        "text": "Wild Duck Observations by Year",
+        "type": "text"
+      },
+      {
+        "chart_caption": [],
+        "content": "<table>\n  <tr>\n    <th><p>Year</p></th>\n    <th><p>Freshwater Ducks</p></th>\n    <th><p>Saltwater Ducks</p></th>\n  </tr>\n  <tr>\n    <td><p>2019</p></td>\n    <td><p>120</p></td>\n    <td><p>80</p></td>\n  </tr>\n  <tr>\n    <td><p>2020</p></td>\n    <td><p>135</p></td>\n    <td><p>95</p></td>\n  </tr>\n  <tr>\n    <td><p>2021</p></td>\n    <td><p>150</p></td>\n    <td><p>100</p></td>\n  </tr>\n  <tr>\n    <td><p>2022</p></td>\n    <td><p>170</p></td>\n    <td><p>110</p></td>\n  </tr>\n  <tr>\n    <td><p>2023</p></td>\n    <td><p>160</p></td>\n    <td><p>120</p></td>\n  </tr>\n  <tr>\n    <td><p>2024</p></td>\n    <td><p>180</p></td>\n    <td><p>130</p></td>\n  </tr>\n</table>",
+        "img_path": "",
+        "page_idx": 1,
+        "type": "chart"
+      }
+    ],
+    "diagnostics": [],
+    "markdown": "## Duck Observations\n\n<table>\n  <tr>\n    <th><p>Year</p></th>\n    <th><p>Freshwater Ducks</p></th>\n    <th><p>Saltwater Ducks</p></th>\n    <th><p>Ducks</p></th>\n  </tr>\n  <tr>\n    <td><p>2019</p></td>\n    <td><p>120</p></td>\n    <td><p>80</p></td>\n    <td><p>200</p></td>\n  </tr>\n  <tr>\n    <td><p>2020</p></td>\n    <td><p>135</p></td>\n    <td><p>95</p></td>\n    <td><p>230</p></td>\n  </tr>\n  <tr>\n    <td><p>2021</p></td>\n    <td><p>150</p></td>\n    <td><p>100</p></td>\n    <td><p>250</p></td>\n  </tr>\n  <tr>\n    <td><p>2022</p></td>\n    <td><p>170</p></td>\n    <td><p>110</p></td>\n    <td><p>280</p></td>\n  </tr>\n  <tr>\n    <td><p>2023</p></td>\n    <td><p>160</p></td>\n    <td><p>120</p></td>\n    <td><p>280</p></td>\n  </tr>\n  <tr>\n    <td><p>2024</p></td>\n    <td><p>180</p></td>\n    <td><p>130</p></td>\n    <td><p>310</p></td>\n  </tr>\n</table>\n\n## Duck Chart\n\nWild Duck Observations by Year\n\n<table>\n  <tr>\n    <th><p>Year</p></th>\n    <th><p>Freshwater Ducks</p></th>\n    <th><p>Saltwater Ducks</p></th>\n  </tr>\n  <tr>\n    <td><p>2019</p></td>\n    <td><p>120</p></td>\n    <td><p>80</p></td>\n  </tr>\n  <tr>\n    <td><p>2020</p></td>\n    <td><p>135</p></td>\n    <td><p>95</p></td>\n  </tr>\n  <tr>\n    <td><p>2021</p></td>\n    <td><p>150</p></td>\n    <td><p>100</p></td>\n  </tr>\n  <tr>\n    <td><p>2022</p></td>\n    <td><p>170</p></td>\n    <td><p>110</p></td>\n  </tr>\n  <tr>\n    <td><p>2023</p></td>\n    <td><p>160</p></td>\n    <td><p>120</p></td>\n  </tr>\n  <tr>\n    <td><p>2024</p></td>\n    <td><p>180</p></td>\n    <td><p>130</p></td>\n  </tr>\n</table>",
+    "middle_json": {
+      "_backend": "office",
+      "_version_name": "0.9.11",
+      "pdf_info": [
+        {
+          "discarded_blocks": [],
+          "page_idx": 0,
+          "para_blocks": [
+            {
+              "index": 0,
+              "is_numbered_style": false,
+              "level": 2,
+              "lines": [
+                {
+                  "spans": [
+                    {
+                      "content": "Duck Observations",
+                      "type": "text"
+                    }
+                  ]
+                }
+              ],
+              "type": "title"
+            },
+            {
+              "blocks": [
+                {
+                  "index": 1,
+                  "lines": [
+                    {
+                      "spans": [
+                        {
+                          "html": "<table>\n  <tr>\n    <th><p>Year</p></th>\n    <th><p>Freshwater Ducks</p></th>\n    <th><p>Saltwater Ducks</p></th>\n    <th><p>Ducks</p></th>\n  </tr>\n  <tr>\n    <td><p>2019</p></td>\n    <td><p>120</p></td>\n    <td><p>80</p></td>\n    <td><p>200</p></td>\n  </tr>\n  <tr>\n    <td><p>2020</p></td>\n    <td><p>135</p></td>\n    <td><p>95</p></td>\n    <td><p>230</p></td>\n  </tr>\n  <tr>\n    <td><p>2021</p></td>\n    <td><p>150</p></td>\n    <td><p>100</p></td>\n    <td><p>250</p></td>\n  </tr>\n  <tr>\n    <td><p>2022</p></td>\n    <td><p>170</p></td>\n    <td><p>110</p></td>\n    <td><p>280</p></td>\n  </tr>\n  <tr>\n    <td><p>2023</p></td>\n    <td><p>160</p></td>\n    <td><p>120</p></td>\n    <td><p>280</p></td>\n  </tr>\n  <tr>\n    <td><p>2024</p></td>\n    <td><p>180</p></td>\n    <td><p>130</p></td>\n    <td><p>310</p></td>\n  </tr>\n</table>",
+                          "type": "table"
+                        }
+                      ]
+                    }
+                  ],
+                  "type": "table_body"
+                }
+              ],
+              "index": 1,
+              "type": "table"
+            }
+          ]
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 1,
+          "para_blocks": [
+            {
+              "index": 0,
+              "is_numbered_style": false,
+              "level": 2,
+              "lines": [
+                {
+                  "spans": [
+                    {
+                      "content": "Duck Chart",
+                      "type": "text"
+                    }
+                  ]
+                }
+              ],
+              "type": "title"
+            },
+            {
+              "index": 1,
+              "lines": [
+                {
+                  "spans": [
+                    {
+                      "content": "Wild Duck Observations by Year",
+                      "type": "text"
+                    }
+                  ]
+                }
+              ],
+              "type": "text"
+            },
+            {
+              "blocks": [
+                {
+                  "index": 2,
+                  "lines": [
+                    {
+                      "spans": [
+                        {
+                          "content": "<table>\n  <tr>\n    <th><p>Year</p></th>\n    <th><p>Freshwater Ducks</p></th>\n    <th><p>Saltwater Ducks</p></th>\n  </tr>\n  <tr>\n    <td><p>2019</p></td>\n    <td><p>120</p></td>\n    <td><p>80</p></td>\n  </tr>\n  <tr>\n    <td><p>2020</p></td>\n    <td><p>135</p></td>\n    <td><p>95</p></td>\n  </tr>\n  <tr>\n    <td><p>2021</p></td>\n    <td><p>150</p></td>\n    <td><p>100</p></td>\n  </tr>\n  <tr>\n    <td><p>2022</p></td>\n    <td><p>170</p></td>\n    <td><p>110</p></td>\n  </tr>\n  <tr>\n    <td><p>2023</p></td>\n    <td><p>160</p></td>\n    <td><p>120</p></td>\n  </tr>\n  <tr>\n    <td><p>2024</p></td>\n    <td><p>180</p></td>\n    <td><p>130</p></td>\n  </tr>\n</table>",
+                          "image_path": "",
+                          "type": "chart"
+                        }
+                      ]
+                    }
+                  ],
+                  "type": "chart_body"
+                }
+              ],
+              "index": 2,
+              "type": "chart"
+            }
+          ]
+        }
+      ]
+    },
+    "source_page_count": 2
+  },
+  "input": "demo/xlsx/xlsx_03_chartsheet.xlsx",
+  "models": [],
+  "options": {
+    "delimiters": "default",
+    "docx_only": false,
+    "empty_format": null,
+    "image_dir_name": "images",
+    "make_mode": "mm_markdown"
+  },
+  "sha256": "2b40c7e15aebc41f6677b8479e0ae655130f0daf503d20b3068d9179d2559002"
+}
