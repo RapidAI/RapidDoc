@@ -57,6 +57,18 @@ println!("{}", result.markdown.as_str().unwrap_or(""));
 
 原有配置映射仍可使用 `layout_config`、`ocr_config`、`formula_config`、`table_config` 和 `image_config`。模型别名、参数校验与会话设置由共享 SDK 处理，各语言无需重复实现。
 
+关闭对应模型后，`table_config` 和 `formula_config` 可分别设置 `disabled_mode`。默认 `text` 优先提取 PDF 原生文字，区域无可用文字时尝试 OCR，仍为空才保留截图。`image` 仅保留截图，`both` 同时输出文字与截图。行内公式随正文处理。表格按行输出，行间公式为普通文字，复杂公式建议使用 `both`。
+
+```rust,ignore
+let config = RapidDocConfig {
+    table_enable: false,
+    formula_enable: false,
+    table_config: serde_json::json!({"disabled_mode": "text"}),
+    formula_config: serde_json::json!({"disabled_mode": "both"}),
+    ..Default::default()
+};
+```
+
 ## 输入、输出与运行库
 
 `parse` 接收本地文件路径，也支持 HTTP/HTTPS 字符串，例如 `engine.parse("https://example.com/report.pdf", &options)`。共享加载器跟随 HTTP 重定向、发送下载进度并返回 HTTP 错误；连接、响应和读取超时均为 60 秒。URL 内容读入内存，不建立磁盘下载缓存，也不额外设置默认大小限制。下载结果包含 `metadata.source_name`，供绑定确定输出名称。

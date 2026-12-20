@@ -597,17 +597,161 @@ mod tests {
     }
 }
 
+#[test]
+fn disabled_regions_crop_only_when_requested_or_empty() {
+    use crate::legacy_page::{assets, render};
+    use super::{DisabledMode, Request};
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(100, 100)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    for (mode, found, count) in [
+        (DisabledMode::Text, true, 0),
+        (DisabledMode::Text, false, 2),
+        (DisabledMode::Both, true, 2),
+        (DisabledMode::Image, false, 2),
+    ] {
+        let mut dets = [
+            json!({"category_id":5,"score":0.99,"original_order":0,"poly":[2,2,98,2,98,40,2,40]}),
+            json!({"category_id":14,"score":0.99,"original_order":1,"poly":[2,60,98,60,98,98,2,98]}),
+        ];
+        let request = Request {
+            table_enabled: false,
+            formula_enabled: false,
+            table_disabled_mode: mode,
+            formula_disabled_mode: mode,
+            ..Default::default()
+        };
+        let targets = disabled_regions(&mut dets, &request);
+        assert_eq!(
+            targets.len(),
+            if mode == DisabledMode::Image { 0 } else { 2 }
+        );
+        if found {
+            for (i, bounds) in targets {
+                store_region_text(&mut dets[i], vec![(bounds, "x < y".into())]);
+            }
+        }
+        let request = json!({"model":{"layout_dets":dets},"page_width":100,"page_height":100,
+            "page_index":0,"scale":1.0,"formula_enabled":false});
+        let output = assets::assemble(&request, png.get_ref(), &[], false, 0.9).unwrap();
+        assert_eq!(output.assets.len(), count);
+        let mut page = output.page;
+        page["para_blocks"] = page["preproc_blocks"].take();
+        let mut export =
+            json!({"pages":[page],"make_mode":"mm_markdown","image_path_prefix":"images"});
+        let md = render(&export).unwrap();
+        assert_eq!(md.as_str().unwrap().matches("![](").count(), count);
+        export["make_mode"] = json!("content_list");
+        let list = render(&export).unwrap();
+        assert_eq!(list.as_array().unwrap().len(), 2);
+        for (item, kind) in list.as_array().unwrap().iter().zip(["table", "equation"]) {
+            assert_eq!(item.get("img_path").is_some(), count > 0);
+            if found {
+                assert_eq!(item["type"], "text");
+                assert_eq!(item["original_type"], kind);
+                assert_eq!(item["text"], "x < y");
+            } else {
+                assert_eq!(item["type"], kind);
+            }
+        }
+    }
+}
+
+#[test]
+fn disabled_region_fallback_preserves_order_and_escapes_text() {
+    let request = super::Request {
+        table_enabled: false,
+        formula_enabled: false,
+        ..Default::default()
+    };
+    let mut dets = [
+        json!({"category_id":5,"html":"old","poly":[0,0,90,0,90,40,0,40]}),
+        json!({"category_id":14,"poly":[0,50,90,50,90,90,0,90]}),
+    ];
+    assert_eq!(disabled_regions(&mut dets, &request).len(), 2);
+    assert!(dets[0].get("html").is_none());
+    store_region_text(
+        &mut dets[0],
+        vec![
+            ([40., 0., 60., 10.], "42".into()),
+            ([0., 0., 30., 10.], "A & B".into()),
+        ],
+    );
+    assert_eq!(dets[0]["html"], "<p>A &amp; B  42</p>\n");
+    assert_eq!(dets[0]["text_fallback"], true);
+    store_region_text(&mut dets[1], vec![([0., 50., 80., 80.], "x < y".into())]);
+    assert_eq!(dets[1]["fallback_text"], "x < y");
+    let mut empty = "\u{12}\u{f8f1}\u{fffd}".to_owned();
+    clean_region_text(&mut empty);
+    assert!(empty.is_empty());
+}
+
+fn disabled_regions(dets: &mut [Value], request: &super::Request) -> Vec<(usize, Bounds)> {
+    let mut targets = Vec::new();
+    for (i, det) in dets.iter_mut().enumerate() {
+        let mode = match det["category_id"].as_i64() {
+            Some(5) if !request.table_enabled => request.table_disabled_mode,
+            Some(8 | 14) if !request.formula_enabled => request.formula_disabled_mode,
+            _ => continue,
+        };
+        let fields = det.as_object_mut().unwrap();
+        for key in ["latex", "html", "text_fallback", "fallback_text"] {
+            fields.remove(key);
+        }
+        det["disabled_mode"] = json!(mode);
+        if mode != super::DisabledMode::Image {
+            if let Some((bounds, ..)) = region(det) {
+                targets.push((i, bounds));
+            }
+        }
+    }
+    targets
+}
+
+fn clean_region_text(text: &mut String) {
+    text.retain(|c| {
+        c.is_whitespace()
+            || !(c.is_control()
+                || matches!(c, '\u{fffd}' | '\u{e000}'..='\u{f8ff}' | '\u{f0000}'..='\u{10ffff}'))
+    });
+}
+
+fn store_region_text(det: &mut Value, lines: Vec<(Bounds, String)>) {
+    match det["category_id"].as_i64() {
+        Some(5) => {
+            let (boxes, texts): (Vec<_>, Vec<_>) = lines
+                .iter()
+                .map(|([l, t, r, b], text)| {
+                    (
+                        [[l, t], [r, t], [r, b], [l, b]],
+                        rapiddoc_render::escape_html(text.trim()),
+                    )
+                })
+                .unzip();
+            det["html"] = json!(super::table_fallback::plain_html(&json!([boxes, texts])));
+            det["text_fallback"] = json!(true);
+        }
+        Some(8 | 14) => det["fallback_text"] = json!(format_figure_text(lines)),
+        _ => det["image_text"] = json!(format_figure_text(lines)),
+    }
+}
+
 impl super::Engine {
     pub(super) fn recover_ocr_text(
         &mut self,
         page: &mut super::Page,
         resolve: &mut super::Resolver<'_>,
         body_ocr: bool,
-        image_ocr: bool,
+        request: &super::Request,
         native: bool,
     ) -> Result<(), rapiddoc_core::Error> {
         use rapiddoc_inference::{crop::PipelineImage, recognition_batch::Image};
         let dets = page.plan["model"]["layout_dets"].as_array_mut().unwrap();
+        let mut targets = disabled_regions(dets, request);
+        if !body_ocr && !request.image_ocr && targets.is_empty() {
+            return Ok(());
+        }
         let width = page.image.width as f64;
         let height = page.image.height as f64;
         let detect = |model: &mut rapiddoc_inference::Model| {
@@ -647,19 +791,19 @@ impl super::Engine {
             .filter(|(i, _)| !replacements.contains(i))
             .filter_map(|(_, det)| region(det))
             .collect();
-        let figures = if image_ocr {
-            figure_regions(dets, width, height)
-                .into_iter()
-                .filter(|(i, _)| !replacements.contains(i))
-                .collect()
-        } else {
-            vec![]
-        };
-        if !body_ocr && figures.is_empty() {
+        targets.retain(|(i, _)| !replacements.contains(i));
+        if request.image_ocr {
+            targets.extend(
+                figure_regions(dets, width, height)
+                    .into_iter()
+                    .filter(|(i, _)| !replacements.contains(i)),
+            );
+        }
+        if !body_ocr && targets.is_empty() {
             return Ok(());
         }
-        let mut figure_text = std::collections::BTreeMap::<usize, Vec<(Bounds, String)>>::new();
-        if native {
+        let mut region_text = std::collections::BTreeMap::<usize, Vec<(Bounds, String)>>::new();
+        if native && !targets.is_empty() {
             for line in page.facts["blocks"]
                 .as_array()
                 .into_iter()
@@ -667,35 +811,48 @@ impl super::Engine {
                 .filter_map(|block| block["lines"].as_array())
                 .flatten()
             {
-                if let Some((b, text)) = native_line(line, page.image.scale) {
-                    if let Some(&(i, _)) = figures.iter().find(|(_, r)| covered(b, *r)) {
-                        if !regions
+                if let Some((b, mut text)) = native_line(line, page.image.scale) {
+                    if let Some(&(i, _)) = targets.iter().find(|(_, r)| covered(b, *r)) {
+                        if dets[i]["disabled_mode"].is_string() {
+                            clean_region_text(&mut text);
+                            if !text.trim().is_empty() {
+                                region_text.entry(i).or_default().push((b, text));
+                            }
+                        } else if !regions
                             .iter()
                             .any(|&(r, cat, _, _, _)| cat != 3 && covered(b, r))
                         {
-                            figure_text.entry(i).or_default().push((b, text));
+                            region_text.entry(i).or_default().push((b, text));
                         }
                     }
                 }
             }
         }
-        let figures: Vec<_> = figures
+        let pending_targets: Vec<_> = targets
             .into_iter()
-            .filter(|(i, _)| !figure_text.contains_key(i))
+            .filter(|(i, _)| !region_text.contains_key(i))
             .collect();
-        if !body_ocr && !figures.is_empty() {
+        if !body_ocr && !pending_targets.is_empty() {
             boxes = self.models.with_lazy("detector", resolve, detect)?;
         }
         let mut pending = Vec::new();
         for item in boxes {
             let b = with_bounds(&item);
+            // Route media text before body recovery, without emitting duplicate paragraphs.
+            if let Some(&(i, _)) = pending_targets
+                .iter()
+                .find(|(i, r)| dets[*i]["disabled_mode"].is_string() && covered(b, *r))
+            {
+                pending.push((b, item.points, false, Some(i), false));
+                continue;
+            }
             let owned = regions.iter().any(|&(r, cat, _, html, label)| {
                 covered(b, r)
                     && match cat {
                         1 => !(r[0] <= b[0] && r[1] <= b[1] && b[2] <= r[2] && b[3] <= r[3]),
                         16 => false,
                         3 => label == Some("seal"),
-                        5 => html.is_some_and(|s| !s.is_empty()),
+                        5 => !request.table_enabled || html.is_some_and(|s| !s.is_empty()),
                         _ => true,
                     }
             });
@@ -707,7 +864,7 @@ impl super::Engine {
                 let inside_text = regions
                     .iter()
                     .any(|&(r, cat, _, _, _)| matches!(cat, 0 | 1) && covered(b, r));
-                let figure = figures
+                let figure = pending_targets
                     .iter()
                     .find(|(_, r)| covered(b, *r))
                     .map(|(i, _)| *i);
@@ -754,12 +911,20 @@ impl super::Engine {
                 let recognized = self.models.with_lazy("recognizer", resolve, |model| {
                     model.recognize_images(&crops, 6)
                 })?;
-                for ((b, _, inside, figure, picture_gap), result) in items.into_iter().zip(recognized) {
+                for ((b, _, inside, figure, picture_gap), result) in
+                    items.into_iter().zip(recognized)
+                {
                     if result.confidence < 0.5 || result.text.trim().is_empty() {
                         continue;
                     }
                     if let Some(i) = figure {
-                        figure_text.entry(i).or_default().push((b, result.text));
+                        let mut text = result.text;
+                        if dets[i]["disabled_mode"].is_string() {
+                            clean_region_text(&mut text);
+                        }
+                        if !text.trim().is_empty() {
+                            region_text.entry(i).or_default().push((b, text));
+                        }
                     } else if !(picture_gap && short_figure_label(&result.text))
                         && !repeats_recognized_text(b, &result.text, &regions)
                     {
@@ -787,8 +952,8 @@ impl super::Engine {
         if !confirmed.is_empty() {
             attach_recovered_row_fragments(&mut additions, &reliable);
         }
-        for (i, lines) in figure_text {
-            dets[i]["image_text"] = json!(format_figure_text(lines));
+        for (i, lines) in region_text {
+            store_region_text(&mut dets[i], lines);
         }
         for (index, _) in confirmed.into_iter().rev() {
             dets.remove(index);

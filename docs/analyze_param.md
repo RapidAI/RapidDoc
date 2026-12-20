@@ -21,6 +21,31 @@ Python 和 Rust 绑定都用 `engine(files)`。单个输入返回一个结果，
 
 `pipeline_parallel="auto"` 在设备配置为 CUDA 且批次允许时自动重叠公式识别和 OCR 检测。要确保启用 CUDA 调度，可设置 `RAPID_DOC_DEVICE_MODE=cuda`。设备配置本身为 `auto` 时，调度保持串行。传入 `True` 可以在其他设备上试用，`False` 关闭。保留原有公式和 OCR 批次、页码及跨页合并。DirectML 下 RapidFormula-M 整体使用 CPU，其他模型沿用各自的设备配置。
 
+## 关闭表格或公式识别（Python 主包及 Rust 绑定）
+
+```python
+from rapid_doc import RapidDoc
+
+engine = RapidDoc(
+    table_enable=False,
+    formula_enable=False,
+    table_config={"disabled_mode": "text"},
+    formula_config={"disabled_mode": "both"},
+)
+```
+
+`table_config` 和 `formula_config` 的 `disabled_mode` 独立生效，仅用于关闭对应模型后检测到的表格和行间公式。行内公式随正文处理。
+
+| 模式 | 默认 Markdown 和图片输出 |
+| --- | --- |
+| `text`（默认） | 优先提取 PDF 原生文字，区域无可用文字时尝试 OCR，仍为空才输出截图 |
+| `image` | 只输出截图，沿用原行为 |
+| `both` | 同时输出文字和截图，无文字时只输出截图 |
+
+扫描件和强制 OCR 模式直接使用 OCR。表格按行输出，公式为普通文字，复杂公式和表格列关系可能失真。需要核对原貌时建议使用 `both`。
+文字回退成功时，`content_list_json` 中的 `type` 为 `text`，`original_type` 为 `table` 或 `equation`。保留截图时可通过 `img_path` 获取图片路径。
+启用表格模型时的质量回退仍由 [fallback_to_text](table-fallback.md) 控制。
+
 ## 底层解析参数
 
 ```python

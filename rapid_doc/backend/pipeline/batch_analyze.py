@@ -15,7 +15,8 @@ from tqdm import tqdm
 from threading import RLock
 from rapid_doc.utils.inference_locks import synchronized
 from .analyze_utils import _extract_text_from_pdf, _run_ocr_det_batch, _process_single_table, _run_ocr_rec_postprocess
-from .layout_recovery import format_image_text, recover_layout_text, recover_unread_body_lines, split_native_columns
+from .layout_recovery import (format_image_text, recover_layout_text, recover_unread_body_lines,
+                              split_native_columns, disabled_region_text, apply_region_text)
 from .native_formula_number import mask_native_formula_number, native_formula_numbers, trim_following_prose
 from .table_formula import prepare_table_formula_crops
 from .model_init import AtomModelSingleton
@@ -93,6 +94,9 @@ class BatchAnalyze:
         self.ocr_config = ocr_config or {}
         self.formula_config = formula_config or {}
         self.table_config = table_config or {}
+        for name, config in (("table", self.table_config), ("formula", self.formula_config)):
+            if config.get("disabled_mode", "text") not in ("text", "image", "both"):
+                raise ValueError(f"{name}_config.disabled_mode must be text, image or both")
         
         # OCR 配置
         self.use_det_mode = self.ocr_config.get("use_det_mode", "auto")
@@ -198,6 +202,8 @@ class BatchAnalyze:
         # 5. 表格识别
         if self.table_enable:
             self._run_table_recognition(atom_model_manager, table_res_all_page, pdf_dict_list, scale_list)
+        if not self.table_enable or not self.formula_enable:
+            self._recover_disabled_regions(ocr_res_all_page, pdf_dict_list, scale_list, atom_model_manager)
         scanned_pages, image_ocr = recover_layout_text(
             ocr_res_all_page, pdf_dict_list, scale_list, atom_model_manager, self.ocr_config,
             self.image_ocr_enable,
@@ -253,10 +259,6 @@ class BatchAnalyze:
             )
             for item, page_dict in zip(images_layout_res, pdf_dict_list)
         ]
-        if not self.table_enable:
-            for page in images_layout_res:
-                for item in page:
-                    item.pop('html', None)
         # 如果是 txt 模式，移除原始图片中的版面元素
         if self.use_det_mode == 'txt':
             images_layout_res = remove_layout_in_ori_images(images_layout_res, pdf_dict_list, scale_list)
@@ -319,6 +321,8 @@ class BatchAnalyze:
             })
 
             # 表格区域
+            if not self.table_enable:
+                table_res_list = []
             for table_res in table_res_list:
                 if table_res.get('html'):
                     continue
@@ -345,8 +349,10 @@ class BatchAnalyze:
                 })
 
             # 公式区域
+            if not self.formula_enable:
+                continue
             numbers = []
-            if (self.formula_enable and not ocr_enable
+            if (not ocr_enable
                     and any(f.get('native_display_formula') for f in formula_res_list)):
                 numbers = native_formula_numbers(pdf_page, np_img.shape)
             for formula_res in formula_res_list:
@@ -374,6 +380,31 @@ class BatchAnalyze:
                 formula_res_all_page.append(entry)
 
         return ocr_res_all_page, table_res_all_page, formula_res_all_page
+
+    def _recover_disabled_regions(self, pages, pdfs, scales, manager):
+        modes = {}
+        if not self.table_enable:
+            modes[CategoryId.TableBody] = self.table_config.get("disabled_mode", "text")
+        if not self.formula_enable:
+            for category in (CategoryId.InterlineEquation_Layout, CategoryId.InterlineEquation_YOLO):
+                modes[category] = self.formula_config.get("disabled_mode", "text")
+
+        # Keep each region's OCR separate from body text and never mask the formula itself.
+        pending = []
+        for page, pdf, scale in zip(pages, pdfs, scales):
+            native = not page["ocr_enable"] and self.use_det_mode != "ocr"
+            for region in disabled_region_text(page["layout_res"], modes, pdf, scale, native):
+                pending.append(dict(page, ocr_enable=True, ocr_res_list=[region], layout_res=[],
+                                    single_page_mfdetrec_res=[], checkbox_res=[]))
+        if not pending:
+            return
+        if self.use_custom_ocr:
+            self._run_custom_ocr(pending)
+        else:
+            _run_ocr_det_batch(pending, manager, self.ocr_config)
+            _run_ocr_rec_postprocess([p["layout_res"] for p in pending], self.ocr_config)
+        for page in pending:
+            apply_region_text(page["ocr_res_list"][0], page["layout_res"])
 
     def _run_formula_and_ocr(self, formulas, pages, manager, pdfs, scales):
         custom = isinstance(self.model.ocr_model, CustomBaseModel)

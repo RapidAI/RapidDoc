@@ -325,7 +325,13 @@ fn markdown(b: &Value, mode: &str, prefix: &str, budget: &mut Budget) -> Result<
             else {
                 return Ok(text);
             };
-            if truth(&s["content"]) {
+            if let Some(plain) = s["fallback_text"].as_str() {
+                text = plain.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+                let path = string(s, "image_path")?;
+                if mode == "mm_markdown" && !path.is_empty() {
+                    text.push_str(&format!("\n\n![]({prefix}/{path})"));
+                }
+            } else if truth(&s["content"]) {
                 text = merge(b, budget)?;
             } else {
                 text = format!("![]({prefix}/{})", string(s, "image_path")?);
@@ -390,6 +396,9 @@ fn markdown(b: &Value, mode: &str, prefix: &str, budget: &mut Budget) -> Result<
                             if s["text_fallback"] == true {
                                 text.push_str(&fallback_markdown(&html));
                                 text.push('\n');
+                                if s["disabled_mode"] == "both" && mode == "mm_markdown" && !path.is_empty() {
+                                    text.push_str(&format!("\n![]({prefix}/{path})"));
+                                }
                             } else {
                                 text.push_str(&format!("\n{html}\n"));
                             }
@@ -436,8 +445,16 @@ fn content_list(
             else {
                 return Ok(None);
             };
-            out = json!({"type":"equation","img_path":format!("{prefix}/{}",string(s,"image_path")?)});
-            if truth(&s["content"]) {
+            out = json!({"type":"equation"});
+            let path = string(s, "image_path")?;
+            if !path.is_empty() {
+                out["img_path"] = json!(format!("{prefix}/{path}"));
+            }
+            if let Some(plain) = s["fallback_text"].as_str() {
+                out["type"] = json!("text");
+                out["original_type"] = json!("equation");
+                out["text"] = json!(plain);
+            } else if truth(&s["content"]) {
                 out["text"] = json!(merge(b, budget)?);
                 out["text_format"] = json!("latex");
             }
@@ -462,6 +479,10 @@ fn content_list(
                             if kind == "table" && !string(s, "html")?.is_empty() {
                                 if s["text_fallback"] == true {
                                     out["type"] = json!("text");
+                                    if s["disabled_mode"].is_string() {
+                                        out["original_type"] = json!("table");
+                                        out.as_object_mut().unwrap().remove("img_path");
+                                    }
                                     out["text"] =
                                         json!(crate::processing::inline_output::unescape_html(
                                             &fallback_prose(&string(s, "html")?)

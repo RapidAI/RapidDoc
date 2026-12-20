@@ -158,6 +158,8 @@ engine = RapidDoc(
 
 上例显式开启了 OCR 规则表格、备用模型和文字回退。默认规则引擎为 `docvortex`；备用模型与文字回退默认关闭，可分别用 `fallback_model_type=None`、`fallback_to_text=False` 关闭。
 
+设置 `table_enable=False` 或 `formula_enable=False` 时，对应区域默认优先提取原生文字，再尝试 OCR，仍无文字时保留截图。可独立配置 `table_config={"disabled_mode": "image"}` 仅保留表格截图，或 `formula_config={"disabled_mode": "both"}` 同时保留行间公式的普通文字与截图。两者默认均为 `text`。文字回退成功时，`content_list_json` 中的 `type` 为 `text`，`original_type` 为 `table` 或 `equation`。
+
 ## 模型与设备
 
 支持 `rapid-doc-rust[auto]`、`[directml]` 和 `[webgpu]`。Python 3.11+ 的 `[auto]` 在 Windows x64 安装 DirectML，在 Linux x64/ARM64、Apple Silicon 和 Windows ARM64 安装标准 ORT 和 WebGPU 插件。其余平台按 wheel 可用性安装标准 ORT。已有 GPU ORT 时请沿用原环境，避免混装。安装选项和运行时的设备选择独立。

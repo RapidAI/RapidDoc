@@ -1,6 +1,27 @@
 //! One configuration/default/alias policy for all supported host languages.
 use super::*;
 #[test]
+fn disabled_modes_are_independent_and_validated() {
+    use pipeline::DisabledMode;
+    let mut config = Config {
+        table_enable: false,
+        formula_enable: false,
+        ..Config::default()
+    };
+    let opts = ParseOptions::default();
+    let request = config.request(&opts, &config.model_plan().unwrap()).unwrap();
+    assert_eq!(request.formula_disabled_mode, DisabledMode::Text);
+    assert_eq!(request.table_disabled_mode, DisabledMode::Text);
+    config.table_config = json!({"disabled_mode":"image"});
+    config.formula_config = json!({"disabled_mode":"both"});
+    let request = config.request(&opts, &config.model_plan().unwrap()).unwrap();
+    assert_eq!(request.table_disabled_mode, DisabledMode::Image);
+    assert_eq!(request.formula_disabled_mode, DisabledMode::Both);
+    config.formula_config = json!({"disabled_mode":"invalid"});
+    assert!(config.model_plan().is_err());
+}
+
+#[test]
 fn cuda_batch_width_request() {
     let mut config = Config::default();
     let mut plan = config.model_plan().unwrap();
@@ -173,6 +194,8 @@ impl Config {
             "native_text":method!="ocr","auto_classify":method=="auto","clamp_page_range":true,
             "pipeline_parallel":self.pipeline_parallel.unwrap_or_else(||plan.models.get("detector").is_some_and(|m|m.device=="cuda")),
             "formula_enabled":formula_enabled,"formula_batch_size":formula_batch,
+            "formula_disabled_mode":f.get("disabled_mode").unwrap_or(&json!("text")),
+            "table_disabled_mode":t.get("disabled_mode").unwrap_or(&json!("text")),
             "table_formula_enabled":t.get("table_formula_enable").unwrap_or(&json!(true)),
             "table_enabled":options.table_enable.unwrap_or(self.table_enable),"seal_enabled":o.get("seal_enable").unwrap_or(&json!(true)),
             "lang":options.lang.as_deref().unwrap_or(&self.lang),"table_variant":plan.table_variant,

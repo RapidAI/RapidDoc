@@ -137,6 +137,7 @@ def page_model_info_to_page_info(
                 'score': block['score'],
                 "bbox": block['bbox'],
                 "content": "",
+                **{k: block[k] for k in ("disabled_mode", "fallback_text") if block.get(k)},
             })
     
     # 准备所有区块的 bbox
@@ -185,8 +186,9 @@ def page_model_info_to_page_info(
         return None
     
     # 对 image/table/interline_equation 截图
-    crops = [s for s in spans if s['type'] in (
-        ContentType.IMAGE, ContentType.TABLE, ContentType.INTERLINE_EQUATION)]
+    crops = [s for s in spans
+             if s['type'] in (ContentType.IMAGE, ContentType.TABLE, ContentType.INTERLINE_EQUATION)
+             and not (s.get('disabled_mode') == 'text' and (s.get('text_fallback') or s.get('fallback_text')))]
     if crops:
         if image_writer and page_img_md5 is None:
             page_img_md5 = bytes_md5(page_pil_img.tobytes())

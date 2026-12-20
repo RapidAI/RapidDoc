@@ -168,6 +168,55 @@ def _native_lines(page, scale):
             yield tuple(float(v) * scale for v in bbox), "".join(char["char"] for char in chars)
 
 
+def disabled_region_text(layout, modes, pdf, scale, native):
+    """Use native lines first and yield only regions that still need OCR."""
+    lines = None
+    for region in layout:
+        mode = modes.get(region["category_id"])
+        if not mode:
+            continue
+        region["disabled_mode"] = mode
+        region.pop("latex", None)
+        if region["category_id"] == CategoryId.TableBody:
+            region.pop("html", None)
+            region.pop("text_fallback", None)
+        if mode == "image":
+            continue
+        if native and pdf.get("rotate_label") not in ("90", "180", "270"):
+            if lines is None:
+                lines = list(_native_lines(pdf, scale)) if pdf.get("blocks") else []
+            bounds = _bounds(region["poly"])
+            spans = [{"category_id": CategoryId.OcrText, "poly": _poly(box), "text": text}
+                     for box, text in lines if _covered(box, [bounds])]
+            if apply_region_text(region, spans):
+                continue
+        yield region
+
+
+def apply_region_text(region, spans):
+    from html import escape
+    from rapid_doc.model.table.fallback import plain_html
+
+    valid = []
+    for span in spans:
+        if span["category_id"] != CategoryId.OcrText:
+            continue
+        # PDF math fonts can map glyphs to controls or private-use characters.
+        text = "".join(c for c in (span.get("text") or "")
+                       if c.isspace() or (c.isprintable() and c != "\ufffd")).strip()
+        if text:
+            valid.append(dict(span, text=text))
+    if not valid:
+        return False
+    if region["category_id"] == CategoryId.TableBody:
+        boxes = [list(zip(s["poly"][::2], s["poly"][1::2])) for s in valid]
+        region["html"] = str(plain_html((boxes, [escape(s["text"]) for s in valid])))
+        region["text_fallback"] = True
+    else:
+        region["fallback_text"] = format_image_text(valid)
+    return True
+
+
 def _table_text_key(text):
     return "".join(normalize("NFKC", text).casefold().split())
 
@@ -421,7 +470,7 @@ def recover_layout_text(pages, pdf_pages, scales, model_manager, ocr_config, ima
         regions = [_bounds(item["poly"]) for item in layout
                    if item["category_id"] != CategoryId.ImageBody
                    and not (needs_ocr and item["category_id"] == CategoryId.TableBody
-                            and not (item.get("html") or item.get("latex")))]
+                            and not (item.get("html") or item.get("latex") or item.get("disabled_mode")))]
         missing = [(box, line) for box, line in lines
                    if box[2] > box[0] and box[3] > box[1] and not _covered(box, regions)
                    and (not needs_ocr or not _conflicts_with_recognized(box, layout))]

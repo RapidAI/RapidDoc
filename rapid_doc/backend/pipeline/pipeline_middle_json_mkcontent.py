@@ -36,10 +36,15 @@ def make_blocks_to_markdown(paras_of_layout,
         elif para_type == BlockType.INTERLINE_EQUATION:
             if len(para_block['lines']) == 0 or len(para_block['lines'][0]['spans']) == 0:
                 continue
-            if para_block['lines'][0]['spans'][0].get('content', ''):
+            span = para_block['lines'][0]['spans'][0]
+            if span.get('fallback_text'):
+                para_text += escape(span['fallback_text'], quote=False)
+                if span.get('image_path') and mode == MakeMode.MM_MD:
+                    para_text += f"\n\n![]({img_buket_path}/{span['image_path']})"
+            elif span.get('content', ''):
                 para_text = merge_para_with_text(para_block)
             else:
-                para_text += f"![]({img_buket_path}/{para_block['lines'][0]['spans'][0]['image_path']})"
+                para_text += f"![]({img_buket_path}/{span['image_path']})"
         elif para_type == BlockType.IMAGE:
             if mode == MakeMode.NLP_MD:
                 continue
@@ -96,6 +101,9 @@ def make_blocks_to_markdown(paras_of_layout,
                                         if span.get('text_fallback'):
                                             from rapid_doc.model.table.fallback import markdown_prose
                                             para_text += '\n' + markdown_prose(span['html']) + '\n'
+                                            if (span.get('disabled_mode') == 'both' and span.get('image_path')
+                                                    and mode == MakeMode.MM_MD):
+                                                para_text += f"\n![]({img_buket_path}/{span['image_path']})"
                                         else:
                                             para_text += f"\n{span['html']}\n"
                                     elif span.get('image_path', ''):
@@ -286,11 +294,14 @@ def make_blocks_to_content_list(para_block, img_buket_path, page_idx, page_size)
     elif para_type == BlockType.INTERLINE_EQUATION:
         if len(para_block['lines']) == 0 or len(para_block['lines'][0]['spans']) == 0:
             return None
-        para_content = {
-            'type': ContentType.EQUATION,
-            'img_path': f"{img_buket_path}/{para_block['lines'][0]['spans'][0].get('image_path', '')}",
-        }
-        if para_block['lines'][0]['spans'][0].get('content', ''):
+        span = para_block['lines'][0]['spans'][0]
+        para_content = {'type': ContentType.EQUATION}
+        if span.get('image_path'):
+            para_content['img_path'] = f"{img_buket_path}/{span['image_path']}"
+        if span.get('fallback_text'):
+            para_content.update(type=ContentType.TEXT, original_type=ContentType.EQUATION,
+                                text=span['fallback_text'])
+        elif span.get('content', ''):
             para_content['text'] = merge_para_with_text(para_block)
             para_content['text_format'] = 'latex'
     elif para_type == BlockType.IMAGE:
@@ -323,6 +334,10 @@ def make_blocks_to_content_list(para_block, img_buket_path, page_idx, page_size)
                                     from rapid_doc.model.table.fallback import prose
                                     para_content['type'] = ContentType.TEXT
                                     para_content['text'] = unescape(prose(span['html']))
+                                    if span.get('disabled_mode'):
+                                        para_content['original_type'] = ContentType.TABLE
+                                        if not span.get('image_path'):
+                                            para_content.pop('img_path', None)
                                 else:
                                     para_content[BlockType.TABLE_BODY] = f"{span['html']}"
 

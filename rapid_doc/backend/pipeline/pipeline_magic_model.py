@@ -345,7 +345,7 @@ class MagicModel:
             CategoryId.InterlineEquation_YOLO, ['latex']
         )
         interline_equation_blocks = self.__get_blocks_by_type(
-            CategoryId.InterlineEquation_Layout
+            CategoryId.InterlineEquation_Layout, ['disabled_mode', 'fallback_text']
         )
         
         return inline_equations, interline_equations, interline_equation_blocks
@@ -404,6 +404,10 @@ class MagicModel:
                 'polygon_points': layout_det.get('polygon_points'),
             }
             
+            if layout_det.get('disabled_mode'):
+                span['disabled_mode'] = layout_det['disabled_mode']
+                if layout_det.get('fallback_text'):
+                    span['fallback_text'] = layout_det['fallback_text']
             if category_id == CategoryId.ImageBody:
                 span['type'] = ContentType.IMAGE
                 if layout_det.get('image_text'):

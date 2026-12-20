@@ -1042,6 +1042,11 @@ fn assemble_validated(
     }
     // 与 image_writer=None 的旧 cut_image_and_table 一致；不伪造图片已写出的路径。
     for span in &mut spans {
+        if span["disabled_mode"] == "text"
+            && (span["text_fallback"] == true || truth(&span["fallback_text"]))
+        {
+            continue;
+        }
         if matches!(
             span["type"].as_str().unwrap(),
             "image" | "table" | "interline_equation"

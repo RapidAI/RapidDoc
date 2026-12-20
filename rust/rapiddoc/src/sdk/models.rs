@@ -118,8 +118,8 @@ impl ModelPlan {
         let allowed=[
             "model_type model_dir_or_path docvortex_mode docvortex_layout_diagnostics docvortex_min_text_coverage layout_shape_mode conf_thresh markdown_ignore_labels engine_type engine_cfg iou_thresh",
             "engine_type engine_cfg Det.engine_type Rec.engine_type Det.model_path Rec.model_path use_det_mode seal_enable onnx_ops custom_model crop_sampling EngineConfig.onnxruntime.intra_op_num_threads EngineConfig.onnxruntime.inter_op_num_threads EngineConfig.onnxruntime.use_cuda EngineConfig.onnxruntime.cuda_ep_cfg.device_id EngineConfig.onnxruntime.gpu_id Det.limit_side_len Det.limit_type Det.thresh Det.box_thresh Det.unclip_ratio Det.use_dilation Det.mean Det.std",
-            "model_type model_dir_or_path engine_type engine_cfg batch_num",
-            "model_type model_dir_or_path engine_type engine_cfg unet.model_dir_or_path slanet_plus.model_dir_or_path table_transformer.model_dir_or_path cls.model_dir_or_path cls.model_type use_compare_table cls_conf_threshold enable_blank_cell_rec force_ocr lynxtsr_ocr_refine use_rule_table rule_table_engine rule_table_score_threshold fallback_model_type fallback_model_dir_or_path fallback_text_loss_threshold fallback_to_text use_word_box",
+            "model_type model_dir_or_path engine_type engine_cfg batch_num disabled_mode",
+            "model_type model_dir_or_path engine_type engine_cfg unet.model_dir_or_path slanet_plus.model_dir_or_path table_transformer.model_dir_or_path cls.model_dir_or_path cls.model_type use_compare_table cls_conf_threshold enable_blank_cell_rec force_ocr lynxtsr_ocr_refine use_rule_table rule_table_engine rule_table_score_threshold fallback_model_type fallback_model_dir_or_path fallback_text_loss_threshold fallback_to_text use_word_box disabled_mode",
         ];
         for (config, keys) in [l, o, f, t].iter().zip(allowed) {
             if !config.is_object() {
@@ -190,6 +190,13 @@ impl ModelPlan {
         }
         let table = text(t, "model_type", "lynxtsr");
         let table_variant = variant(table)?.into();
+        for config in [f, t] {
+            if config.get("disabled_mode").is_some_and(|mode| {
+                !matches!(mode.as_str(), Some("text" | "image" | "both"))
+            }) {
+                return Err(invalid("disabled_mode must be text, image or both"));
+            }
+        }
         if t.get("fallback_to_text").is_some_and(|v| !v.is_boolean()) {
             return Err(invalid("fallback_to_text must be bool"));
         }

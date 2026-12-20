@@ -60,6 +60,13 @@ type Resolver<'a> = dyn FnMut(&str) -> Result<Descriptor, Error> + 'a;
 pub struct Engine {
     models: Models,
 }
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum DisabledMode {
+    Text,
+    Image,
+    Both,
+}
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Request {
@@ -71,6 +78,8 @@ pub struct Request {
     pub native_text: bool,
     pub auto_classify: bool,
     pub formula_enabled: bool,
+    pub formula_disabled_mode: DisabledMode,
+    pub table_disabled_mode: DisabledMode,
     pub pipeline_parallel: bool,
     pub formula_batch_size: usize,
     pub table_enabled: bool,
@@ -122,6 +131,8 @@ impl Default for Request {
             native_text: true,
             auto_classify: false,
             formula_enabled: true,
+            formula_disabled_mode: DisabledMode::Text,
+            table_disabled_mode: DisabledMode::Text,
             pipeline_parallel: false,
             formula_batch_size: 1,
             table_enabled: true,
@@ -1160,12 +1171,12 @@ impl Engine {
                 );
                 let needs_ocr = !page.native_text || r.use_det_mode == "ocr" || rotated;
                 let recover_body = needs_ocr && !page.rule_layout;
-                if recover_body || r.image_ocr {
+                if recover_body || r.image_ocr || !r.table_enabled || !r.formula_enabled {
                     self.recover_ocr_text(
                         &mut page,
                         resolve,
                         recover_body,
-                        r.image_ocr,
+                        r,
                         !needs_ocr,
                     )?;
                 }

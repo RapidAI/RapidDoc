@@ -434,6 +434,7 @@ pub(super) fn extract(
             continue;
         }
         let mut s = base(d);
+        copy_disabled_fields(d, &mut s);
         match cat(d) {
             3 => {
                 s["type"] = json!("image");
@@ -519,11 +520,21 @@ pub(super) fn extract(
         }
     }
     if !formula && !get(8).is_empty() {
-        for block in get(8) {
-            spans.push(json!({"type":"interline_equation","score":block["score"],"bbox":block["bbox"],"content":""}));
+        for block in data.iter().filter(|d| cat(d) == 8) {
+            let mut span = json!({"type":"interline_equation","score":block["score"],"bbox":block["bbox"],"content":""});
+            copy_disabled_fields(block, &mut span);
+            spans.push(span);
         }
     }
     Ok((categories, spans))
+}
+
+fn copy_disabled_fields(det: &Value, span: &mut Value) {
+    for key in ["disabled_mode", "fallback_text"] {
+        if det[key].is_string() {
+            span[key] = det[key].clone();
+        }
+    }
 }
 
 #[cfg(test)]
