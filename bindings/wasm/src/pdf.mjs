@@ -7,6 +7,8 @@ import bind, {
   raster,
   last_scale,
   text_page,
+  analyze_page,
+  finish_document,
 } from "./rapiddoc_web_pdf.js";
 export async function openPdf() {
   const local = await bind();
@@ -61,6 +63,9 @@ export async function openPdf() {
     throw Error("PDFium binding failed");
   return {
     scale: last_scale,
+    analyzePage: (data, i, scale, regions, tables = true) =>
+      JSON.parse(analyze_page(data, i, scale, JSON.stringify(regions), tables)),
+    finish: (pages) => JSON.parse(finish_document(JSON.stringify(pages))),
     native: (data, i) => JSON.parse(text_page(data, i)),
     preview: (data) => JSON.parse(preview(data)),
     classify: (data, first, last) => JSON.parse(classify(data, first, last)),

@@ -575,7 +575,10 @@ fn render_mode_pixels(
     } else {
         ExtendedColorType::Rgba8
     };
+    #[cfg(not(target_arch = "wasm32"))]
     let encode_start = std::time::Instant::now();
+    #[cfg(target_arch = "wasm32")]
+    let encode_start = web_time::Instant::now();
     let mut png = Vec::new();
     let encoder = if transient && pixels.len() <= 24_000_000 {
         use image::codecs::png::{CompressionType, FilterType};

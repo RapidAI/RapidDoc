@@ -65,6 +65,8 @@ export async function withSite(test, script, isolated = false) {
         .end("<input type=file>");
     const model = /^\/models\/(PP-OCRv6_(?:det|rec)_small.onnx)$/.exec(path);
 
+    if (path === "/thesis.pdf")
+      return res.end(readFileSync("../../demo/pdfs/示例1-论文模板.pdf"));
     if (/^\/(text|mixed|scan|encrypted)\.pdf$/.test(path))
       return res.end(readFileSync("tests/pdf" + path));
     if (!model && !/^\/((ort|pdf)\/)?[\w.-]+\.(m?js|wasm)$/.test(path))

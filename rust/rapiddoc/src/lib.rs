@@ -20,16 +20,29 @@ mod current_python;
 #[cfg(test)]
 #[path = "../../test_support/json.rs"]
 mod test_json;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+mod recovery_text;
+pub mod document_output;
+pub mod pdf_source;
 pub mod legacy_block_sort;
 pub mod processing;
 /// Compatibility path for the original migration API.
 pub use processing as legacy_model;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod operations;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod models;
 pub mod page_assembly;
+#[cfg(not(target_arch = "wasm32"))]
 pub use rapiddoc_pdf::pagination;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod pipeline;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod sdk;
+#[cfg(not(target_arch = "wasm32"))]
 pub use sdk::{
     Config as RapidDocConfig, Document as RapidDocDocument, ParseOptions, RapidDoc,
     Resources as RuntimeResources,

@@ -278,7 +278,7 @@ unsafe fn rectangle(
 }
 pub(super) unsafe fn read(
     api: &dyn PdfiumLibraryBindings,
-    symbols: &libloading::Library,
+    symbols: &crate::symbols::Library,
     page: FPDF_PAGE,
     frame: B,
     rotation: i32,

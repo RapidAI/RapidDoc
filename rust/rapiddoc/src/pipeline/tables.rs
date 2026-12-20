@@ -1381,16 +1381,7 @@ impl Engine {
             return Ok(Vec::new());
         }
         let dets = array(&page.plan["model"]["layout_dets"])?;
-        let formulas = Value::Array(dets
-            .iter()
-            .filter(|d| matches!(d["category_id"].as_u64(), Some(8 | 13 | 14)))
-            .cloned()
-            .collect::<Vec<_>>());
-        let checkboxes = Value::Array(dets
-            .iter()
-            .filter(|d| d["category_id"] == 200)
-            .cloned()
-            .collect::<Vec<_>>());
+        let (formulas, checkboxes) = crate::processing::table_native_rule::obstacles(dets);
         let mut context = page.facts.clone();
         context["ori_image_list"] = json!([]);
         let mut filled = vec![];
@@ -1440,26 +1431,11 @@ impl Engine {
                     }
                     let started = std::time::Instant::now();
                     let g = geometry.as_ref().unwrap();
-                    let angle = op(
-                        "native_pdf_table_text_angle",
-                        json!({"chars":g["chars"],"table_bbox":plan["table_bbox"]}),
-                    )?;
-                    let recovered = native_adapter::recover_table_region_owned(
-                        json!({"table_input":{"page_size":g["page_size"],"chars":g["chars"],"drawing_lines":g["drawing_lines"],"rectangles":g["rectangles"],"table_bbox":plan["table_bbox"],"angle":angle},"tight_bboxes":g["tight_bboxes"],"origins":g["origins"]}),
-                    )?;
+                    let result = crate::processing::table_native_rule::recover(
+                        g, &plan["table_bbox"], &table, r.rule_table_score_threshold,
+                    );
                     timings.add("table_native_recovery", started, 1);
-                    if !recovered["recovery_error"].is_null() {
-                        return Err(error("Native table recovery failed"));
-                    }
-                    let result = if recovered.is_null() {
-                        Value::Null
-                    } else {
-                        json!({"html":recovered["content"],"source":recovered["result"]["source"],"confidence":recovered["result"]["confidence"],"diagnostics":recovered["result"]["diagnostics"]})
-                    };
-                    op(
-                        "accept_native_table_rule",
-                        json!({"table":table,"result":result,"threshold":r.rule_table_score_threshold}),
-                    )
+                    result
                 })();
                 match recovered {
                     Ok(v) => {

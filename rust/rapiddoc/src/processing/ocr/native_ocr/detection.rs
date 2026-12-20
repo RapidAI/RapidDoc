@@ -35,7 +35,7 @@ fn has_uncovered_row_ink(page: &Pixels, task: &Value, bands: &[[f64; 2]]) -> Res
         for y in top..bottom {
             strip.extend_from_slice(&page.data[y * stride + left * 3..y * stride + right * 3]);
         }
-        rapiddoc_inference::detection::has_foreground_ink(&strip)
+        rapiddoc_core::ocr::has_foreground_ink(&strip)
     }))
 }
 

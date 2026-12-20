@@ -118,13 +118,8 @@ fn assembly(out: &Path) {
             src.join(file)
         )
     }
-    source += "mod pipeline{pub mod recovery{use unicode_normalization::UnicodeNormalization;";
-    source += &part(
-        "pipeline/recovery.rs",
-        "pub(crate) fn key(",
-        "fn native_line(",
-    );
-    source+="}}\n#[allow(dead_code)] mod processing{use crate::legacy_page::{invalid,limit,unsupported,validate_tree};use rapiddoc_core::Error;use serde_json::{Value,json};";
+    source += &format!("#[path={:?}] mod recovery_text;", src.join("recovery_text.rs"));
+    source+="#[allow(dead_code)] mod processing{use crate::legacy_page::{invalid,limit,unsupported,validate_tree};use rapiddoc_core::Error;use serde_json::{Value,json};";
     source += &format!(
         "#[path={:?}] pub mod metrics;",
         src.join("processing/metrics.rs")

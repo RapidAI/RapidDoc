@@ -9,8 +9,7 @@ macro_rules! table {
  $(
  #[allow(non_snake_case)]
  unsafe extern "system" fn $name($($arg:$ty),*)->$result {
- let api=Pdfium::bind_to_system_library().expect("bound PDFium");
- api.$name($($arg as _),*) as _
+ super::RUNTIME.with(|slot| slot.get().expect("bound PDFium").raw.$name($($arg as _),*) as _)
  }
  )*
  impl Library{
@@ -39,6 +38,10 @@ table! {
  FPDFPageObj_GetFillColor(o:H,r:*mut u32,g:*mut u32,b:*mut u32,a:*mut u32)->i32;
  FPDFPageObj_GetStrokeColor(o:H,r:*mut u32,g:*mut u32,b:*mut u32,a:*mut u32)->i32;
  FPDFPageObj_GetBounds(o:H,l:*mut f32,b:*mut f32,r:*mut f32,t:*mut f32)->i32;
+ FPDFPath_GetPathSegment(o:H,i:i32)->H;
+ FPDFPathSegment_GetType(o:H)->i32;
+ FPDFPathSegment_GetClose(o:H)->i32;
+ FPDFPageObj_GetStrokeWidth(o:H,w:*mut f32)->i32;
  FPDFPath_CountSegments(o:H)->i32;
  FPDFPath_GetDrawMode(o:H,f:*mut i32,s:*mut i32)->i32;
 }

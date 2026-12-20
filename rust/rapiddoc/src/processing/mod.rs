@@ -54,10 +54,10 @@ pub(crate) fn with_source(
     fields
 }
 
-pub(crate) struct NativeStageProfile(Option<std::time::Instant>);
+pub(crate) struct NativeStageProfile(Option<crate::Instant>);
 impl NativeStageProfile {
     pub(crate) fn new() -> Self {
-        Self(std::env::var_os("RAPIDDOC_NATIVE_PROFILE").map(|_| std::time::Instant::now()))
+        Self(std::env::var_os("RAPIDDOC_NATIVE_PROFILE").map(|_| crate::Instant::now()))
     }
     pub(crate) fn mark(&mut self, stage: &str) {
         if let Some(previous) = self.0.as_mut() {
@@ -65,20 +65,20 @@ impl NativeStageProfile {
                 "RAPIDDOC_NATIVE_PROFILE {stage} {:.6}",
                 previous.elapsed().as_secs_f64()
             );
-            *previous = std::time::Instant::now();
+            *previous = crate::Instant::now();
         }
     }
 }
 // Aggregate repeated candidate stages instead of printing thousands of lines.
 pub(crate) struct NativeStageTotals {
-    checkpoint: Option<std::time::Instant>,
+    checkpoint: Option<crate::Instant>,
     totals: std::collections::BTreeMap<&'static str, (usize, std::time::Duration)>,
 }
 impl Default for NativeStageTotals {
     fn default() -> Self {
         Self {
             checkpoint: std::env::var_os("RAPIDDOC_NATIVE_PROFILE")
-                .map(|_| std::time::Instant::now()),
+                .map(|_| crate::Instant::now()),
             totals: Default::default(),
         }
     }
@@ -86,7 +86,7 @@ impl Default for NativeStageTotals {
 impl NativeStageTotals {
     pub(crate) fn begin(&mut self) {
         if self.checkpoint.is_some() {
-            self.checkpoint = Some(std::time::Instant::now());
+            self.checkpoint = Some(crate::Instant::now());
         }
     }
     pub(crate) fn mark(&mut self, stage: &'static str) {
@@ -94,7 +94,7 @@ impl NativeStageTotals {
             let item = self.totals.entry(stage).or_default();
             item.0 += 1;
             item.1 += previous.elapsed();
-            *previous = std::time::Instant::now();
+            *previous = crate::Instant::now();
         }
     }
 }
@@ -216,6 +216,7 @@ mod table_native_banded_rowspan;
 pub mod table_native_candidate;
 #[path = "table/table_native_engine.rs"]
 pub mod table_native_engine;
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "table/table_ocr_rule.rs"]
 pub mod table_ocr_rule;
 #[path = "table/table_native_engine_policy.rs"]
@@ -469,6 +470,7 @@ pub fn filter(request: &Value) -> Result<Value, Error> {
         composite_tables(&dets, &boxes)
     };
     let mut separate_display = vec![false; dets.len()];
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     let mut geometry = None;
     for i in 0..dets.len() {
         let b = boxes[i];
@@ -502,21 +504,26 @@ pub fn filter(request: &Value) -> Result<Value, Error> {
                     .and_then(Value::as_array)
                     .filter(|p| !p.is_empty())
                 {
-                    if geometry.is_none() {
-                        let path = request["geos_library"].as_str().ok_or_else(|| {
-                            unsupported("Polygon overlap requires the GEOS runtime")
-                        })?;
-                        geometry = Some(rapiddoc_inference::layout_geos::Context::load(
-                            std::path::Path::new(path),
-                        )?);
-                    }
-                    let a: Vec<[f64; 2]> =
-                        serde_json::from_value(json!(points)).map_err(|_| invalid())?;
-                    let b: Vec<[f64; 2]> =
-                        serde_json::from_value(dets[j]["polygon_points"].clone())
-                            .map_err(|_| invalid())?;
-                    if geometry.as_ref().unwrap().overlap(&a, &b, "small")? < 0.7 {
-                        continue;
+                    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+                    return Err(unsupported("Polygon overlap requires the GEOS runtime"));
+                    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+                    {
+                        if geometry.is_none() {
+                            let path = request["geos_library"].as_str().ok_or_else(|| {
+                                unsupported("Polygon overlap requires the GEOS runtime")
+                            })?;
+                            geometry = Some(rapiddoc_inference::layout_geos::Context::load(
+                                std::path::Path::new(path),
+                            )?);
+                        }
+                        let a: Vec<[f64; 2]> =
+                            serde_json::from_value(json!(points)).map_err(|_| invalid())?;
+                        let b: Vec<[f64; 2]> =
+                            serde_json::from_value(dets[j]["polygon_points"].clone())
+                                .map_err(|_| invalid())?;
+                        if geometry.as_ref().unwrap().overlap(&a, &b, "small")? < 0.7 {
+                            continue;
+                        }
                     }
                 }
                 // OCR masks the formula area while preserving the rest of the text block.

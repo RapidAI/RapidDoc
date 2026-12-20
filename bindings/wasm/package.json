@@ -48,6 +48,7 @@
     "test:ocr": "node tests/ocr.mjs",
     "test:cache": "node tests/cache.mjs",
     "test:pdf": "node tests/pdf.mjs",
+    "test:table-page": "node tests/table-page.mjs",
     "test:pages": "node tests/pages.mjs",
     "test:extras":"node tests/extras.mjs",
     "test:layout": "node tests/layout.mjs",

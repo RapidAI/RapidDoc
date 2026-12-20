@@ -7,18 +7,9 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib"]
 [dependencies]
+rapiddoc = { path = "../../../../rust/rapiddoc", default-features = false }
 pdfium-render = { version = "=0.9.4", default-features = false, features = ["pdfium_7350","thread_safe"] }
 wasm-bindgen = "=0.2.129"
 serde_json = "1"
 rapiddoc-core = { path = "../../../../rust/rapiddoc-core" }
-serde = { version = "1", features = ["derive"] }
-docvortex-core = { package = "rapiddoc-docvortex-core", path = "../../../../rust/vendor/docvortex-core" }
-docvortex-pdfium-paths = { package = "rapiddoc-docvortex-pdfium-paths", path = "../../../../rust/vendor/docvortex-pdfium-paths" }
-unicode-normalization = "=0.1.24"
-sha2 = "0.10"
-flate2 = "1"
-ttf-parser = "0.25.1"
-lopdf = { package = "rapiddoc-lopdf", path = "../../../../rust/vendor/lopdf-f64", default-features = false, features=["wasm_js"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
-regex = "1"
-web-time="1.1.0"
+rapiddoc-pdf = { path = "../../../../rust/rapiddoc-pdf" }

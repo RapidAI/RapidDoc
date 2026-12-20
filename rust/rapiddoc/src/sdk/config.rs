@@ -83,7 +83,7 @@ impl Default for Config {
             table_enable: true,
             lang: "ch".into(),
             make_md_mode: "mm_markdown".into(),
-            pdf_pages_batch: 64,
+            pdf_pages_batch: crate::pdf_source::DEFAULT_BATCH,
             cpu_spinning: None,
             cpu_dynamic_block_base: None,
             device: ["RAPID_DOC_DEVICE_MODE", "MINERU_DEVICE_MODE"]
@@ -204,7 +204,7 @@ impl Config {
             "use_rule_table":t.get("use_rule_table").and_then(Value::as_bool).unwrap_or(true)&&!t["force_ocr"].as_bool().unwrap_or(false),
             "use_compare_table":t.get("use_compare_table").and_then(Value::as_bool).unwrap_or(false),
             "cls_conf_threshold":t.get("cls_conf_threshold").unwrap_or(&json!(0.9)),
-            "rule_table_score_threshold":t.get("rule_table_score_threshold").unwrap_or(&json!(0.9)),
+            "rule_table_score_threshold":t.get("rule_table_score_threshold").unwrap_or(&json!(crate::processing::table_native_rule::DEFAULT_THRESHOLD)),
             "fallback_table_variant":plan.fallback_table_variant,
             "fallback_text_loss_threshold":t.get("fallback_text_loss_threshold").unwrap_or(&json!(0.2)),
             "fallback_to_text":t.get("fallback_to_text").unwrap_or(&json!(false)),
@@ -219,7 +219,7 @@ impl Config {
         });
         // A single serde boundary validates numeric and boolean fields for every
         // host. No host-specific default table or model alias implementation.
-        request["dpi"] = json!(200.);
+        request["dpi"] = json!(crate::pdf_source::DEFAULT_DPI);
         serde_json::from_value(request).map_err(|e| invalid(e.to_string()))
     }
 }

@@ -125,6 +125,9 @@ fn merge(block: &Value, budget: &mut Budget) -> Result<String, Error> {
             return Ok(String::new());
         }
         // Original guess_language_by_text catches classifier errors and uses txt.
+        #[cfg(target_arch = "wasm32")]
+        let language = "txt";
+        #[cfg(not(target_arch = "wasm32"))]
         let language = rapiddoc_inference::magika::language(code, budget.1.as_deref())
             .unwrap_or_else(|_| "txt".into());
         return Ok(format!("```{language}\n{code}\n```"));

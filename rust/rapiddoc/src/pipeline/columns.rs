@@ -112,7 +112,7 @@ fn disjoint(boxes: &[&Rect]) -> bool {
             < boxes.iter().map(|b| b[0]).fold(f64::NEG_INFINITY, f64::max)
 }
 
-pub(super) fn separate(page: &mut Value, model: &Value, scale: f64) {
+pub(crate) fn separate(page: &mut Value, model: &Value, scale: f64) {
     let Some(dets) = model["layout_dets"].as_array() else {
         return;
     };

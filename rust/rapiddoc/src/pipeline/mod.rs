@@ -14,7 +14,7 @@ mod export;
 mod native_formula_number;
 mod ocr;
 mod orientation;
-mod columns;
+use crate::pdf_source::{columns, PdfSource};
 pub(crate) mod recovery;
 mod seals;
 mod table_fallback;
@@ -354,7 +354,7 @@ fn classify_native_text(
     last: usize,
     progress: &mut dyn FnMut(Progress<'_>) -> Result<(), Error>,
 ) -> Result<bool, Error> {
-    let classified = rapiddoc_pdf::classification::classify(library, data, first, Some(last));
+    let classified = PdfSource::new(library, data).classify(first..last);
     if let Some(reason) = classified["error"].as_str() {
         progress(Progress {
             completed: None,
@@ -494,8 +494,8 @@ impl Engine {
         let profiling = std::env::var("RAPIDDOC_PROFILE").as_deref() == Ok("1");
         let pipeline_start = std::time::Instant::now();
         let initialization_base = self.models.initialization_time();
-        let limits = Limits::pdf_host();
-        let count = rapiddoc_pdf::page_count(library, data, None, &limits)?;
+        let source = PdfSource::new(library, data);
+        let count = source.page_count()?;
         if profiling {
             timings.add("pdf_open", pipeline_start, 1);
         }
@@ -539,12 +539,12 @@ impl Engine {
         let mut native_routes = vec![];
         let mut layout_routes = vec![];
         let mut text_routes = vec![];
-        for first in (range.start..range.end).step_by(r.window) {
+        for window in PdfSource::windows(range.clone(), r.window) {
+            let (first, last) = (window.start, window.end);
             let batch_base = timings.clone();
             // Bound the extra live memory across the entire page window.
             let mut rgb_budget = 48_000_000usize;
             let classify_start = std::time::Instant::now();
-            let last = range.end.min(first + r.window);
             // Keep the existing window classification for inputs without pagination metadata.
             let (batch_native_text, page_modes) = match (r.auto_classify, mappings) {
                 (true, Some(items)) => (
@@ -654,22 +654,11 @@ impl Engine {
                     detail: None,
                 })?;
                 let phase_started = std::time::Instant::now();
-                let mut facts = value(&rapiddoc_pdf::legacy_chars::read_page(
-                    library, data, index, None, true, &limits,
-                )?)?;
+                let mut facts = source.text(index)?;
                 if profiling {
                     timings.add("pdf_chars", phase_started, 1);
                 }
-                let (mut rendered, mut pixels) = rapiddoc_pdf::render::render_pipeline_page(
-                    library,
-                    data,
-                    index,
-                    r.dpi,
-                    16_000_000,
-                    None,
-                    &limits,
-                    last - first == 1,
-                )?;
+                let (mut rendered, mut pixels) = source.render(index, r.dpi, last - first == 1)?;
                 timings.add("render", phase_started, 1);
                 let mut original_image = None;
                 let mut orientation_label = None;
@@ -1304,14 +1293,7 @@ impl Engine {
             timings.add("finalize", phase_started, batch.len());
             all_pages.extend(batch);
         }
-        for (i, page) in all_pages.iter_mut().enumerate() {
-            page["page_idx"] = json!(i);
-        }
-        let mut pages = Value::Array(all_pages);
-        if range.len() > r.window {
-            pages = crate::legacy_paragraphs::split(&pages)?;
-        }
-        pages = crate::legacy_table_merge::merge(&pages)?;
+        let mut pages = crate::document_output::merge(all_pages, range.len() > r.window)?;
         for (index, (size, turns)) in layout_rotations {
             orientation::restore_page(&mut pages[index - range.start], size, turns);
         }

@@ -14,7 +14,7 @@ const server = createServer((req, res) => {
  import {classify,evidence,raster} from "./rapiddoc_web_pdf.js";
  import {openPdf} from "./pdf.mjs";
  try{
- Error.stackTraceLimit=40;const {preview:run}=await openPdf()
+ Error.stackTraceLimit=40;const {preview:run,analyzePage,finish}=await openPdf()
  const data=new Uint8Array(await (await fetch('/demo.pdf')).arrayBuffer())
  const pair=[run(data),run(data),{}]
  for(const name of ["text","rotate","scan","mixed","system","clip"]){
@@ -25,13 +25,27 @@ const server = createServer((req, res) => {
  const route=JSON.parse(classify(bytes,0))
  pair[2][name]={...value,method:route.classification.method};if(!raster(bytes,0).length)throw Error("No pixels")
  }
+ const thesis=new Uint8Array(await (await fetch("/thesis.pdf")).arrayBuffer())
+ const region={label:"table",order:3,score:0.99,coordinate:[84,618,511,680]}
+ pair.push(analyzePage(thesis,7,1,[region]).tables)
+ const formula={label:"inline_formula",order:4,score:0.99,coordinate:[100,643,120,654]}
+ pair.push(analyzePage(thesis,7,1,[region,formula]).tables)
+ pair.push(analyzePage(thesis,7,1,[region],false).tables)
+ const bbox=[0,0,100,80]
+ const continuation=[1,2].map(id=>{
+   const html='<table><tr><th>ID</th><th>Name</th></tr><tr><td>'+id+'</td><td>'+('AB'[id-1])+'</td></tr></table>'
+   const lines=[{bbox,spans:[{bbox,html,type:"table"}]}]
+   const table={type:"table",bbox,blocks:[{bbox,lines,type:"table_body"}]}
+   return {page_size:[200,200],discarded_blocks:[],preproc_blocks:[table],para_blocks:[table]}
+ })
+ pair.push(finish(continuation).markdown)
  postMessage(pair)
  }catch(e){postMessage(String(e)+' '+e.stack)}
  `);
   if (!/^[\w.-]+$/.test(path)) return res.writeHead(404).end();
   try {
     const data = readFileSync(
-      path === "demo.pdf"
+      path === "thesis.pdf" ? "../../demo/pdfs/示例1-论文模板.pdf" : path === "demo.pdf"
         ? "../../demo/pdfs/demo1.pdf"
         : path.endsWith(".pdf")
           ? "tests/pdf/" + path
@@ -69,6 +83,12 @@ try {
   else console.log(result);
   assert(Array.isArray(result));
   assert.deepEqual(result[0], result[1]);
+  assert.equal(result[3][3].table_parse_method, "docvortex_native");
+  assert.equal(result[3][3].html.match(/<tr>/g).length, 3);
+  assert.deepEqual(result[4], {}, "formula overlap must leave the table for model inference");
+  assert.deepEqual(result[5], {}, "disabled table recognition must skip DocVortex");
+  assert.equal(result[6].match(/<table>/g)?.length, 1, result[6]);
+  assert.match(result[6], /<td>1<\/td><td>A<\/td><\/tr><tr><td>2<\/td><td>B<\/td>/);
   assert.equal(result[0].count, 13);
   assert.equal(result[0].bytes, 320 * 416 * 4);
   assert(result[0].ink > 0 && result[0].ink < 320 * 416 * 3);

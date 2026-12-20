@@ -22,9 +22,8 @@ self.onmessage = async ({
       throw Error("Invalid PDF input");
     const engine = await (pdf ??= openPdf());
     const { count, classification } = engine.classify(bytes, first, last);
-    const method = classification.method;
-    if (!["txt", "ocr"].includes(method)) throw Error("Unsupported PDF route");
     for (let i = first; i < (last ?? count); i++) {
+      const method = classification.methods[i - first];
       const page = { index: i, method };
       const png =
         method === "ocr" || exportPage ? engine.raster(bytes, i) : null;
@@ -44,8 +43,14 @@ self.onmessage = async ({
           index: i,
           scale: engine.scale(),
           lines: page.ocr?.content_list_json,
-          native: method === "txt" ? engine.native(bytes, i) : undefined,
         };
+        if (method === "txt") {
+          const { native, tables } = engine.analyzePage(bytes, i, request.scale, info.regions);
+          request.native = native;
+          request.region_results = Object.fromEntries(
+            Object.entries(tables).map(([order, table]) => [order, table.html]),
+          );
+        }
         page.document = model.exportPage(png, request);
         page.layout = info;
         delete page.ocr;

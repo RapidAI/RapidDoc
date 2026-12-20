@@ -1,5 +1,5 @@
 use serde_json::{json, Value};
-use unicode_normalization::UnicodeNormalization;
+use crate::recovery_text::{key, table_rows};
 
 type Bounds = [f64; 4];
 type Region<'a> = (Bounds, i64, Option<f64>, Option<&'a str>, Option<&'a str>);
@@ -68,25 +68,6 @@ fn bounds(value: &Value) -> Option<Bounds> {
         value[2].as_f64()?,
         value[3].as_f64()?,
     ])
-}
-
-pub(crate) fn key(text: &str) -> String {
-    text.nfkc()
-        .filter(|c| !c.is_whitespace())
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
-pub(crate) fn table_rows(html: &str) -> Vec<String> {
-    let rows = crate::cached_regex!(r"(?is)<tr\b[^>]*>(.*?)</tr\s*>");
-    let tags = crate::cached_regex!(r"(?s)<[^>]*>");
-    rows.captures_iter(html)
-        .map(|r| {
-            key(&crate::processing::inline_output::unescape_html(
-                &tags.replace_all(&r[1], ""),
-            ))
-        })
-        .collect()
 }
 
 fn native_line(line: &Value, scale: f64) -> Option<(Bounds, String)> {

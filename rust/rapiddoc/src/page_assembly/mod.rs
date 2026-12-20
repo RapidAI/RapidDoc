@@ -403,7 +403,7 @@ impl CaptionChecks {
                 if s["bbox"] != *bbox || !eq(&s["original_order"], order) {
                     return false;
                 }
-                let key = crate::pipeline::recovery::key(s["content"].as_str().unwrap_or(""));
+                let key = crate::recovery_text::key(s["content"].as_str().unwrap_or(""));
                 let rows = &self.rows[i];
                 key.is_empty() || rows.is_empty() || rows.iter().any(|r| r.contains(&key))
             })
@@ -502,7 +502,7 @@ fn filter_spans(
                         if media_edge_caption(smaller, larger, blocks, work)? {
                             if first && larger["type"] == "table" {
                                 if let Some(html) = larger["html"].as_str().filter(|h| !h.is_empty()) {
-                                    checks.rows.entry(j).or_insert_with(|| crate::pipeline::recovery::table_rows(html));
+                                    checks.rows.entry(j).or_insert_with(|| crate::recovery_text::table_rows(html));
                                     checks.candidates.push((smaller["bbox"].clone(), smaller["original_order"].clone(), j));
                                 }
                             }

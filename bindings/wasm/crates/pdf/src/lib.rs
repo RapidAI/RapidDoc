@@ -1,11 +1,8 @@
-use pdfium_render::prelude::*;
 use wasm_bindgen::prelude::*;
 use serde_json::json;
 #[wasm_bindgen]
 pub fn preview(data: &[u8]) -> Result<String, String> {
-    let api = Pdfium::bind_to_system_library().map_err(|e| format!("{e:?}"))?;
-    unsafe {
-        api.FPDF_InitLibrary();
+    with_raw(Path::new(""), |api| unsafe {
         let doc = api.FPDF_LoadMemDocument64(data, None);
         let result = (|| {
             if doc.is_null() {
@@ -31,67 +28,27 @@ pub fn preview(data: &[u8]) -> Result<String, String> {
         if !doc.is_null() {
             api.FPDF_CloseDocument(doc)
         }
-        api.FPDF_DestroyLibrary();
-        result
-    }
+        result.map_err(|e: String| error(&e))
+    }).map_err(|e| e.message)
 }
-include!(concat!(env!("OUT_DIR"), "/modules.rs"));
-mod symbols;
+use rapiddoc_pdf::{character_primitives, image_infos, parsed_document, with_raw};
 use rapiddoc_core::{Error, ErrorCode, Limits};
 use std::path::Path;
+use rapiddoc::pdf_source::{PdfSource, DEFAULT_DPI};
 fn error(message: &str) -> Error {
     Error {
         code: ErrorCode::CorruptDocument,
         message: message.into(),
     }
 }
-fn with_raw<T>(
-    _: &Path,
-    op: impl FnOnce(&dyn PdfiumLibraryBindings) -> Result<T, Error>,
-) -> Result<T, Error> {
-    let api = Pdfium::bind_to_system_library().map_err(|_| error("PDFium unavailable"))?;
-    op(api.as_ref())
-}
-fn with_raw_symbols<T>(
-    p: &Path,
-    op: impl FnOnce(&dyn PdfiumLibraryBindings, &symbols::Library) -> Result<T, Error>,
-) -> Result<T, Error> {
-    with_raw(p, |api| op(api, &symbols::Library))
-}
-fn page_count(
-    p: &Path,
-    data: &[u8],
-    password: Option<&str>,
-    limits: &Limits,
-) -> Result<usize, Error> {
-    limits.check_input(data)?;
-    with_raw(p, |api| unsafe {
-        let doc = api.FPDF_LoadMemDocument64(data, password);
-        if doc.is_null() {
-            return Err(error("Cannot open PDF"));
-        }
-        let n = api.FPDF_GetPageCount(doc);
-        api.FPDF_CloseDocument(doc);
-        if n <= 0 || n as usize > limits.max_pages {
-            return Err(error("Invalid page count"));
-        }
-        Ok(n as usize)
-    })
-}
-fn initialized<T>(op: impl FnOnce() -> Result<T, Error>) -> Result<T, String> {
-    with_raw(Path::new(""), |api| unsafe {
-        api.FPDF_InitLibrary();
-        let result = op();
-        api.FPDF_DestroyLibrary();
-        result
-    })
-    .map_err(|e| e.message)
+fn pdf_result<T>(op: impl FnOnce() -> Result<T, Error>) -> Result<T, String> {
+    op().map_err(|e| e.message)
 }
 #[wasm_bindgen]
 pub fn evidence(data: &[u8], index: usize) -> Result<String, String> {
     let p = Path::new("");
     let limits = Limits::pdf_host();
-    initialized(|| {
+    pdf_result(|| {
         parsed_document::with_scope(data, || {
             let chars =
                 character_primitives::read_visible_geometry(p, data, index, None, true, &limits)?;
@@ -103,32 +60,23 @@ pub fn evidence(data: &[u8], index: usize) -> Result<String, String> {
 #[wasm_bindgen]
 pub fn classify(data: &[u8], first: usize, last: Option<usize>) -> Result<String, String> {
     let p = Path::new("");
-    initialized(|| {
-        let count = page_count(p, data, None, &Limits::pdf_host())?;
-        if first >= last.unwrap_or(count) || last.unwrap_or(count) > count {
+    pdf_result(|| {
+        let source = PdfSource::new(p, data);
+        let count = source.page_count().map_err(|_| error("Cannot open PDF"))?;
+        let end = last.unwrap_or(count);
+        if first >= end || end > count {
             return Err(error("Invalid page range"));
         }
-        let result = classification::classify(p, data, first, last);
-        if let Some(e) = result["error"].as_str() {
-            return Err(error(e));
-        }
+        let result = source.classify_windows(first..end)?;
         Ok(json!({"count":count,"classification":result}).to_string())
     })
 }
 #[wasm_bindgen]
 pub fn raster(data: &[u8], index: usize) -> Result<Vec<u8>, String> {
-    initialized(|| {
-        let page = render::render_pipeline_page(
-            Path::new(""),
-            data,
-            index,
-            200.,
-            16_000_000,
-            None,
-            &Limits::pdf_host(),
-            false,
-        )?
-        .0;
+    pdf_result(|| {
+        let page = PdfSource::new(Path::new(""), data)
+            .render(index, DEFAULT_DPI, false)?
+            .0;
         SCALE.set(page.scale);
         Ok(page.png)
     })
@@ -136,15 +84,49 @@ pub fn raster(data: &[u8], index: usize) -> Result<Vec<u8>, String> {
 
 #[wasm_bindgen]
 pub fn text_page(data: &[u8], index: usize) -> Result<String, String> {
-    initialized(|| {
-        let page =
-            legacy_chars::read_page(Path::new(""), data, index, None, false, &Limits::pdf_host())?;
-        Ok(json!(page).to_string())
-    })
+    pdf_result(|| PdfSource::new(Path::new(""), data).text(index).map(|v| v.to_string()))
 }
 
 thread_local! {static SCALE:std::cell::Cell<f64>=const{std::cell::Cell::new(0.)};}
 #[wasm_bindgen]
 pub fn last_scale() -> f64 {
     SCALE.get()
+}
+
+#[wasm_bindgen]
+pub fn analyze_page(
+    data: &[u8],
+    index: usize,
+    scale: f64,
+    regions: &str,
+    tables: bool,
+) -> Result<String, String> {
+    let regions = serde_json::from_str(regions).map_err(|e| e.to_string())?;
+    pdf_result(|| {
+        PdfSource::new(Path::new(""), data)
+            .analyze_page(index, scale, regions, tables)
+            .map(|v| v.to_string())
+    })
+}
+
+/// Browser workers emit one assembled page per batch. Merge in source order.
+#[wasm_bindgen]
+pub fn finish_document(pages: &str) -> Result<String, String> {
+    let pages: Vec<serde_json::Value> = serde_json::from_str(pages).map_err(|e| e.to_string())?;
+    if pages.is_empty() || pages.len() > 1000 {
+        return Err("Invalid document page count".into());
+    }
+    pdf_result(|| {
+        rapiddoc::legacy_page::with_host_page_budget(|| {
+            let multiple = pages.len() > 1;
+            let mut pages = rapiddoc::document_output::merge(pages, multiple)?;
+            let (markdown, content) =
+                rapiddoc::document_output::render(&mut pages, "mm_markdown", "images", None)?;
+            let mut out = json!({});
+            out["middle_json"] = pages;
+            out["markdown"] = markdown;
+            out["content_list_json"] = content;
+            Ok(out.to_string())
+        })
+    })
 }
