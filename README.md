@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">中文</a> · <a href="README_EN.md">English</a> · <a href="demo/demo.py">代码示例</a> · <a href="docs/analyze_param.md">参数说明</a> · <a href="CHANGELOG.md">更新日志</a> · <a href="https://gitee.com/hzkitty/KittyDoc">Gitee</a>
+  <a href="README.md">中文</a> · <a href="README_EN.md">English</a> · <a href="https://hzkitty.com/rapiddoc/">项目官网</a> · <a href="https://hzkitty.com/playground/">在线体验</a> · <a href="demo/demo.py">代码示例</a> · <a href="docs/analyze_param.md">参数说明</a> · <a href="CHANGELOG.md">更新日志</a> · <a href="https://gitee.com/hzkitty/KittyDoc">Gitee</a>
 </p>
 
 ## 😺 项目介绍

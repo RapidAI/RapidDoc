@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">中文</a> · <a href="README_EN.md">English</a> · <a href="demo/demo.py">Examples</a> · <a href="docs/analyze_param.md">Parameters</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://gitee.com/hzkitty/KittyDoc">Gitee</a>
+  <a href="README.md">中文</a> · <a href="README_EN.md">English</a> · <a href="https://hzkitty.com/rapiddoc/">Website</a> · <a href="https://hzkitty.com/playground/">Live Demo</a> · <a href="demo/demo.py">Examples</a> · <a href="docs/analyze_param.md">Parameters</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://gitee.com/hzkitty/KittyDoc">Gitee</a>
 </p>
 
 ## Introduction
