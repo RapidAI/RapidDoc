@@ -32,6 +32,7 @@ await withSite(async (page) => {
     }, task);
     assert.deepEqual(requests.splice(0), [
       "/models/" + cases[task].model.filename,
+      ...(task === "table" ? ["/models/" + cases.table.head.filename] : []),
     ]);
     let score = 0,
       pixels = 0;
@@ -47,6 +48,14 @@ await withSite(async (page) => {
       else assert.equal(a, b, path);
     }
     check(result, expected, task);
+    if (task === "table") {
+      const repeat = await page.evaluate(async () => {
+        const { analyzeImage } = await import("/index.js");
+        return analyzeImage(document.querySelector("input").files[0], "table");
+      });
+      assert.deepEqual(repeat, result);
+      assert.deepEqual(requests.splice(0), []);
+    }
     console.log(task, { pixels, score });
     assert.ok(score < 0.001 && pixels < 0.1);
   }

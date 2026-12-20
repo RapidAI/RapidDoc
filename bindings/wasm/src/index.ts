@@ -203,9 +203,10 @@ export async function* parsePdfPages(
     yield page;
 }
 
+export type TableToken = { bbox: [number, number, number, number]; text: string };
 export type ImageResults = {
   orientation: { rotation_degrees: number; score: number; margin: number };
-  table: { tokens: string[]; confidence: number; cell_bboxes: number[][] };
+  table: { tokens: string[]; cell_bboxes: number[][]; logic_points: number[][]; values?: string[]; html?: string; complete?: boolean };
   seal: { points: [number, number][]; score: number }[];
   formula: string[];
 };
@@ -226,6 +227,7 @@ export function createImageAnalyzer() {
       signal?: AbortSignal;
       modelBaseUrl?: string;
       onProgress?: Report;
+      tableTokens?: TableToken[];
     } = {},
   ): Promise<ImageResults[T]> {
     const { signal, onProgress } = options;
@@ -266,7 +268,7 @@ export function createImageAnalyzer() {
             resolve(data.result);
           }
         };
-        worker.postMessage({ input, task, base: base.href });
+        worker.postMessage({ input, task, base: base.href, tableTokens: options.tableTokens });
       });
     } finally {
       signal?.removeEventListener("abort", abort);
@@ -286,6 +288,7 @@ export async function analyzeImage<T extends keyof ImageResults>(
     signal?: AbortSignal;
     modelBaseUrl?: string;
     onProgress?: Report;
+    tableTokens?: TableToken[];
   } = {},
 ): Promise<ImageResults[T]> {
   const analyzer = createImageAnalyzer();

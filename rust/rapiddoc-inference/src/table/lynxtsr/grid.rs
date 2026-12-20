@@ -131,12 +131,89 @@ impl Grid {
             let r = y[1..].partition_point(|edge| *edge <= (y0 + y1) / 2.);
             cells[owners[r * nc + c]].spans.push(i);
         }
+        cells.sort_by_key(|c| (c.row_nums[0], c.column_nums[0]));
+        if nr >= 2 && nc >= 2 && cells.len() == nr * nc && tokens.len() >= nc * 2 {
+            cells = recover_rows(cells, nc, tokens);
+        }
         for cell in &mut cells {
             cell.text = order_text(&cell.spans, tokens);
         }
-        cells.sort_by_key(|c| (c.row_nums[0], c.column_nums[0]));
         cells
     }
+}
+
+// A missing separator can put two aligned numeric records in one tall row.
+// Only consider unmerged grids, with an adjacent row to establish the pitch.
+fn recover_rows(cells: Vec<Cell>, cols: usize, tokens: &[Token]) -> Vec<Cell> {
+    let center = |id: usize| {
+        let b = tokens[id].bbox;
+        (b[1] + b[3]) * 0.5
+    };
+    let numeric = |id: usize| crate::table_transformer::is_numeric(tokens[id].text.trim());
+    let height = |cell: &Cell| cell.bbox[3] - cell.bbox[1];
+    let mut splits = Vec::new();
+    for (r, row) in cells.chunks_exact(cols).enumerate() {
+        let h = height(&row[0]);
+        if h <= 0.
+            || ![r.checked_sub(1), Some(r + 1)]
+                .into_iter()
+                .flatten()
+                .filter_map(|n| cells.get(n * cols))
+                .any(|other| (2. * height(other) - h).abs() < h * 0.2)
+        {
+            continue;
+        }
+        let mut upper = (f64::INFINITY, f64::NEG_INFINITY);
+        let mut lower = upper;
+        let mut numbers = 0;
+        for cell in row {
+            let [a, b] = cell.spans.as_slice() else {
+                numbers = 0;
+                break;
+            };
+            let (a, b) = (*a, *b);
+            numbers += usize::from(numeric(a) && numeric(b));
+            let (y1, y2) = (center(a), center(b));
+            let (u, l) = (y1.min(y2), y1.max(y2));
+            upper = (upper.0.min(u), upper.1.max(u));
+            lower = (lower.0.min(l), lower.1.max(l));
+        }
+        if numbers >= 2
+            && upper.0 >= row[0].bbox[1]
+            && lower.1 <= row[0].bbox[3]
+            && lower.0 - upper.1 > h * 0.35
+            && upper.1 - upper.0 < h * 0.12
+            && lower.1 - lower.0 < h * 0.12
+        {
+            splits.push((r, (upper.1 + lower.0) * 0.5));
+        }
+    }
+    if splits.is_empty() {
+        return cells;
+    }
+    let mut out = Vec::with_capacity(cells.len() + cols * splits.len());
+    let mut cuts = splits.into_iter().peekable();
+    let mut bottom = Vec::with_capacity(cols);
+    for mut cell in cells {
+        let r = cell.row_nums[0];
+        let new_row = out.len() / cols;
+        cell.row_nums[0] = new_row;
+        if let Some(&(_, cut)) = cuts.peek().filter(|(index, _)| *index == r) {
+            let mut second = cell.clone();
+            cell.bbox[3] = cut;
+            second.bbox[1] = cut;
+            second.row_nums[0] += 1;
+            cell.spans.retain(|&id| center(id) < cut);
+            second.spans.retain(|&id| center(id) >= cut);
+            bottom.push(second);
+        }
+        out.push(cell);
+        if bottom.len() == cols {
+            out.append(&mut bottom);
+            cuts.next();
+        }
+    }
+    out
 }
 
 fn retain<T>(values: &mut Vec<T>, keep: &[bool]) {
@@ -304,4 +381,35 @@ pub(super) fn classify(nr: usize, nc: usize, scores: &[f32], row_scores: &[f32])
     }
     grid.collapse();
     grid
+}
+
+#[test]
+fn recover_aligned_records_only() {
+    let mut tokens = Vec::new();
+    for (y, words) in [(15., ["A&B", "10", "200"]), (25., ["B", "233", "40"])] {
+        for (i, text) in words.into_iter().enumerate() {
+            let x = i as f64 * 10. + 5.;
+            tokens.push(Token {
+                bbox: [x - 1., y - 1., x + 1., y + 1.],
+                text: text.into(),
+                block_num: 0,
+                line_num: tokens.len(),
+                span_num: 0,
+                confidence: 1.,
+            });
+        }
+    }
+    let read = |grid: &Grid, words: &[Token]| {
+        grid.cells(&[0., 10., 20., 30.], &[0., 10., 30.], 1., words)
+    };
+    let mut grid = Grid::empty(2, 3);
+    let cells = read(&grid, &tokens);
+    assert_eq!(cells.len(), 9);
+    assert_eq!(cells[7].text, "233");
+    assert_eq!(cells[7].row_nums, [2]);
+    assert_eq!(cells[7].spans, [4]);
+    assert!(crate::table_transformer::cells_html(&cells).contains("<td>A&amp;B</td>"));
+    assert_eq!(read(&grid, &tokens[..5]).len(), 6);
+    grid.labels[0][1] = 1;
+    assert_eq!(read(&grid, &tokens).len(), 5);
 }

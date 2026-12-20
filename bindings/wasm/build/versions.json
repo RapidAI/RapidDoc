@@ -81,10 +81,15 @@
       "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/orientation/rapid_orientation.onnx",
       "sha256": "2f62c9bfb830a0b417241269fde7ef2d0ad5446c0ed2b8af33b1f6543545e8e2"
     },
-    "slanet_plus": {
-      "filename": "slanet-plus.onnx",
-      "url": "https://www.modelscope.cn/models/RapidAI/RapidTable/resolve/v2.0.0/slanet-plus.onnx",
-      "sha256": "d57a942af6a2f57d6a4a0372573c696a2379bf5857c45e2ac69993f3b334514b"
+    "lynxtsr_splitter": {
+      "filename": "lynxtsr_eyes_splitter.onnx",
+      "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/table/lynxtsr/lynxtsr_eyes_splitter.onnx",
+      "sha256": "49fce9ac7aed286352c6590e5e3fd954039b309ada764f92d6a0c49566402198"
+    },
+    "lynxtsr_head": {
+      "filename": "lynxtsr_head.onnx",
+      "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/table/lynxtsr/lynxtsr_head.onnx",
+      "sha256": "f1e88cd6255c7083ce0a49fbd0210949686a0be921984e21e5507d9b114103bb"
     },
     "pp_ocrv4_mobile_seal_det": {
       "filename": "pp-ocrv4_mobile_seal_det.onnx",

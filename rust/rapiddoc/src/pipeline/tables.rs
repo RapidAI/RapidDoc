@@ -1637,44 +1637,7 @@ fn grid_structure(
         timings.add("lynxtsr_ocr_refine", started, 1);
     }
     cells.sort_by_key(|c| (c.row_nums[0], c.column_nums[0]));
-    let nrows = cells
-        .iter()
-        .flat_map(|c| c.row_nums.iter())
-        .max()
-        .map_or(0, |n| n + 1);
-    let mut html = String::from("<table>");
-    for row in 0..nrows {
-        html.push_str("<tr>");
-        for c in cells.iter().filter(|c| c.row_nums[0] == row) {
-            let tag = if c.column_header { "th" } else { "td" };
-            html.push('<');
-            html.push_str(tag);
-            if c.row_nums.len() > 1 {
-                html.push_str(&format!(
-                    " rowspan=\"{}\"",
-                    c.row_nums.last().unwrap() - c.row_nums[0] + 1
-                ));
-            }
-            if c.column_nums.len() > 1 {
-                html.push_str(&format!(
-                    " colspan=\"{}\"",
-                    c.column_nums.last().unwrap() - c.column_nums[0] + 1
-                ));
-            }
-            html.push('>');
-            html.push_str(
-                &c.text
-                    .replace('&', "&amp;")
-                    .replace('<', "&lt;")
-                    .replace('>', "&gt;"),
-            );
-            html.push_str("</");
-            html.push_str(tag);
-            html.push('>');
-        }
-        html.push_str("</tr>");
-    }
-    html.push_str("</table>");
+    let html = rapiddoc_inference::table_transformer::cells_html(&cells);
     Ok((cells, html))
 }
 

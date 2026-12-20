@@ -23,8 +23,9 @@ mod crop;
 mod layout_contour;
 #[path = "../../../../../rust/rapiddoc-inference/src/image/orientation.rs"]
 mod orientation;
-#[path = "../../../../../rust/rapiddoc-inference/src/table/structure.rs"]
-mod table_structure;
+#[path = "../../../../../rust/rapiddoc-inference/src/table/transformer/structure.rs"]
+mod table_transformer;
+mod lynxtsr;
 #[path = "../../../../../rust/rapiddoc-inference/src/formula/preprocess.rs"]
 mod formula_preprocess;
 #[path = "../../../../../rust/rapiddoc-inference/src/ocr/unicode_fix.rs"]
@@ -62,6 +63,7 @@ struct Page {
     width: usize,
     height: usize,
     input: Vec<f32>,
+    table: lynxtsr::Table,
     first: Vec<f32>,
     second: Vec<f32>,
     ids: Vec<i64>,
@@ -114,7 +116,7 @@ pub extern "C" fn prepare(kind: u32) -> usize {
                     }
                     orientation::prepare_rgb(&bgr, w, h, 16_000_000, 32_000_000)?
                 }
-                1 => table_structure::prepare(&bgr, w, h, 32_000_000)?.tensor,
+                1 => return Ok(p.table.prepare(&bgr, w, h)),
                 _ => seal::prepare(&bgr, w, h)?,
             };
             (t.shape, t.values)
@@ -122,6 +124,10 @@ pub extern "C" fn prepare(kind: u32) -> usize {
         p.input = values;
         Ok(json!({"shape":shape,"address":p.input.as_ptr() as usize,"size":p.input.len()}))
     })
+}
+#[no_mangle]
+pub extern "C" fn split() -> usize {
+    reply(|p| p.table.split(&p.first, &mut p.input))
 }
 #[no_mangle]
 pub extern "C" fn decode(kind: u32, a: usize, b: usize) -> usize {
@@ -132,14 +138,7 @@ pub extern "C" fn decode(kind: u32, a: usize, b: usize) -> usize {
         let (w, h) = (p.width, p.height);
         Ok(match kind {
             0 => json!(orientation_output(dict, tensor(vec![1, 4], first))?),
-            1 => json!(table_structure::decode(
-                &tensor(vec![1, a as i64, 8], first),
-                &tensor(vec![1, a as i64, b as i64], std::mem::take(&mut p.second)),
-                &table_structure::alphabet(dict)?,
-                w,
-                h,
-                table_structure::Variant::SlanetPlus
-            )?),
+            1 => return p.table.decode(&first, &p.second, dict),
             2 => json!(seal::polygons(&first, a, b, w, h)?),
             _ => {
                 let ids = p

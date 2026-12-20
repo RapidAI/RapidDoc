@@ -88,6 +88,9 @@ for directory in [
 ]:
     for f in sorted((ROOT / directory).glob("*.txt")):
         add(f.relative_to(ROOT).as_posix(), f)
+licenses["LynxTSR"] = "Apache-2.0"
+for name in ("LICENSE", "NOTICE"):
+    add("LynxTSR", ROOT / "rust/rapiddoc-inference/src/table/lynxtsr" / name)
 licenses = {key: spdx(value) for key, value in licenses.items()}
 (WEB / "components.json").write_text(
     json.dumps(licenses, indent=2, sort_keys=True) + "\n", encoding="utf8", newline="\n"

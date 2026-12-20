@@ -12,8 +12,8 @@ export async function withSite(test, script, isolated = false) {
     ? JSON.parse(readFileSync("target/release-pack.json")).dir + "/dist"
     : "dist";
   const extra = new Set(
-    Object.values(JSON.parse(readFileSync("tests/extras.json"))).map(
-      (v) => "/models/" + v.model.filename,
+    Object.values(JSON.parse(readFileSync("tests/extras.json"))).flatMap(
+      (v) => [v.model, v.head].filter(Boolean).map((m) => "/models/" + m.filename),
     ),
   );
   const server = createServer((req, res) => {

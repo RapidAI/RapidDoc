@@ -150,18 +150,22 @@ const table = await analyzeImage(pngFile, "table", {
   signal: controller.signal,
   onProgress: console.log,
 });
-console.log(table.tokens, table.cell_bboxes);
+console.log(table.tokens, table.cell_bboxes, table.logic_points);
 ```
 
-每次调用一个专属 Worker，按需加载一个模型，可取消。输入上限 32,000,000 字节，PNG 解码另受原生像素预算限制。印章输入需 8 位 RGB。四项独立调用，不自动加入 PDF 流程。
+每次调用一个专属 Worker，按需加载模型，可取消。输入上限 32,000,000 字节，PNG 解码另受原生像素预算限制。印章输入需 8 位 RGB。四项独立调用，不自动加入 PDF 流程。
 
 | 任务 | 模型 | 结果 |
 | --- | --- | --- |
 | orientation | rapid_orientation | 旋转角度、分数、差值 |
-| table | slanet_plus | 结构标记、置信度、单元格坐标，不含单元格 OCR |
+| table | LynxTSR | 默认返回 HTML 结构标记、单元格坐标和行列范围，不自动执行 OCR |
 | seal | pp_ocrv4_mobile_seal_det | 印章多边形和分数，不含印章文字 |
 | formula | rapid_formula_m | 单张公式的 LaTeX 字符串数组，权重约 144 MB |
 
-crates/extras 直接引入原生预处理和解码源码。构建脚本按源码边界提取不依赖原生会话的片段，上游变动时须复核。SLANet-plus 的 If 和 Loop 输出有四处标量声明与 ORT Web 推断冲突。在 SHA-256 和名称验证后，仅对内存副本忽略这四个 shape 字段，保留计算图、权重和缓存原件。模型升级需重新核对。
+表格任务与 Rust 原生共用图像预处理、网格划分和合并单元格逻辑。模型目录需要提供 `lynxtsr_eyes_splitter.onnx` 和 `lynxtsr_head.onnx`，清单键分别为 `table` 和 `table_head`，独立校验和缓存。超过 2560 个网格时沿用原生策略，跳过合并模型。
+
+若已有 PDF 文字或 OCR 结果，可在调用选项中传入 `tableTokens: [{ text, bbox }]`。坐标以表格裁图左上角为原点，单位为像素。Rust 负责文字归格、排序、规则网格的漏行恢复和 HTML 转义，额外返回 `values`、`html` 和表示文字覆盖是否充足的 `complete`。此接口处理单张表格裁图，不执行原生 PDF 的 DocVortex 规则解析。
+
+迁移旧版时请移除对 `confidence` 的依赖。LynxTSR 不提供整表置信度。`cell_bboxes` 使用原图像素坐标 `[x0, y0, x1, y1]`，`logic_points` 使用从零开始的闭区间 `[起始行, 结束行, 起始列, 结束列]`，顺序与 HTML 单元格一致。
 
 原生对照使用 tests/ocr-reference 中的 extras 二进制，工作目录为 bindings/wasm，传入原生 onnxruntime.dll 路径，输出 target/extras-native.json。核对后才能更新 tests/extras.json。每项目前各一个样本。真机测试须重新核对角度、表格标记和公式文本、印章顶点，分数误差小于 0.001，表格坐标误差小于 0.1 像素。另记录冷启动、再次加载、取消重试和大模型内存表现。

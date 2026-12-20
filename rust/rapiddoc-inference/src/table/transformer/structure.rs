@@ -101,6 +101,49 @@ pub struct Cell {
     #[serde(skip)]
     pub(crate) spans: Vec<usize>,
 }
+/// Serialize ordered cells after text assignment and optional OCR refinement.
+pub fn cells_html(cells: &[Cell]) -> String {
+    let nrows = cells
+        .iter()
+        .flat_map(|c| c.row_nums.iter())
+        .max()
+        .map_or(0, |n| n + 1);
+    let mut html = String::from("<table>");
+    for row in 0..nrows {
+        html.push_str("<tr>");
+        for c in cells.iter().filter(|c| c.row_nums[0] == row) {
+            let tag = if c.column_header { "th" } else { "td" };
+            html.push('<');
+            html.push_str(tag);
+            if c.row_nums.len() > 1 {
+                html.push_str(&format!(
+                    " rowspan=\"{}\"",
+                    c.row_nums.last().unwrap() - c.row_nums[0] + 1
+                ));
+            }
+            if c.column_nums.len() > 1 {
+                html.push_str(&format!(
+                    " colspan=\"{}\"",
+                    c.column_nums.last().unwrap() - c.column_nums[0] + 1
+                ));
+            }
+            html.push('>');
+            html.push_str(
+                &c.text
+                    .replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;"),
+            );
+            html.push_str("</");
+            html.push_str(tag);
+            html.push('>');
+        }
+        html.push_str("</tr>");
+    }
+    html.push_str("</table>");
+    html
+}
+
 impl Cell {
     pub fn token_indices(&self) -> &[usize] {
         &self.spans

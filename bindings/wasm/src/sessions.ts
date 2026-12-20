@@ -4,6 +4,7 @@ import {
   loadModel,
   type Report,
   type Role,
+  type ImageTask,
   type Spec,
 } from "./cache.js";
 
@@ -42,7 +43,7 @@ export function dictionary(data: Uint8Array, formula = false) {
 }
 export async function runtime(dedicated = false) {
   const ort: typeof Ort = await import(url("ort/ort.wasm.min.mjs"));
-  const models: Record<Role | "layout", Spec> = (await import(url("models.js")))
+  const models: Record<Role | "layout" | ImageTask | "table_head", Spec> = (await import(url("models.js")))
     .default;
   // Leave CPU capacity for concurrent page workers and region recognition.
   // Keep the main thread and non-isolated environments on the portable path.

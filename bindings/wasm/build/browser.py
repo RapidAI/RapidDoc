@@ -109,7 +109,7 @@ def build_modules(em, names):
         flags.extend(["-O2", "-sASSERTIONS=0"])
     for name in names:
         symbols = (
-            "_reserve,_prepare,_decode,_length,_release"
+            "_reserve,_prepare,_split,_decode,_length,_release"
             if name == "extras"
             else (
                 "_reserve,_run_layout,_result_len,_release_page"
@@ -149,7 +149,8 @@ def build_modules(em, names):
         specs["layout"] = LOCK["models"]["pp_doclayoutv4"]
         for role, key in {
             "orientation": "rapid_orientation",
-            "table": "slanet_plus",
+            "table": "lynxtsr_splitter",
+            "table_head": "lynxtsr_head",
             "seal": "pp_ocrv4_mobile_seal_det",
             "formula": "rapid_formula_m",
         }.items():
