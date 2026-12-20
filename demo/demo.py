@@ -24,7 +24,7 @@ def main(files: list[Path]) -> None:
     output_dir = HERE / "output"
     engine = RapidDoc(
         parse_method="auto",
-        max_workers=2,  # 并发准备输入和解析 Office，PDF 仍合批推理。
+        max_workers=2,  # 最多同时解析两份文件，结果按 files 的顺序返回。
         pipeline_parallel="auto",
         # 可选配置，完整参数见 docs/analyze_param.md。
         # formula_config={"model_type": "pp_formulanet_plus_m"},

@@ -1,4 +1,6 @@
 """LynxTSR cell geometry and text ordering, adapted from upstream table.py."""
+import re
+
 import numpy as np
 
 from rapid_doc.utils.cell_boundary import continues_cell
@@ -84,6 +86,17 @@ def _join_parts(parts, *, across_rows=False):
     return "".join(result)
 
 
+_IMAGE_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+
+
+def _token_key(item):
+    # Preserve the legacy text tie-break, but never sort by a random image UUID.
+    text = item[-1]
+    if len(text) == 36 and _IMAGE_ID.fullmatch(text):
+        return (*item[:-1], "")
+    return item
+
+
 def order_text(spans):
     words = []
     for span in spans:
@@ -92,7 +105,7 @@ def order_text(spans):
     lines = []
     current = []
     top, height = 0.0, 0.0
-    for cy, x0, h, text in sorted(words):
+    for cy, x0, h, text in sorted(words, key=_token_key):
         if current and cy - top > 0.5 * max(height, h, 1e-6):
             lines.append(current)
             current = []
@@ -101,5 +114,5 @@ def order_text(spans):
         current.append((x0, text))
     if current:
         lines.append(current)
-    ordered = (_join_parts(text for _, text in sorted(line)) for line in lines)
+    ordered = (_join_parts(text for _, text in sorted(line, key=_token_key)) for line in lines)
     return _join_parts(ordered, across_rows=True)

@@ -1,4 +1,5 @@
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import json
 import mimetypes
 import os
@@ -28,6 +29,7 @@ from rapid_doc.utils.enum_class import MakeMode
 from rapid_doc.utils.config_reader import get_processing_window_size
 from rapid_doc.utils.guess_suffix_or_lang import guess_suffix_by_bytes
 from rapid_doc.utils.pdf_image_tools import images_bytes_to_pdf_bytes
+from rapid_doc.utils.inference_locks import pdf_preparation
 
 DocumentInput = str | bytes | Path | BinaryIO | PreparedLongPagePdf
 
@@ -190,37 +192,32 @@ class RapidDoc:
 
         self._validate_image_output_mode(final_image_output_mode)
 
-        normalized_docs = self._normalize_inputs(normalized_inputs)
-        lang_list = self._normalize_lang_list(lang, len(normalized_docs))
+        lang_list = self._normalize_lang_list(lang, len(normalized_inputs))
+        workers = self.max_workers
+        configs = (self.layout_config, self.ocr_config, self.table_config, self.formula_config,
+                   self.checkbox_config, self.image_config)
+        if (final_image_writer is not None or final_md_writer is not None
+                or any(cfg.get("custom_model") is not None for cfg in configs)
+                or any(hasattr(item, "read") for item in normalized_inputs)):
+            workers = 1
+        if workers > 1 and final_output_dir:
+            # Match the names assigned by _normalize_single_input before opening writers.
+            names = set()
+            for index, item in enumerate(normalized_inputs):
+                if isinstance(item, str) and self._is_url(item):
+                    name = Path(self._infer_remote_name(item, index)).stem
+                elif isinstance(item, (str, Path)):
+                    name = Path(item).stem
+                else:
+                    name = f"document_{index + 1}"
+                names.add(name.casefold())
+            if len(names) != len(normalized_inputs):
+                workers = 1
 
-        outputs: list[RapidDocOutput] = []
-        pipeline_indexes: list[int] = []
-        office_indexes: list[int] = []
-        pipeline_pdf_bytes_list: list[bytes | dict[str, Any]] = []
-        pipeline_name_list: list[str] = []
-        pipeline_lang_list: list[str] = []
-
-        for index, doc in enumerate(normalized_docs):
-            if doc["suffix"] in office_suffixes:
-                office_indexes.append(index)
-                outputs.append(self._empty_output())
-                continue
-
-            if doc["suffix"] not in ["pdf", *image_suffixes]:
-                raise ValueError(f"Unsupported input suffix: {doc['suffix']}")
-
-            pipeline_indexes.append(index)
-            outputs.append(self._empty_output())
-            pipeline_pdf_bytes_list.append(doc["pdf_bytes"])
-            pipeline_name_list.append(doc["name"])
-            pipeline_lang_list.append(lang_list[index])
-
-        def parse_office(index):
-            doc = normalized_docs[index]
-            return self._parse_office(
+        def parse(index: int) -> RapidDocOutput:
+            doc = self._normalize_single_input(normalized_inputs[index], index)
+            options = dict(
                 name=doc["name"],
-                file_bytes=doc["raw_bytes"],
-                file_type=doc["suffix"],
                 output_dir=final_output_dir,
                 image_writer=final_image_writer,
                 md_writer=final_md_writer,
@@ -229,53 +226,34 @@ class RapidDoc:
                 f_dump_middle_json=f_dump_middle_json,
                 f_dump_content_list=f_dump_content_list,
             )
-
-        # Shared writers and equal output directories require input order.
-        office_workers = self.max_workers
-        if final_image_writer or final_md_writer or (
-            final_output_dir and len({normalized_docs[i]["name"].casefold() for i in office_indexes})
-            != len(office_indexes)
-        ):
-            office_workers = 1
-        if office_indexes:
-            for index, result in zip(office_indexes, _ordered_map(parse_office, office_indexes, office_workers)):
-                outputs[index] = result
-
-        if pipeline_pdf_bytes_list:
-            pipeline_outputs = self._parse_pipeline_batch(
-                names=pipeline_name_list,
-                pdf_bytes_list=pipeline_pdf_bytes_list,
-                lang_list=pipeline_lang_list,
+            if doc["suffix"] in office_suffixes:
+                return self._parse_office(
+                    file_bytes=doc["raw_bytes"], file_type=doc["suffix"], **options,
+                )
+            return self._parse_pipeline_document(
+                pdf_bytes=doc["pdf_bytes"],
+                lang=lang_list[index],
                 parse_method=final_parse_method,
                 formula_enable=final_formula_enable,
                 table_enable=final_table_enable,
-                output_dir=final_output_dir,
-                image_writer=final_image_writer,
-                md_writer=final_md_writer,
-                image_dir_name=final_image_dir_name,
-                image_output_mode=final_image_output_mode,
                 start_page_id=start_page_id,
                 end_page_id=end_page_id,
-                f_dump_middle_json=f_dump_middle_json,
-                f_dump_content_list=f_dump_content_list,
                 f_draw_layout_bbox=f_draw_layout_bbox,
                 f_draw_span_bbox=f_draw_span_bbox,
                 f_draw_line_sort_bbox=f_draw_line_sort_bbox,
                 f_dump_orig_pdf=f_dump_orig_pdf,
                 pdf_pages_batch=self.pdf_pages_batch,
+                **options,
             )
-            for output_index, result in zip(pipeline_indexes, pipeline_outputs):
-                outputs[output_index] = result
 
-        if is_batch:
-            return outputs
-        return outputs[0]
+        outputs = _ordered_map(parse, range(len(normalized_inputs)), workers)
+        return outputs if is_batch else outputs[0]
 
-    def _parse_pipeline_batch(
+    def _parse_pipeline_document(
         self,
-        names: list[str],
-        pdf_bytes_list: list[bytes | dict[str, Any]],
-        lang_list: list[str],
+        name: str,
+        pdf_bytes: bytes | dict[str, Any],
+        lang: str,
         parse_method: str,
         formula_enable: bool,
         table_enable: bool,
@@ -293,54 +271,26 @@ class RapidDoc:
         f_draw_line_sort_bbox: bool,
         f_dump_orig_pdf: bool,
         pdf_pages_batch: int,
-    ) -> list[RapidDocOutput]:
+    ) -> RapidDocOutput:
         from rapid_doc.cli.common import convert_pdf_bytes_to_bytes_by_pypdfium2
 
-        sliced_pdf_bytes_list = [
-            convert_pdf_bytes_to_bytes_by_pypdfium2(pdf_bytes, start_page_id, end_page_id)
-            for pdf_bytes in pdf_bytes_list
-        ]
+        with pdf_preparation:
+            sliced_pdf = convert_pdf_bytes_to_bytes_by_pypdfium2(pdf_bytes, start_page_id, end_page_id)
 
-        memory_image_writers: list[MemoryDataWriter] = []
-        combined_image_writers: list[DataWriter] = []
-        md_writers: list[DataWriter | None] = []
-        for name in names:
-            current_image_writer = image_writer
-            current_md_writer = md_writer
-            if output_dir:
-                local_image_dir, local_md_dir = prepare_env(output_dir, name, parse_method)
-                current_image_writer = FileBasedDataWriter(local_image_dir)
-                current_md_writer = FileBasedDataWriter(local_md_dir)
-            memory_image_writer, combined_image_writer = self._build_image_writer(
-                image_dir_name=image_dir_name,
-                extra_image_writer=current_image_writer,
-            )
-            memory_image_writers.append(memory_image_writer)
-            combined_image_writers.append(combined_image_writer)
-            md_writers.append(current_md_writer)
-
-        outputs: list[RapidDocOutput | None] = [None] * len(sliced_pdf_bytes_list)
-        middle_json_list: list[dict[str, Any] | None] = [None] * len(sliced_pdf_bytes_list)
-        finished = [False] * len(sliced_pdf_bytes_list)
-        tmp_start_page_id = 0
+        if output_dir:
+            local_image_dir, local_md_dir = prepare_env(output_dir, name, parse_method)
+            image_writer = FileBasedDataWriter(local_image_dir)
+            md_writer = FileBasedDataWriter(local_md_dir)
+        memory_writer, combined_writer = self._build_image_writer(image_dir_name, image_writer)
+        middle_json = None
         batch_idx = 0
         if not pdf_pages_batch:
             pdf_pages_batch = get_processing_window_size(default=64)
 
-        while not all(finished):
-            active_indexes = [idx for idx, is_finished in enumerate(finished) if not is_finished]
-            active_pdf_bytes_list = [sliced_pdf_bytes_list[idx] for idx in active_indexes]
-            active_lang_list = [lang_list[idx] for idx in active_indexes]
-            (
-                infer_results,
-                all_image_lists,
-                all_page_dicts,
-                final_lang_list,
-                ocr_enabled_list,
-                file_end_list,
-            ) = pipeline_doc_analyze(
-                active_pdf_bytes_list,
-                active_lang_list,
+        while True:
+            (infer_results, image_lists, page_dicts, languages, ocr_enabled, file_end) = pipeline_doc_analyze(
+                [sliced_pdf],
+                [lang],
                 parse_method=parse_method,
                 formula_enable=formula_enable,
                 table_enable=table_enable,
@@ -349,69 +299,47 @@ class RapidDoc:
                 formula_config=self.formula_config,
                 table_config=self.table_config,
                 checkbox_config=self.checkbox_config,
-                start_page_id=tmp_start_page_id,
+                start_page_id=batch_idx * pdf_pages_batch,
                 end_page_id=None,
                 pdf_pages_batch=pdf_pages_batch,
                 image_config=self.image_config,
                 **({} if self.pipeline_parallel == "auto" else {"pipeline_parallel": self.pipeline_parallel}),
             )
 
-            for active_idx, model_list in enumerate(infer_results):
-                original_idx = active_indexes[active_idx]
-
-                tmp_middle_json = pipeline_result_to_middle_json(
-                    model_list,
-                    all_image_lists[active_idx],
-                    all_page_dicts[active_idx],
-                    combined_image_writers[original_idx],
-                    final_lang_list[active_idx],
-                    ocr_enabled_list[active_idx],
-                    formula_enable,
-                    ocr_config=self.ocr_config,
-                    image_config=self.image_config,
-                    batch_idx=batch_idx,
-                    pdf_pages_batch=pdf_pages_batch,
-                )
-                if middle_json_list[original_idx] is None:
-                    middle_json_list[original_idx] = tmp_middle_json
-                else:
-                    middle_json_list[original_idx]["pdf_info"].extend(tmp_middle_json["pdf_info"])
-
-                if file_end_list[active_idx]:
-                    if f_dump_orig_pdf and md_writers[original_idx] is not None:
-                        md_writers[original_idx].write(
-                            f"{names[original_idx]}_origin.pdf",
-                            self._extract_pdf_bytes(pdf_bytes_list[original_idx]),
-                        )
-                    outputs[original_idx] = self._build_pipeline_output(
-                        name=names[original_idx],
-                        pdf_bytes=sliced_pdf_bytes_list[original_idx],
-                        middle_json=middle_json_list[original_idx],
-                        memory_image_writer=memory_image_writers[original_idx],
-                        md_writer=md_writers[original_idx],
-                        image_dir_name=image_dir_name,
-                        image_output_mode=image_output_mode,
-                        f_dump_middle_json=f_dump_middle_json,
-                        f_dump_content_list=f_dump_content_list,
-                        f_draw_layout_bbox=f_draw_layout_bbox,
-                        f_draw_span_bbox=f_draw_span_bbox,
-                        f_draw_line_sort_bbox=f_draw_line_sort_bbox,
-                    )
-                    finished[original_idx] = True
-                elif not model_list:
-                    raise RuntimeError(
-                        f"No pages parsed for {names[original_idx]} before reaching the end of the file."
-                    )
-
-            tmp_start_page_id += pdf_pages_batch
+            if not infer_results or (not file_end[0] and not infer_results[0]):
+                raise RuntimeError(f"No pages parsed for {name} before reaching the end of the file.")
+            window = pipeline_result_to_middle_json(
+                infer_results[0], image_lists[0], page_dicts[0], combined_writer,
+                languages[0], ocr_enabled[0], formula_enable,
+                ocr_config=self.ocr_config,
+                image_config=self.image_config,
+                batch_idx=batch_idx,
+                pdf_pages_batch=pdf_pages_batch,
+            )
+            if middle_json is None:
+                middle_json = window
+            else:
+                middle_json["pdf_info"].extend(window["pdf_info"])
+            if file_end[0]:
+                break
             batch_idx += 1
 
-        finished_outputs: list[RapidDocOutput] = []
-        for output in outputs:
-            if output is None:
-                raise RuntimeError("Pipeline batch finished without producing all outputs.")
-            finished_outputs.append(output)
-        return finished_outputs
+        if f_dump_orig_pdf and md_writer is not None:
+            md_writer.write(f"{name}_origin.pdf", self._extract_pdf_bytes(pdf_bytes))
+        return self._build_pipeline_output(
+            name=name,
+            pdf_bytes=sliced_pdf,
+            middle_json=middle_json,
+            memory_image_writer=memory_writer,
+            md_writer=md_writer,
+            image_dir_name=image_dir_name,
+            image_output_mode=image_output_mode,
+            f_dump_middle_json=f_dump_middle_json,
+            f_dump_content_list=f_dump_content_list,
+            f_draw_layout_bbox=f_draw_layout_bbox,
+            f_draw_span_bbox=f_draw_span_bbox,
+            f_draw_line_sort_bbox=f_draw_line_sort_bbox,
+        )
 
     def _build_pipeline_output(
         self,
@@ -566,12 +494,15 @@ class RapidDoc:
                 f"{name}_content_list.json",
                 json.dumps(output.content_list_json, ensure_ascii=False, indent=4),
             )
-        if f_draw_layout_bbox:
-            draw_layout_bbox(output.middle_json["pdf_info"], pdf_bytes, md_writer, f"{name}_layout.pdf")
-        if f_draw_span_bbox:
-            draw_span_bbox(output.middle_json["pdf_info"], pdf_bytes, md_writer, f"{name}_span.pdf")
-        if f_draw_line_sort_bbox:
-            draw_line_sort_bbox(output.middle_json["pdf_info"], pdf_bytes, md_writer, f"{name}_line_sort.pdf")
+        if not (f_draw_layout_bbox or f_draw_span_bbox or f_draw_line_sort_bbox):
+            return
+        with pdf_preparation:
+            if f_draw_layout_bbox:
+                draw_layout_bbox(output.middle_json["pdf_info"], pdf_bytes, md_writer, f"{name}_layout.pdf")
+            if f_draw_span_bbox:
+                draw_span_bbox(output.middle_json["pdf_info"], pdf_bytes, md_writer, f"{name}_span.pdf")
+            if f_draw_line_sort_bbox:
+                draw_line_sort_bbox(output.middle_json["pdf_info"], pdf_bytes, md_writer, f"{name}_line_sort.pdf")
 
     def _build_image_writer(
         self,
@@ -580,18 +511,6 @@ class RapidDoc:
     ) -> tuple[MemoryDataWriter, DataWriter]:
         memory_image_writer = MemoryDataWriter(parent_dir=image_dir_name)
         return memory_image_writer, FanoutDataWriter(memory_image_writer, extra_image_writer)
-
-    def _normalize_inputs(
-        self,
-        inputs: list[DocumentInput],
-    ) -> list[dict[str, Any]]:
-        # PDFium and the model manager stay on the calling thread. File-like
-        # objects may share a cursor, so read those sequentially too.
-        workers = 1 if any(hasattr(item, "read") for item in inputs) else self.max_workers
-        return _ordered_map(
-            lambda pair: self._normalize_single_input(pair[1], pair[0]),
-            list(enumerate(inputs)), workers,
-        )
 
     def _normalize_single_input(
         self,
@@ -757,9 +676,6 @@ class RapidDoc:
         encoded = base64.b64encode(image_bytes).decode("utf-8")
         return f"data:{mime_type};base64,{encoded}"
 
-    def _empty_output(self) -> RapidDocOutput:
-        return RapidDocOutput()
-
     def _validate_image_output_mode(self, image_output_mode: str) -> None:
         if image_output_mode not in {"url", "data_uri"}:
             raise ValueError(
@@ -779,6 +695,14 @@ class RapidDoc:
         return bool(parsed.scheme and parsed.netloc)
 
 
+def _ordered_map(function, items, workers):
+    if workers <= 1 or len(items) <= 1:
+        return list(map(function, items))
+
+    with ThreadPoolExecutor(max_workers=min(workers, len(items))) as pool:
+        return list(pool.map(function, items))
+
+
 if __name__ == '__main__':
 
     __dir__ = Path(__file__).resolve().parent.parent
@@ -792,11 +716,3 @@ if __name__ == '__main__':
     outputs = engine(doc_path_list, output_dir=output_dir)
     for output in outputs:
         print(output.markdown)
-
-def _ordered_map(function, items, workers):
-    if workers <= 1 or len(items) <= 1:
-        return list(map(function, items))
-    from concurrent.futures import ThreadPoolExecutor
-
-    with ThreadPoolExecutor(max_workers=min(workers, len(items))) as pool:
-        return list(pool.map(function, items))

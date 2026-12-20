@@ -4,6 +4,7 @@ from typing import List, Tuple
 from PIL import Image
 from loguru import logger
 
+from rapid_doc.utils.inference_locks import synchronized, model_cache, pdf_preparation
 from .model_init import MineruPipelineModel
 from ...cli.common import convert_pdf_to_bytes_by_pypdfium2
 from ...utils.config_reader import get_device
@@ -28,6 +29,7 @@ class ModelSingleton:
             cls._instance = super().__new__(cls)
         return cls._instance
 
+    @synchronized(model_cache)
     def get_model(
         self,
         lang=None,
@@ -89,19 +91,10 @@ def custom_model_init(
     return custom_model
 
 
-def doc_analyze(
-        pdf_bytes_list_all,
-        lang_list: list[str] = None,
-        parse_method: str = 'auto',
-        formula_enable=True,
-        table_enable=True,
-        layout_config=None,
-        ocr_config=None,
-        formula_config=None,
-        table_config=None,
-        checkbox_config=None,
-        start_page_id=None, end_page_id=None, pdf_pages_batch=None, image_config=None, pipeline_parallel="auto"
-):
+@synchronized(pdf_preparation)
+def _prepare_pages(pdf_bytes_list_all, lang_list, parse_method, layout_config, table_config,
+                   start_page_id, end_page_id, pdf_pages_batch):
+    """Materialize one window before allowing another document to enter PDFium."""
     file_end_list = []
     if pdf_pages_batch:
         pdf_bytes_list = []
@@ -111,10 +104,6 @@ def doc_analyze(
             file_end_list.append(file_end)
     else:
         pdf_bytes_list = pdf_bytes_list_all
-    """
-    适当调大MIN_BATCH_INFERENCE_SIZE可以提高性能，更大的 MIN_BATCH_INFERENCE_SIZE会消耗更多内存，
-    可通过环境变量MINERU_MIN_BATCH_INFERENCE_SIZE设置，默认值为384。
-    """
     # -------- 参数归一化 --------
     original_image_list = []
     page_strategies_list = []
@@ -135,12 +124,9 @@ def doc_analyze(
 
     if lang_list is None:
         lang_list = ["ch"] * len(pdf_bytes_list)
-    min_batch_inference_size = int(os.environ.get('MINERU_MIN_BATCH_INFERENCE_SIZE', 384))
 
     # 收集所有页面信息
     images_with_extra_info = []
-
-
     all_image_lists = []
     all_pdf_docs = []
     ocr_enabled_list = []
@@ -251,7 +237,29 @@ def doc_analyze(
                 _lang, all_pdf_dict[page_idx],
             ))
 
-    batch_size = min_batch_inference_size
+    return (images_with_extra_info, all_image_lists, all_pdf_docs, lang_list,
+            ocr_enabled_list, file_end_list)
+
+
+def doc_analyze(
+        pdf_bytes_list_all,
+        lang_list: list[str] = None,
+        parse_method: str = 'auto',
+        formula_enable=True,
+        table_enable=True,
+        layout_config=None,
+        ocr_config=None,
+        formula_config=None,
+        table_config=None,
+        checkbox_config=None,
+        start_page_id=None, end_page_id=None, pdf_pages_batch=None, image_config=None, pipeline_parallel="auto"
+):
+    (images_with_extra_info, all_image_lists, all_pdf_docs, lang_list,
+     ocr_enabled_list, file_end_list) = _prepare_pages(
+        pdf_bytes_list_all, lang_list, parse_method, layout_config, table_config,
+        start_page_id, end_page_id, pdf_pages_batch,
+    )
+    batch_size = int(os.environ.get("MINERU_MIN_BATCH_INFERENCE_SIZE", 384))
     total = len(images_with_extra_info)
     offsets = range(0, total, batch_size)
     results = []
@@ -277,7 +285,7 @@ def doc_analyze(
             page_dict.pop('_source_page_index', None)
 
     # 构建返回结果
-    infer_results = [[] for _ in pdf_bytes_list]
+    infer_results = [[] for _ in all_image_lists]
     if len(results) != total:
         raise RuntimeError(f"Expected {total} page predictions, got {len(results)}")
     predictions = iter(results)

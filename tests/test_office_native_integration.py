@@ -92,7 +92,7 @@ def test_six_formats_preserve_raw_text_and_assets(filename, pages, monkeypatch):
 @pytest.mark.parametrize("input_kind", ["path", "bytes", "stream"])
 def test_legacy_routes_use_native_parsing(filename, input_kind, monkeypatch):
     engine = RapidDoc()
-    monkeypatch.setattr(engine, "_parse_pipeline_batch", lambda **kw: pytest.fail("Office entered the PDF model pipeline"))
+    monkeypatch.setattr(engine, "_parse_pipeline_document", lambda **kw: pytest.fail("Office entered the PDF model pipeline"))
     monkeypatch.setattr(subprocess, "run", lambda *a, **kw: pytest.fail("Unexpected conversion"))
     path = FIXTURES / filename
     value = path if input_kind == "path" else path.read_bytes()
@@ -114,7 +114,7 @@ def test_legacy_batch_and_url_routes(monkeypatch):
             pass
     monkeypatch.setattr(main.requests, "get", lambda *a, **kw: Response())
     engine = RapidDoc()
-    monkeypatch.setattr(engine, "_parse_pipeline_batch", lambda **kw: pytest.fail("Office entered PDF pipeline"))
+    monkeypatch.setattr(engine, "_parse_pipeline_document", lambda **kw: pytest.fail("Office entered PDF pipeline"))
     outputs = engine([path, "https://example.org/deck.ppt"])
     assert len(outputs) == 2 and outputs[0].markdown == outputs[1].markdown
 

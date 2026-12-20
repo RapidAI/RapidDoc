@@ -6,13 +6,18 @@
 from rapid_doc import RapidDoc  # 也可使用 rapid_doc_rust
 
 engine = RapidDoc(max_workers=2, pipeline_parallel="auto")
-results = engine(["demo/pdfs/03.pdf", "demo/pdfs/05.pdf"])
+files = ["demo/pdfs/03.pdf", "demo/pdfs/05.pdf"]
+results = engine(files, output_dir="output")
+for path, result in zip(files, results):
+    print(path, result.markdown[:100])
 ```
 
-`max_workers=1` 默认按一个工作线程调度。设置为 2 后按输入顺序返回结果，内存占用会随并发文档数增加。使用不同的文件主名，避免导出时覆盖同名文件。
+Python 和 Rust 绑定都用 `engine(files)`。单个输入返回一个结果，列表输入按原顺序返回结果列表。Rust 原生接口为 `parse_batch`。运行 `python demo/demo.py demo/pdfs/03.pdf demo/pdfs/05.pdf` 可使用仓库中的样本。
 
-- Python 主包并发读取文件、下载 URL、转换图片和解析独立 Office 文件。PDF 共用原有页面批次和模型，避免多线程同时调用 PDFium。可能改变公式框的行内重试会先于 OCR 完成。
-- Rust 引擎并发解析完整文档并共享模型。单个 PDF 窗口有多个公式分组时，可以在处理下一组公式的同时检测上一组文字。自定义写入器、文件流或可能冲突的输出名会让 Python 绑定退回串行。
+- `max_workers` 限制同时处理的文件数，默认 1。建议先试 2。工作线程共享模型，长文档同时处理时会占用更多内存。若要分段消费大量结果，可循环向同一实例传入较短的文件列表。
+- 每份 PDF 独立分页、合并和导出。增加线程数不会拆分单个长 PDF。Python 不再把不同文件的页面放入同一推理批次，即使单线程也逐文件处理。与旧版跨文件合批相比，识别结果可能有细微差异。
+- Python 串行准备 PDF 页面，渲染仍可使用已有子进程池。可能改变行内公式框的重试先于 OCR 完成。Rust 在单个窗口包含多个公式分组时，可在识别下一组公式时检测上一组文字。
+- 文件流、自定义写入器或可能冲突的导出名会触发串行处理。Python 主包使用自定义模型时也会串行。导出时请使用不同文件主名，串行仍可能覆盖同名文件。
 
 `pipeline_parallel="auto"` 在设备配置为 CUDA 且批次允许时自动重叠公式识别和 OCR 检测。要确保启用 CUDA 调度，可设置 `RAPID_DOC_DEVICE_MODE=cuda`。设备配置本身为 `auto` 时，调度保持串行。传入 `True` 可以在其他设备上试用，`False` 关闭。保留原有公式和 OCR 批次、页码及跨页合并。DirectML 下 RapidFormula-M 整体使用 CPU，其他模型沿用各自的设备配置。
 

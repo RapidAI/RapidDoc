@@ -19,6 +19,7 @@ FILES = [
 
 if __name__ == "__main__":
     output = ROOT / "demo/output/rust-documents"
+    # 与 Python 主包相同，按文件并发，结果顺序与 FILES 一致。
     engine = RapidDoc(output_dir=output, max_workers=2, pipeline_parallel="auto")
     start_time = time.perf_counter()
     results = engine(FILES, f_draw_layout_bbox=True, f_draw_span_bbox=True)

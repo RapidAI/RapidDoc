@@ -85,7 +85,7 @@ for path, output in zip(files, outputs):
     print(path, output.markdown)
 ```
 
-使用 `RapidDoc(max_workers=2, pipeline_parallel="auto")` 开启并发。Python 主包并发准备输入和解析 Office，PDF 继续合批推理。Rust 引擎可并发解析完整文档。详见[并发参数](docs/analyze_param.md#文档并发与流水线)。
+Python 和 Rust 都通过 `RapidDoc(max_workers=2)(files)` 并发解析独立文件，按输入顺序返回。默认 `max_workers=1`。同一文件内的 OCR、公式批次和跨页合并保持不变。详见[并发参数](docs/analyze_param.md#文档并发与流水线)。
 
 ### 从源码安装
 

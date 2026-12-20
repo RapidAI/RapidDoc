@@ -1,6 +1,8 @@
 import json
 from typing import List, Dict, Any
 
+from threading import RLock
+from rapid_doc.utils.inference_locks import synchronized
 from rapid_doc.model.ocr.seal_crop import SortPolyBoxes, CropByPolys
 from rapid_doc.model.ocr.onnx_ops_session import (
     ops_settings, install_onnx_ops, configure_cuda_onnx,
@@ -32,6 +34,9 @@ DEFAULT_SEAL_DEBUG_DIR = os.path.join(
 )
 
 class RapidOcrModel(object):
+    # OCR calls can nest and mutate detector preprocessing state.
+    _inference_lock = RLock()
+
     def __init__(self, det_db_box_thresh=0.5, lang=None, ocr_config=None, use_dilation=False, det_db_unclip_ratio=1.8, enable_merge_det_boxes=True, is_seal=False):
         ocr_config = dict(ocr_config or {})
         implicit_ops = "onnx_ops" not in ocr_config
@@ -195,6 +200,7 @@ class RapidOcrModel(object):
         with open(os.path.join(sample_dir, "meta.json"), "w", encoding="utf-8") as f:
             json.dump(records, f, ensure_ascii=False, indent=2)
 
+    @synchronized(_inference_lock)
     def ocr(self,
             img,
             det=True,
@@ -291,6 +297,7 @@ class RapidOcrModel(object):
 
     map_boxes_to_original = staticmethod(map_boxes_to_original)
 
+    @synchronized(_inference_lock)
     def __call__(self, img, mfd_res=None, *, seal_crops=None):
 
         if img is None:
@@ -346,6 +353,7 @@ class RapidOcrModel(object):
         return filter_boxes, filter_rec_res
 
 
+    @synchronized(_inference_lock)
     def text_recognizer_call(self, args: TextRecInput, tqdm_enable=False, tqdm_desc="OCR-rec Predict") -> TextRecOutput:
         from .recognition_batch import recognize_lines
 
@@ -355,6 +363,7 @@ class RapidOcrModel(object):
                                      group_widths=True, progress=bar.update)
         return TextRecOutput(images, *result)
 
+    @synchronized(_inference_lock)
     def det_batch_predict(self, img_list, max_batch_size=8):
         """
         批处理预测方法，支持多张图像同时检测

@@ -1,5 +1,6 @@
 import copy
 
+from rapid_doc.utils.inference_locks import synchronized, model_cache
 from loguru import logger
 
 from .model_list import AtomicModel
@@ -65,6 +66,7 @@ class AtomModelSingleton:
             cls._instance = super().__new__(cls)
         return cls._instance
 
+    @synchronized(model_cache)
     def get_atom_model(self, atom_model_name: str, **kwargs):
         if atom_model_name in [AtomicModel.Layout]:
             key = (atom_model_name, make_hashable(kwargs.get('layout_config', None)))

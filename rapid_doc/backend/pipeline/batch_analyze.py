@@ -12,6 +12,8 @@ from PIL import Image
 from loguru import logger
 from tqdm import tqdm
 
+from threading import RLock
+from rapid_doc.utils.inference_locks import synchronized
 from .analyze_utils import _extract_text_from_pdf, _run_ocr_det_batch, _process_single_table, _run_ocr_rec_postprocess
 from .layout_recovery import format_image_text, recover_layout_text, recover_unread_body_lines, split_native_columns
 from .native_formula_number import mask_native_formula_number, native_formula_numbers, trim_following_prose
@@ -222,6 +224,7 @@ class BatchAnalyze:
 
         return images_layout_res
     
+    @synchronized(RLock())
     def _run_layout_detection(
         self,
         np_images: List[np.ndarray],
@@ -398,6 +401,7 @@ class BatchAnalyze:
         else:
             self._run_traditional_ocr(manager, pages, pdfs, scales)
 
+    @synchronized(RLock())
     def _run_formula_recognition(self, formula_res_all_page: List[Dict]):
         """执行公式识别"""
         formula_imgs = [d['formula_img'] for d in formula_res_all_page]
@@ -520,6 +524,7 @@ class BatchAnalyze:
         # OCR 检测处理
         _run_ocr_det_batch(ocr_res_all_page, atom_model_manager, self.ocr_config)
 
+    @synchronized(RLock())
     def _run_table_recognition(
         self,
         atom_model_manager,
@@ -584,6 +589,7 @@ class BatchAnalyze:
                     pbar.update(1)
 
 
+    @synchronized(RLock())
     def _run_seal_ocr(
         self,
         atom_model_manager,
