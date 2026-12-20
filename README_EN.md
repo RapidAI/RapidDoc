@@ -49,8 +49,6 @@ The PDF pipeline analyzes layout, recognizes text and formulas, reconstructs tab
 
 Rust, Java, Go and Node.js applications run independently of Python. See the SDK guides for platform requirements and the [Rust model guide](docs/rust-models.md) for supported options.
 
-The [browser SDK (Alpha)](bindings/wasm/README.md) runs Office conversion, image OCR and PDF processing locally in the browser. Build it from source using the linked guide and supply model weights separately. The browser package is not yet published on npm.
-
 ## Quick Start
 
 For the native Python package `rapid-doc`, choose one installation option in a fresh Python 3.10–3.14 environment.

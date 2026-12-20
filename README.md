@@ -49,8 +49,6 @@ PDF 解析采用 Pipeline 架构，集成版面分析、文字识别、公式识
 
 Rust、Java、Go 和 Node.js 应用可直接使用原生运行库。各平台依赖和支持的模型见对应 SDK 文档及 [Rust 模型配置](docs/rust-models.md)。
 
-[浏览器 SDK（Alpha）](bindings/wasm/README.md) 支持在浏览器本地解析 Office 文件、识别图片文字和处理 PDF。源码随仓库提供，需按指南在本地构建。浏览器包暂未发布到 npm，模型权重需单独准备。
-
 ## 快速上手
 
 以下示例使用 Python 原生包 `rapid-doc`。请在 Python 3.10–3.14 的独立环境中任选一种安装方式。

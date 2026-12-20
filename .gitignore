@@ -73,3 +73,16 @@ _build/
 /cli_debug/
 /debug_utils/
 /projects/web_demo/web_demo/static/
+
+# Local build outputs left when switching from codex/wasm
+/bindings/wasm/dist/
+/bindings/wasm/target/
+/bindings/wasm/node_modules/
+/bindings/wasm/build/clipper-sys/*
+!/bindings/wasm/build/clipper-sys/Cargo.toml
+/bindings/wasm/THIRD_PARTY_NOTICES.txt
+/bindings/wasm/components.json
+/bindings/wasm/*.tgz
+/experiments/wasm-probe/assets/
+/experiments/wasm-probe/node_modules/
+/experiments/wasm-probe/target/
