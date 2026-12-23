@@ -25,6 +25,16 @@ use web_time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 mod recovery_text;
+#[cfg(not(target_arch = "wasm32"))]
+mod region_flow;
+#[cfg(target_arch = "wasm32")]
+#[doc(hidden)]
+pub mod region_flow;
+#[cfg(not(target_arch = "wasm32"))]
+mod pdf_flow;
+#[cfg(target_arch = "wasm32")]
+#[doc(hidden)]
+pub mod pdf_flow;
 pub mod document_output;
 pub mod pdf_source;
 pub mod legacy_block_sort;

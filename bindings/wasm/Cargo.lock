@@ -1740,12 +1740,14 @@ dependencies = [
 name = "rapiddoc-web-pdf"
 version = "0.0.0"
 dependencies = [
+ "js-sys",
  "pdfium-render",
  "rapiddoc",
  "rapiddoc-core",
  "rapiddoc-pdf",
  "serde_json",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
 ]
 
 [[package]]

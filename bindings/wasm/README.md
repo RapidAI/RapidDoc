@@ -87,7 +87,17 @@ npm run test:package
 
 [test:ocr](tests/ocr.mjs) 对照 [原生基准](tests/ocr/reference.json)。如需重建，先执行 cargo build --locked --manifest-path tests/ocr-reference/Cargo.toml，再用已安装 Pillow 的 Python 执行 python tests/ocr_inputs.py "$env:RAPIDDOC_MODELS" "原生 onnxruntime.dll 的完整路径"。人工复核 target/ocr 后再更新 tests/ocr，避免自动覆盖基准。
 
+## OCR、公式和表格 WebGPU
+
+默认使用 WASM。可给 `createEngine`、`parsePdfPages`、`createImageAnalyzer` 或 `analyzeImage` 传入 `webgpu`，其值为站点托管的同版本 ORT asyncify WASM 的 gzip 二进制 URL，目录内需有匹配的 `ort.webgpu.min.mjs` 和 `ort-wasm-simd-threaded.asyncify.mjs`。仅使用受信任的运行库地址。检测和识别分别建立会话，GPU 初始化或执行失败时该角色改用 WASM。图片结果的 `metadata.timings.providers` 记录最终会话后端。同一 Worker 内的版面和 OCR WebGPU 调用需串行执行。
+
+GPU 文字识别只合并填充宽度相同的批次。识别模型追加 ArgMax 和 ReduceMax 算子，每个时间步回传字符编号与分数，Rust 调用共享的 `ctc::decode_compact`。公式模型按交叉注意力特征拆分，WebGPU 编码，WASM 循环解码。表格模型把网格计算的 double 常量和转换改成 float32，分割与单元格分类均请求 WebGPU。区域模型的 `onProgress` 在推理完成时报告 `provider`，具体算子可能由 ORT 回退到 CPU。
+
+`src/gpu-graphs.ts` 只针对已校验的模型生成。更新权重后，在 `target/models` 准备区域模型并将 `RAPIDDOC_MODELS` 指向 OCR 权重目录，使用安装了 onnx 和 numpy 的 Python 运行 `python build/gpu_graphs.py`，核对分割边界和张量形状。运行 `npm run test:gpu-regions` 对照 WASM、GPU 运行库缺失、可用 GPU 三种路径。
+
 ## PDF 和 PP-DocLayoutV4（M4，实验性）
+
+官网 Worker 与 SDK 的 `parsePdfPages` 共用 `pdf.mjs` 的 `open` 和 `parsePage`。每个 Worker 将 PDF 字节交给 Rust 的 `PdfDocument` 一次，在 finally 中调用 `close()`。文档对象持有输入字节、分类结果及当前 Worker 独占的 PDFium 文档句柄。渲染、分类、文字和表格几何读取复用句柄，页和位图仍逐次释放。Rust 异步入口负责区域任务选择和缺字回退。模型推理由浏览器异步执行。文字页复用 `PdfSource`、DocVortex 表格规则和原生表格分词。SDK 默认只使用 PDF 表格规则。传入 `regions` 后仅启用指定项，区域模型按需下载。表格优先使用 PDF 规则，未命中时使用原生分词或页面 OCR，必要时补做区域 OCR 并复用网格。公式按区域回填，单项失败保留其他结果。印章检测后 SDK 使用区域 OCR，官网可提供曲线矫正后的文字。浏览器没有原生的第二套表格模型。
 
 完整构建使用仓库自带的 GEOS 3.13.1 源码归档，首次编译需等待 CMake 构建静态库。PDFium 和版面分析模块按需加载。将 dist 原样复制到测试站点，再把 [模型清单](build/versions.json) 中的 pp_doclayoutv4.onnx（134,076,426 字节）和 M3 两份 OCR 模型放在站点 models/。使用 HTTPS 或 localhost。手动验证时将 tests/site/index.html 放到站点 index.js 同级。
 
@@ -95,6 +105,8 @@ npm run test:package
 import { parsePdfPages } from "./index.js";
 
 for await (const page of parsePdfPages(file, {
+  // Optional. Omit to avoid additional model downloads.
+  regions: { table: true, formula: true, seal: true },
   first: 0,
   last: 1,
   modelBaseUrl: "/models/",
@@ -106,8 +118,9 @@ for await (const page of parsePdfPages(file, {
 ```
 
 - 输入为 File 或 Uint8Array。first 从 0 起，last 为不含在内的结束页，省略时到文档末尾。传 signal 可取消。退出循环会销毁本次专属 Worker。
+- 默认逐页返回，不收集全文。若需要跨页合并，传入可选的同步回调 `onDocument: doc => console.log(doc.markdown)`。完整遍历后调用一次，提前退出、取消或解析失败时不调用。启用后 Worker 会保留所选范围的中间结构直至收尾。返回的 markdown、middle_json、content_list_json 按选区从 0 编页，逐页结果保留源页号。附件仍从各页的 assets 保存，回调不重复传输 PNG。
 - 分类作用于选中页范围，按照原生策略选择 txt 或 ocr。混合文档整段可能使用 OCR。layout.regions 的坐标基于渲染图像宽高。assets 是按名称索引 PNG 字节的 Map。验证页只下载 Markdown，调用方可用 SDK 保存附件。
-- 限制为 64,000,000 字节输入、单页 16,000,000 像素。加密或损坏文档拒绝解析。PDF 标记的旋转由 PDFium 处理。需要额外模型旋转或文字补识别裁图的页面会明确报错。未验证任意非嵌入字体、复杂表格、公式及跨页段落恢复。缺少 Magika 时保留原生 txt 回退。该入口与 createEngine().parse 的 Office 和图片路径分离。
+- 限制为 64,000,000 字节输入、单页 16,000,000 像素。加密或损坏文档拒绝解析。PDF 标记的旋转由 PDFium 处理。需要额外模型旋转的页面会明确报错。原生文字不足且组装要求补识别时，仅当前页回退整页 OCR。未验证任意非嵌入字体、复杂表格、公式及跨页段落恢复。缺少 Magika 时保留原生 txt 回退。该入口与 createEngine().parse 的 Office 和图片路径分离。
 
 在 bindings/wasm 执行以下命令，模型路径指本地文件。测试服务器只监听回环地址。
 

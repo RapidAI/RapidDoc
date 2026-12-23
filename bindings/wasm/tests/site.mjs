@@ -1,3 +1,4 @@
+import { gzipSync } from "node:zlib";
 import { chromium } from "playwright-core";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -21,6 +22,10 @@ export async function withSite(test, script, isolated = false) {
     if (isolated) {
       res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
       res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+      if (path === "/probe/gpu.bin")
+        return res.end(gzipSync(readFileSync(
+          "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm",
+        ), { level: 1 }));
       if (
         /^\/probe\/(ort\.webgpu\.min\.mjs|ort-wasm-simd-threaded\.asyncify\.(wasm|mjs))$/.test(
           path,

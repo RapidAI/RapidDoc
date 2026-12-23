@@ -43,22 +43,20 @@
         };
         const file = input.files[0];
         if (file.name.toLowerCase().endsWith(".pdf")) {
-          const results = [];
-          for await (const page of parsePdfPages(file, options)) {
+          for await (const page of parsePdfPages(file, {
+            ...options,
+            onDocument(doc) {
+              preview.textContent = doc.markdown;
+              json.value = JSON.stringify(doc.content_list_json, null, 2);
+            },
+          })) {
             status.textContent = "已解析第 " + (page.index + 1) + " 页";
             preview.append(
               document.createTextNode(
                 (page.index ? "\n\n" : "") + page.document.markdown,
               ),
             );
-            results.push({
-              index: page.index,
-              method: page.method,
-              regions: page.layout.regions,
-              content: page.document.content_list_json,
-            });
           }
-          json.value = JSON.stringify(results, null, 2);
           details.hidden = false;
         } else {
           const doc = await engine.parse(file, options);

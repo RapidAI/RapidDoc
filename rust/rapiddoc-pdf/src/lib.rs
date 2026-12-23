@@ -14,7 +14,31 @@ mod browser;
 #[cfg(target_arch = "wasm32")]
 use browser::{symbols, with_raw_symbols, with_runtime};
 #[cfg(target_arch = "wasm32")]
-pub use browser::with_raw;
+pub use browser::{with_raw, BrowserDocument};
+
+/// Raw page readers drop their own page and bitmap, but borrow the Worker document.
+unsafe fn open_raw_document(
+    api: &dyn PdfiumLibraryBindings,
+    bytes: &[u8],
+    password: Option<&str>,
+) -> FPDF_DOCUMENT {
+    #[cfg(target_arch = "wasm32")]
+    if password.is_none() {
+        if let Some(handle) = browser::borrowed(bytes) {
+            return handle;
+        }
+    }
+    unsafe { api.FPDF_LoadMemDocument64(bytes, password) }
+}
+
+unsafe fn close_raw_document(api: &dyn PdfiumLibraryBindings, handle: FPDF_DOCUMENT) {
+    #[cfg(target_arch = "wasm32")]
+    if browser::owns(handle) {
+        return;
+    }
+    unsafe { api.FPDF_CloseDocument(handle) }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::Mutex;
 
@@ -63,6 +87,16 @@ pub fn page_count(
             code: ErrorCode::InvalidInput,
             message: "密码包含NUL".into(),
         });
+    }
+    #[cfg(target_arch = "wasm32")]
+    if password.is_none() {
+        if let Some(doc) = browser::borrowed(bytes) {
+            let n = with_raw(library, |api| Ok(unsafe { api.FPDF_GetPageCount(doc) }))?;
+            if n < 1 || n as usize > limits.max_pages {
+                return Err(Error { code: ErrorCode::ResourceLimit, message: "无效页数或超出限制".into() });
+            }
+            return Ok(n as usize);
+        }
     }
     with_runtime(library, |pdfium| {
         let d = pdfium

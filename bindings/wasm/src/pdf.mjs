@@ -1,13 +1,7 @@
 import { init } from "./index.browser.js";
 import bind, {
   initialize_pdfium_render,
-  preview,
-  classify,
-  evidence,
-  raster,
-  last_scale,
-  text_page,
-  analyze_page,
+  PdfDocument,
   finish_document,
 } from "./rapiddoc_web_pdf.js";
 export async function openPdf() {
@@ -62,15 +56,31 @@ export async function openPdf() {
   if (!initialize_pdfium_render(lib, local, false))
     throw Error("PDFium binding failed");
   return {
-    scale: last_scale,
-    analyzePage: (data, i, scale, regions, tables = true) =>
-      JSON.parse(analyze_page(data, i, scale, JSON.stringify(regions), tables)),
-    finish: (pages) => JSON.parse(finish_document(JSON.stringify(pages))),
-    native: (data, i) => JSON.parse(text_page(data, i)),
-    preview: (data) => JSON.parse(preview(data)),
-    classify: (data, first, last) => JSON.parse(classify(data, first, last)),
-    evidence: (data, page) => JSON.parse(evidence(data, page)),
-    raster,
-    bytes: () => exp.memory.buffer.byteLength + local.memory.buffer.byteLength,
+    open(data, first = 0, last) {
+      const doc = new PdfDocument(data, first, last);
+      try {
+        return {
+          count: doc.count(),
+          method: (index) => doc.method(index),
+          render(index) {
+            const png = doc.raster(index);
+            return { png, scale: doc.scale() };
+          },
+          indices: (lane = 0, lanes = 1) => doc.indices(lane, lanes),
+          parsePage: ({ index, scale, regions }, settings, read, assemble) =>
+            doc.parse_page(index, scale, JSON.stringify(regions), JSON.stringify(settings), read, assemble),
+          close: () => doc.free(),
+        };
+      } catch (error) {
+        doc.free();
+        throw error;
+      }
+    },
+    finish(pages, first = pages[0]?.page_idx, end = first + pages.length) {
+      if (!Number.isSafeInteger(first) || first < 0 || !Number.isSafeInteger(end) ||
+          end > 0xffffffff || first >= end || end - first !== pages.length || pages.length > 1000)
+        throw Error("Invalid document page range");
+      return JSON.parse(finish_document(JSON.stringify(pages), first, end));
+    },
   };
 }

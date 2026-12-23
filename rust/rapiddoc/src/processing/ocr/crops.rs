@@ -299,13 +299,14 @@ pub(crate) fn prepare_impl(
         if category == 3 {
             images.push(i);
         }
-        match category {
-            0 | 1 | 2 | 4 | 6 | 7 | 9 => text.push(i),
-            5 => tables.push(i),
-            8 | 13 | 14 => {
+        use crate::region_flow::Region;
+        match Region::detection(d) {
+            Some(Region::Table) => tables.push(i),
+            Some(Region::Formula) => {
                 d["bbox"] = json!(int_rect(b));
                 formulas.push(i);
             }
+            _ if matches!(category, 0 | 1 | 2 | 4 | 6 | 7 | 9) => text.push(i),
             _ => {}
         }
     }

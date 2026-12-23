@@ -1,5 +1,5 @@
 //! 旧 _apply_mask_boxes_to_image 和 64像素分辨率分组；生成独立检测PNG，不执行模型。
-use super::{number, uncovered_row_gaps, useful};
+use super::{number, useful};
 use crate::legacy_page::{assets::Pixels, invalid, limit, unsupported, validate_tree};
 use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
 use rapiddoc_core::Error;
@@ -25,18 +25,10 @@ fn has_uncovered_row_ink(page: &Pixels, task: &Value, bands: &[[f64; 2]]) -> Res
     let start = number(&u[1])?;
     let end = start + number(&u[5])? - number(&u[3])?;
     let pad_x = number(&u[0])?;
-    let left = pad_x.clamp(0., page.width as f64) as usize;
-    let right = (pad_x + number(&u[4])? - number(&u[2])?).clamp(left as f64, page.width as f64) as usize;
-    let stride = page.width * 3;
-    Ok(uncovered_row_gaps(bands, start, end).into_iter().any(|[top, bottom]| {
-        let top = top.clamp(0., page.height as f64) as usize;
-        let bottom = bottom.clamp(top as f64, page.height as f64) as usize;
-        let mut strip = Vec::with_capacity((bottom - top) * (right - left) * 3);
-        for y in top..bottom {
-            strip.extend_from_slice(&page.data[y * stride + left * 3..y * stride + right * 3]);
-        }
-        rapiddoc_core::ocr::has_foreground_ink(&strip)
-    }))
+    let right = pad_x + number(&u[4])? - number(&u[2])?;
+    Ok(super::has_uncovered_row_ink(
+        &page.data, page.width, page.height, [pad_x, start, right, end], bands,
+    ))
 }
 
 fn prepare_impl(request: &Value, pngs: &[&[u8]], raw: bool) -> Result<Output, Error> {
@@ -131,7 +123,7 @@ fn prepare_impl(request: &Value, pngs: &[&[u8]], raw: bool) -> Result<Output, Er
                 return Err(invalid());
             }
             if let Some(bands) = tasks[i].get("native_row_bands") {
-                let bands: Vec<[f64; 2]> = serde_json::from_value(bands.clone()).map_err(|_| invalid())?;
+                let bands = super::row_bands(bands)?;
                 if !has_uncovered_row_ink(&page, &tasks[i], &bands)? {
                     continue;
                 }
@@ -193,7 +185,7 @@ fn prepare_impl(request: &Value, pngs: &[&[u8]], raw: bool) -> Result<Output, Er
         }
     }
     let mut plan = plan.clone();
-    plan["detect"] = json!(jobs);
+    plan["detect"] = Value::Array(jobs);
     Ok(Output {
         plan,
         images,

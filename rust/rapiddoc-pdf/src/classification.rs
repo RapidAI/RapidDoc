@@ -197,7 +197,7 @@ impl Drop for Handles<'_> {
                 self.api.FPDF_ClosePage(self.page)
             }
             if !self.doc.is_null() {
-                self.api.FPDF_CloseDocument(self.doc)
+                crate::close_raw_document(self.api, self.doc)
             }
         }
     }
@@ -251,7 +251,7 @@ pub fn page(
     with_raw(library, |api| unsafe {
         let mut h = Handles {
             api,
-            doc: api.FPDF_LoadMemDocument64(data, password),
+            doc: crate::open_raw_document(api, data, password),
             page: std::ptr::null_mut(),
             text: std::ptr::null_mut(),
             bitmap: std::ptr::null_mut(),
@@ -384,7 +384,7 @@ pub fn difference(
     let (w, hh, pixels) = with_raw(library, |api| unsafe {
         let mut h = Handles {
             api,
-            doc: api.FPDF_LoadMemDocument64(data, password),
+            doc: crate::open_raw_document(api, data, password),
             page: std::ptr::null_mut(),
             text: std::ptr::null_mut(),
             bitmap: std::ptr::null_mut(),

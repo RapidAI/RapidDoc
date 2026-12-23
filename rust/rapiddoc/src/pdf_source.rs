@@ -1,6 +1,7 @@
 //! PDF operations shared by the synchronous SDK and browser Workers.
 //! The PDFium backend is selected by rapiddoc-pdf at compile time.
-use crate::processing::{native_adapter, table_native_rule};
+use crate::processing::{native_adapter, table_native_rule, table_native_text};
+use crate::pdf_flow::Route;
 use rapiddoc_core::{Error, ErrorCode, Limits};
 use rapiddoc_pdf::{classification, legacy_chars, original_images, render};
 use serde_json::{json, Value};
@@ -39,6 +40,21 @@ impl<'a> PdfSource<'a> {
 
     pub fn classify(&self, range: Range<usize>) -> Value {
         classification::classify(self.library, self.data, range.start, Some(range.end))
+    }
+
+    pub(crate) fn route(&self, range: Range<usize>) -> (Route, Option<String>) {
+        let result = self.classify(range);
+        (Route::from_method(result["method"].as_str()), result["error"].as_str().map(str::to_owned))
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn routes(&self, range: Range<usize>) -> Vec<Route> {
+        let mut routes = Vec::with_capacity(range.len());
+        for window in Self::windows(range, DEFAULT_BATCH) {
+            let count = window.len();
+            routes.extend(std::iter::repeat_n(self.route(window).0, count));
+        }
+        routes
     }
 
     pub fn classify_windows(&self, range: Range<usize>) -> Result<Value, Error> {
@@ -99,7 +115,7 @@ impl<'a> PdfSource<'a> {
                 "filter_overlaps":false, "preserve_v4_regions":true
             }))?;
             let native = self.text_with_layout(index, scale, &model)?;
-            let mut result = json!({"tables":{}});
+            let mut result = json!({"tables":{}, "table_tokens":{}});
             if tables_enabled && native["blocks"].as_array().is_some_and(|b| !b.is_empty()) {
                 if let Some(dets) = model["layout_dets"].as_array_mut() {
                     for det in dets {
@@ -107,7 +123,7 @@ impl<'a> PdfSource<'a> {
                     }
                 }
                 match self.rule_tables(index, scale, &model) {
-                    Ok(tables) => result["tables"] = tables,
+                    Ok(tables) => result = tables,
                     Err(error) => result["table_error"] = Value::String(error.message),
                 }
             }
@@ -127,8 +143,9 @@ impl<'a> PdfSource<'a> {
         let dets = model["layout_dets"]
             .as_array()
             .ok_or_else(crate::legacy_page::invalid)?;
+        let mut results = json!({"tables":{}, "table_tokens":{}});
         if !dets.iter().any(|d| d["original_label"] == "table") {
-            return Ok(json!({}));
+            return Ok(results);
         }
         let images = original_images::extract(
             self.library,
@@ -147,15 +164,11 @@ impl<'a> PdfSource<'a> {
         .collect::<Vec<_>>();
         let (formulas, checkboxes) = table_native_rule::obstacles(dets);
         let mut geometry = None;
-        let mut results = json!({});
         for table in dets.iter().filter(|d| d["original_label"] == "table") {
             let plan = table_native_rule::plan(&json!({
                 "table":table,"scale":scale,"has_source_pdf":true,"images":images,
                 "formulas":formulas, "checkboxes":checkboxes
             }))?;
-            if plan["attempt"] != true {
-                continue;
-            }
             if geometry.is_none() {
                 geometry = Some(native_adapter::prepare_table_page(
                     self.library,
@@ -164,18 +177,35 @@ impl<'a> PdfSource<'a> {
                     None,
                 )?);
             }
-            if let Ok(result) = table_native_rule::recover(
-                geometry.as_ref().unwrap(),
-                &plan["table_bbox"],
-                table,
-                table_native_rule::DEFAULT_THRESHOLD,
-            ) {
-                if result["accepted"] == true {
-                    results[table["original_order"].to_string()] = result["table"].clone();
+            let g = geometry.as_ref().unwrap();
+            let order = table["original_order"].to_string();
+            let bbox = &plan["table_bbox"];
+            if plan["attempt"] == true {
+                if let Ok(result) = table_native_rule::recover(
+                    g, bbox, table, table_native_rule::DEFAULT_THRESHOLD,
+                ) {
+                    if crate::region_flow::accepted_table(&result) {
+                        results["tables"][order] = result["table"].clone();
+                        continue;
+                    }
+                }
+            }
+            // A rejected rule can still supply native text for the model.
+            // Keep DocVortex's column boundaries and convert local points to crop pixels.
+            let mut input = json!({"chars":g["chars"], "table_bbox":bbox});
+            if let Ok(angle) = native_adapter::direction(&input) {
+                if angle != 0 {
+                    continue;
+                }
+                input["angle"] = angle;
+                if let Ok(Some(text)) = table_native_text::prepare(&input) {
+                    let tokens = text.rows.into_iter().flat_map(|row| row.tokens)
+                        .map(|t| json!({"text": t.text, "bbox": t.bbox.map(|n| n * scale)}))
+                        .collect::<Vec<_>>();
+                    results["table_tokens"][order] = Value::Array(tokens);
                 }
             }
         }
-
         Ok(results)
     }
 }

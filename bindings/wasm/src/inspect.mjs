@@ -4,7 +4,9 @@ export async function* inspectPages(
     first = 0,
     last,
     signal,
-    exportPage = false,
+    onDocument,
+    regions,
+    webgpu,
     modelBaseUrl,
     onProgress,
   } = {},
@@ -19,9 +21,11 @@ export async function* inspectPages(
   try {
     let message = {
       bytes,
+      webgpu,
       first,
       last,
-      exportPage,
+      collectDocument: !!onDocument,
+      regions,
       base: new URL(modelBaseUrl ?? "../models/", import.meta.url).href,
     };
     for (;;) {
@@ -53,7 +57,11 @@ export async function* inspectPages(
           finish(reject, Error("PDF Worker failed"));
         worker.postMessage(message, message.bytes ? [bytes.buffer] : []);
       });
-      if (result.done) return result;
+      if (result.done) {
+        signal?.throwIfAborted();
+        if (onDocument) onDocument(result.document);
+        return;
+      }
       yield result.page;
       message = { next: true };
     }

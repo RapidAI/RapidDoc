@@ -85,7 +85,7 @@ impl Drop for Handles<'_> {
                 self.api.FPDF_ClosePage(self.page);
             }
             if !self.document.is_null() {
-                self.api.FPDF_CloseDocument(self.document);
+                crate::close_raw_document(self.api, self.document);
             }
         }
     }
@@ -226,7 +226,7 @@ fn read_mode(
         unsafe {
             let mut owner = Handles {
                 api,
-                document: api.FPDF_LoadMemDocument64(bytes, password),
+                document: crate::open_raw_document(api, bytes, password),
                 page: std::ptr::null_mut(),
                 text: std::ptr::null_mut(),
             };

@@ -15,6 +15,8 @@ mod native_formula_number;
 mod ocr;
 mod orientation;
 use crate::pdf_source::{columns, PdfSource};
+use crate::region_flow::Region;
+use crate::pdf_flow::{PageFlow, Recovery, Route, Step, Task};
 pub(crate) mod recovery;
 mod seals;
 mod table_fallback;
@@ -203,6 +205,7 @@ pub struct Output {
 }
 pub(super) struct Page {
     index: usize,
+    flow: PageFlow,
     native_text: bool,
     facts: Value,
     image: rapiddoc_pdf::render::RenderedPage,
@@ -354,18 +357,18 @@ fn classify_native_text(
     last: usize,
     progress: &mut dyn FnMut(Progress<'_>) -> Result<(), Error>,
 ) -> Result<bool, Error> {
-    let classified = PdfSource::new(library, data).classify(first..last);
-    if let Some(reason) = classified["error"].as_str() {
+    let (route, reason) = PdfSource::new(library, data).route(first..last);
+    if let Some(reason) = reason {
         progress(Progress {
             completed: None,
             elapsed_seconds: None,
             total: None,
             stage: "classification_fallback",
             page_index: Some(first),
-            detail: Some(reason.to_owned()),
+            detail: Some(reason),
         })?;
     }
-    Ok(classified["method"] == "txt")
+    Ok(route == Route::Native)
 }
 
 fn classify_prepared_pages(
@@ -806,6 +809,7 @@ impl Engine {
                 };
                 pages.push(Page {
                     index,
+                    flow: PageFlow::after_layout(index, if native_text { Route::Native } else { Route::Ocr }),
                     native_text,
                     facts,
                     image: rendered,
@@ -845,7 +849,7 @@ impl Engine {
                             .as_array()
                             .unwrap()
                             .iter()
-                            .filter(|d| matches!(d["category_id"].as_u64(), Some(8 | 13 | 14)))
+                            .filter(|d| Region::detection(d) == Some(Region::Formula))
                             .count()
                     })
                     .sum()
@@ -1064,7 +1068,7 @@ impl Engine {
                             .as_array()
                             .unwrap()
                             .iter()
-                            .filter(|d| d["original_label"] == "seal")
+                            .filter(|d| Region::detection(d) == Some(Region::Seal))
                             .count()
                     })
                     .sum()
@@ -1145,7 +1149,7 @@ impl Engine {
                         .as_array()
                         .unwrap()
                         .iter()
-                        .filter(|d| d["original_label"] == "seal")
+                        .filter(|d| Region::detection(d) == Some(Region::Seal))
                         .count();
                     if seal_total > 0 {
                         progress(
@@ -1159,16 +1163,25 @@ impl Engine {
                     page.orientation_label.as_deref(),
                     Some("90" | "180" | "270")
                 );
-                let needs_ocr = !page.native_text || r.use_det_mode == "ocr" || rotated;
-                let recover_body = needs_ocr && !page.rule_layout;
-                if recover_body || r.image_ocr || !r.table_enabled || !r.formula_enabled {
+                let recovery = recovery::TextRecovery::new(
+                    page.native_text, r.use_det_mode == "ocr" || rotated, page.rule_layout,
+                );
+                page.flow.finish_text(false, |_| {
+                    if recovery.body || r.image_ocr || !r.table_enabled || !r.formula_enabled {
+                        Recovery::NeedCrops
+                    } else {
+                        Recovery::Complete
+                    }
+                });
+                if page.flow.pending() == Some(Task::RecoveryCrops) {
                     self.recover_ocr_text(
                         &mut page,
                         resolve,
-                        recover_body,
+                        recovery.body,
                         r,
-                        !needs_ocr,
+                        recovery.native,
                     )?;
+                    page.flow.finish_text(false, |_| Recovery::Complete);
                 }
                 if let Some(label) = &page.orientation_label {
                     let original = page.original_image.as_ref().unwrap_or(&page.image);
@@ -1182,15 +1195,13 @@ impl Engine {
                 if let Some(original) = page.original_image.take() {
                     page.image = original;
                 }
-                if !needs_ocr && !page.rule_layout {
-                    recovery::native_text(
-                        &mut page.plan["model"],
-                        &page.facts,
-                        page.image.scale,
-                        page.image.width as f64,
-                        page.image.height as f64,
-                    );
+                if page.flow.step() != Step::Ready {
+                    return Err(error("Incomplete page text"));
                 }
+                recovery.finish(
+                    &mut page.plan["model"], &page.facts, page.image.scale,
+                    page.image.width as f64, page.image.height as f64,
+                );
                 if profiling {
                     timings.add("text_recovery", recovery_start, 1);
                 }
@@ -1257,19 +1268,7 @@ impl Engine {
                         return Err(error("Duplicate post-OCR crop"));
                     }
                 }
-                assembled.push(if output.page.is_null() {
-                    json!({
-                        "preproc_blocks": [],
-                        "page_idx": page.index,
-                        "page_size": [
-                            q["page_width"].as_f64().unwrap() as i64,
-                            q["page_height"].as_f64().unwrap() as i64,
-                        ],
-                        "discarded_blocks": [],
-                    })
-                } else {
-                    output.page
-                });
+                assembled.push(crate::legacy_page::page_or_empty(output.page, &q));
                 ocr_pages.push(!page.native_text);
                 timings.add("assemble", phase_started, 1);
                 progress(
@@ -1293,7 +1292,7 @@ impl Engine {
             timings.add("finalize", phase_started, batch.len());
             all_pages.extend(batch);
         }
-        let mut pages = crate::document_output::merge(all_pages, range.len() > r.window)?;
+        let mut pages = crate::document_output::merge_range(all_pages, range.clone(), r.window)?;
         for (index, (size, turns)) in layout_rotations {
             orientation::restore_page(&mut pages[index - range.start], size, turns);
         }

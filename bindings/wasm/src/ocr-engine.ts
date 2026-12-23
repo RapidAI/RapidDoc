@@ -33,11 +33,11 @@ interface Tensor {
   len: number;
   shape: number[];
 }
-export async function openOcr(dedicated = false) {
+export async function openOcr(dedicated = false, webgpu?: string) {
   const factory = (await import(new URL("./ocr.js", import.meta.url).href))
     .default;
   const wasm: Runtime = await factory();
-  const sessions = await createSessions(dedicated);
+  const sessions = await createSessions(dedicated, webgpu);
   const decoder = new TextDecoder();
   let dictionaryReady = false;
   function put(data: Uint8Array | Float32Array) {
@@ -108,7 +108,8 @@ export async function openOcr(dedicated = false) {
           },
         );
         const post = performance.now();
-        state = step(role === "det" ? 1 : 2, steps, classes);
+        const detectStage = timings.providers?.det === "webgpu" ? 5 : 1;
+        state = step(role === "det" ? detectStage : 2, steps, classes);
         timings.postprocess += performance.now() - post;
       }
       const { lines, width, height } = state;

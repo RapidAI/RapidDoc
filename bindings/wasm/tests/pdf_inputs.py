@@ -49,3 +49,20 @@ for name in ("system", "text", "rotate", "scan", "mixed"):
             user_pw="test",
         )
     d.close()
+
+# One paragraph with a raster-only middle line. The surrounding text should
+# keep this page on the native route until layout reveals the gap.
+with pdf.open() as doc, pdf.open() as raster:
+    page = doc.new_page(width=360, height=200)
+    style = dict(
+        fontname="Aileron",
+        fontfile=str(repo / "rust/rapiddoc-office/src/metafile/aileron-default.ttf"),
+        fontsize=13,
+    )
+    page.insert_text((22, 40), "First native line in the document.", **style)
+    row = raster.new_page(width=310, height=18)
+    row.insert_text((1, 13), "Missing line from the image.", **style)
+    page.insert_image((21, 45, 331, 63), stream=row.get_pixmap(matrix=pdf.Matrix(3, 3)).tobytes())
+    page.insert_text((22, 76), "Last native line in the document.", **style)
+    doc.subset_fonts()
+    doc.save(out / "partial.pdf", no_new_id=True, garbage=4, deflate=True)

@@ -1,6 +1,7 @@
 export type ImageTask = "orientation" | "table" | "seal" | "formula";
 export type Role = "det" | "rec";
 export type Progress = {
+  provider?: "wasm" | "webgpu" | "webgpu+wasm";
   role: Role | "layout" | ImageTask;
   stage: "download" | "cache" | "initialize" | "inference";
   completed: number;
@@ -112,6 +113,7 @@ export async function loadModel(
 }
 
 export interface Timing {
+  providers?: Partial<Record<Role, "wasm" | "webgpu">>;
   download: number;
   initialize: number;
   preprocess: number;

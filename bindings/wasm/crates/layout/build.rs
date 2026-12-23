@@ -131,6 +131,10 @@ fn assembly(out: &Path) {
     )
     .replace("rapiddoc_inference::layout_geos", "crate::layout_geos");
     // Share native PDF span grouping and formula masking without native detector bindings.
+    source += "pub mod formula_crops {use super::rect;use crate::legacy_page::assets::Pixels;use rapiddoc_core::Error;use serde_json::Value;";
+    source += &part("processing/ocr/crops.rs", "fn int_rect(", "/// 仅规划/导出区域；模型推理执行器必须继续按旧公式→OCR→表格→后处理顺序执行。")
+        .replace("fn expand(", "pub(crate) fn expand(");
+    source += "}";
     source += "pub mod native_ocr {";
     source += &read("processing/ocr/native_ocr/mod.rs").replace("pub mod detection;", "");
     source += "}";

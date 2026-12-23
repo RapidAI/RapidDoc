@@ -976,14 +976,15 @@ impl Engine {
                 return Ok((json!(html), false, report));
             }
         }
-        if rejected.is_none() && !text_loss && !suspicious {
+        use crate::region_flow::{table_action, TableAction};
+        let action = table_action(
+            rejected.is_some(), text_loss, suspicious, has_backup, r.fallback_to_text,
+        );
+        if action == TableAction::Keep {
             return Ok((main, false, report));
         }
-        if let Some(backup) = r
-            .fallback_table_variant
-            .as_deref()
-            .filter(|v| *v != r.table_variant)
-        {
+        if action == TableAction::Backup {
+            let backup = r.fallback_table_variant.as_deref().unwrap();
             let started = std::time::Instant::now();
             let alternative = self.table_candidate(
                 &png,
@@ -1156,7 +1157,7 @@ impl Engine {
                 }
             }
         }
-        if r.fallback_to_text && text_loss {
+        if table_action(false, text_loss, false, false, r.fallback_to_text) == TableAction::Text {
             report["selected"] = json!("text");
             Ok((
                 json!(super::table_fallback::plain_html(&rows)),
@@ -1439,7 +1440,7 @@ impl Engine {
                 })();
                 match recovered {
                     Ok(v) => {
-                        accepted = v["accepted"] == true;
+                        accepted = crate::region_flow::accepted_table(&v);
                         reason = json!(if accepted { "accepted" } else { "not_accepted" });
                         if accepted {
                             page.plan["model"]["layout_dets"][index] = v["table"].clone();

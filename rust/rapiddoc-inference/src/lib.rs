@@ -785,13 +785,30 @@ impl Model {
     pub fn detect_model_png(&mut self, bytes: &[u8]) -> Result<Vec<detection::Detection>, Error> {
         self.detect_png_mode(bytes, true, detection::Config::body(), false)
     }
-    /// The same model path for already prepared pipeline RGB pixels, avoiding a
-    /// PNG round trip. Ownership lets RGB -> BGR reuse the allocation.
+    /// Already prepared pipeline RGB pixels, without a PNG round trip.
     pub fn detect_model_rgb(
         &mut self,
         image: rapiddoc_core::pillow_resize::Rgb,
     ) -> Result<Vec<detection::Detection>, Error> {
-        self.detect_rgb_mode(image, detection::Config::body(), false)
+        self.detect_model_rgb_slice(&image.data, image.w, image.h)
+    }
+
+    /// Recovery shares the rendered page with assembly. Swap channels during
+    /// CHW normalization so the caller can keep the original RGB buffer.
+    #[doc(hidden)]
+    pub fn detect_model_rgb_slice(
+        &mut self,
+        rgb: &[u8],
+        width: usize,
+        height: usize,
+    ) -> Result<Vec<detection::Detection>, Error> {
+        let started = std::time::Instant::now();
+        let config = detection_preprocess::DetectionConfig {
+            max_elements: self.max_elements,
+            ..Default::default()
+        };
+        let tensor = detection_preprocess::prepare_rgb(rgb, width, height, &config)?;
+        self.detect_tensor(tensor, width, height, true, detection::Config::body(), started)
     }
 
     /// Keep one detector input per inference. Even equal-sized regions can

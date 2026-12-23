@@ -1,19 +1,23 @@
 import create from "./extras.js";
-import { runtime, dictionary } from "./sessions.js";
+import { gpuGraph } from "./gpu-graphs.js";
+import { loadGpuRuntime, runtime, dictionary } from "./sessions.js";
 import { loadModel, failure } from "./cache.js";
 
-async function tableStructure(ort, mod, canvas, models, base, report, put, read) {
+async function tableStructure(ort, mod, canvas, models, base, report, put, read, gpu) {
   const open = async (spec) => {
     const bytes = await loadModel(spec, "table", base, report);
     report({ role: "table", stage: "initialize", completed: 0, total: 1 });
-    const session = await ort.InferenceSession.create(bytes, {
-      executionProviders: ["wasm"],
-      graphOptimizationLevel: "disabled",
+    // LynxTSR uses f64 for its grid ranges. WebGPU supports the
+    // equivalent f32 scalar constants and casts for this pinned splitter.
+    const graph = gpu && spec === models.table ? gpuGraph("splitter", bytes, spec.sha256) : bytes;
+    const session = await ort.InferenceSession.create(graph, {
+      executionProviders: [gpu ? "webgpu" : "wasm"],
+      graphOptimizationLevel: gpu ? "all" : "disabled",
     });
     report({ role: "table", stage: "initialize", completed: 1, total: 1 });
     return session;
   };
-  if (!cached) cached = { task: "table", base };
+
   cached.session ??= await open(models.table);
   const input = new ort.Tensor(
     "uint8",
@@ -61,12 +65,52 @@ async function tableStructure(ort, mod, canvas, models, base, report, put, read)
   }
 }
 
+// Keep the autoregressive loop on CPU. Executing each token on WebGPU
+// forces hundreds of CPU/GPU synchronizations for longer expressions.
+async function openFormula(ort, cpu, bytes, hash) {
+  const encoder = await ort.InferenceSession.create(gpuGraph("encoder", bytes, hash), {
+    executionProviders: ["webgpu"],
+  });
+  let decoder;
+  try {
+    decoder = await cpu.InferenceSession.create(gpuGraph("decoder", bytes, hash), {
+      executionProviders: ["wasm"],
+    });
+  } catch (error) {
+    await encoder.release();
+    throw error;
+  }
+  return {
+    inputNames: encoder.inputNames,
+    outputNames: decoder.outputNames,
+    release: () => Promise.all([encoder.release(), decoder.release()]),
+    async run(feeds) {
+      const features = await encoder.run(feeds);
+      const inputs = {};
+      try {
+        for (const [k, v] of Object.entries(features))
+          inputs[k] = new cpu.Tensor(v.type, v.data, v.dims);
+        return await decoder.run(inputs);
+      } finally {
+        for (const t of Object.values(inputs)) t.dispose();
+        for (const t of Object.values(features)) t.dispose();
+      }
+    },
+  };
+}
+
+async function clearSession() {
+  const old = cached;
+  cached = undefined;
+  await Promise.allSettled([old?.session?.release(), old?.head?.release()]);
+}
+
 // One worker serves serial crops of the same task and model source.
-let cached;
-async function analyze({ input, task, base, tableTokens }) {
+let cached, moduleInstance;
+async function analyze({ input, task, base, tableTokens }, gpu) {
   const kind = ["orientation", "table", "seal", "formula"].indexOf(task);
   if (kind < 0) throw failure("unsupported", "Unknown image task");
-  const mod = await create();
+  const mod = moduleInstance ??= await create();
   const put = (slot, v) => {
     const address = mod._reserve(slot, v.length);
     if (!address) throw failure("resource_limit", "Tensor exceeds budget");
@@ -81,34 +125,30 @@ async function analyze({ input, task, base, tableTokens }) {
   };
   let tensor, outputs;
   try {
-    put(
-      0,
-      input instanceof Uint8Array
-        ? input
-        : new Uint8Array(await input.arrayBuffer()),
-    );
+    const png = input instanceof Uint8Array ? input : new Uint8Array(await input.arrayBuffer());
+    put(0, png);
     const prepared = read(mod._prepare(kind));
     const { address, size, shape } = prepared;
-    const { ort, models } = await runtime(true);
-    const report = (progress) => postMessage({ progress });
-    if (cached && (cached.task !== task || cached.base !== base)) {
-      await cached.session?.release();
-      await cached.head?.release();
-      cached = undefined;
-    }
+    const { ort: cpu, models } = await runtime(true);
+    if (cached && (cached.task !== task || cached.base !== base || cached.gpu !== gpu))
+      await clearSession();
+    const ort = gpu ? await loadGpuRuntime(gpu) : cpu;
+    const provider = gpu ? (task === "formula" ? "webgpu+wasm" : "webgpu") : "wasm";
+    const report = (progress) => postMessage({ progress: { ...progress, provider } });
     if (task === "table") {
+      cached ??= { task, base, gpu };
       if (tableTokens) put(1, new TextEncoder().encode(JSON.stringify(tableTokens)));
-      return await tableStructure(ort, mod, prepared, models, base, report, put, read);
+      return await tableStructure(ort, mod, prepared, models, base, report, put, read, gpu);
     }
     if (!cached) {
       const bytes = await loadModel(models[task], task, base, report);
       const keys =
         task === "seal" ? null : dictionary(bytes, task === "formula").slice();
       report({ role: task, stage: "initialize", completed: 0, total: 1 });
-      const session = await ort.InferenceSession.create(bytes, {
-        executionProviders: ["wasm"],
-      });
-      cached = { task, base, session, keys };
+      const session = gpu
+        ? await openFormula(ort, cpu, bytes, models.formula.sha256)
+        : await cpu.InferenceSession.create(bytes, { executionProviders: ["wasm"] });
+      cached = { task, base, session, keys, gpu };
       report({ role: task, stage: "initialize", completed: 1, total: 1 });
     }
     const { session, keys } = cached;
@@ -131,8 +171,29 @@ async function analyze({ input, task, base, tableTokens }) {
     mod._release();
   }
 }
+const disabled = new Set();
+async function dispatch(data) {
+  const { task, webgpu } = data;
+  if (webgpu && navigator.gpu && (task === "formula" || task === "table") && !disabled.has(task)) {
+    let ort;
+    try {
+      ort = await loadGpuRuntime(webgpu);
+      return await analyze(data, webgpu);
+    } catch (error) {
+      if (error.name === "AbortError" ||
+          ["invalid_input", "resource_limit", "download_failed", "integrity_failed"].includes(error.code))
+        throw error;
+      disabled.add(task);
+      await clearSession();
+      console.warn(task, "WebGPU failed, retrying on WASM", error.message);
+    } finally {
+      if (ort) delete ort.env.wasm.wasmBinary;
+    }
+  }
+  return analyze(data);
+}
 onmessage = ({ data }) =>
-  analyze(data).then(
+  dispatch(data).then(
     (result) => postMessage({ result }),
     (e) =>
       postMessage({

@@ -65,7 +65,7 @@ fn order_body_groups(plans: &mut [(&mut Value, usize)]) -> Result<(), Error> {
                     .map(|source| json!({"source":source,"model_index":index}))
             })
             .collect::<Vec<_>>();
-        plan["recognition"] = json!(recognition);
+        plan["recognition"] = Value::Array(recognition);
     }
     Ok(())
 }
@@ -149,9 +149,9 @@ impl Engine {
                     },
                 )?;
                 if retry_clipped_inline {
-                    use rapiddoc_inference::formula::{has_repetitive_output, FormulaImage};
+                    use rapiddoc_inference::formula::FormulaImage;
                     for (job, result) in array(&jobs["jobs"])?.iter().zip(&mut results) {
-                        if result.contains(r"\begin") || !has_repetitive_output(result) {
+                        if !crate::region_flow::retry_inline(result) {
                             continue;
                         }
                         let page_index = job["page"].as_u64().unwrap() as usize;
@@ -175,7 +175,7 @@ impl Engine {
                         let candidate = model.recognize_formula_images(
                             &[FormulaImage::Rgb(&image)], 1, &mut phases,
                         )?.pop().unwrap_or_default();
-                        if !candidate.trim().is_empty() && !has_repetitive_output(&candidate) {
+                        if crate::region_flow::usable_retry(&candidate) {
                             *result = candidate;
                             restored_bounds.push((page_index, layout_index, bounds, expanded));
                         }
@@ -260,18 +260,18 @@ impl Engine {
         memory: &mut RecognitionMemory,
     ) -> Result<(), Error> {
         let started = std::time::Instant::now();
-        let native = op(
-            "plan_native_ocr",
-            json!({"plan":{"model":page.plan["model"],"ocr":page.plan["ocr"]},"native_page":page.facts,"scale":page.image.scale,"ocr_enable":!page.native_text,"use_det_mode":if page.native_text{r.use_det_mode.as_str()}else{"ocr"},"recover_missing_rows":true}),
+        let native = crate::processing::native_ocr::plan_page(
+            page.plan["model"].take(), &page.plan["ocr"], &page.facts, page.image.scale,
+            page.flow.pending() == Some(Task::NativeText), &r.use_det_mode,
         )?;
         let sources = array(&native["detect"])?
             .iter()
             .map(|task| Ok(image(&page.images, &task["source"])?.as_slice()))
             .collect::<Result<Vec<_>, Error>>()?;
-        let prepared = crate::legacy_model::native_ocr::detection::prepare_pixels(
-            &json!({"plan":native,"page_index":page.index}),
-            &sources,
-        )?;
+        let mut input = json!({"page_index":page.index});
+        input["plan"] = native;
+        let prepared = crate::legacy_model::native_ocr::detection::prepare_pixels(&input, &sources)?;
+        drop(input);
         timings.add("ocr_detector_input", started, prepared.pixels.len());
         let Value::Object(fields) = prepared.plan else {
             return Err(error("Invalid detection plan"));
@@ -283,6 +283,9 @@ impl Engine {
         let mut pixels: BTreeMap<_, _> = prepared.pixels.into_iter().collect();
         let started = std::time::Instant::now();
         let tasks = array(&page.plan["detect"])?;
+        if !tasks.is_empty() && page.flow.pending() == Some(Task::NativeText) {
+            page.flow.missing_text();
+        }
         let mut inputs = Vec::with_capacity(tasks.len());
         for task in tasks {
             let key = task["source"]
@@ -321,8 +324,11 @@ impl Engine {
         }
         timings.add("ocr_detector_execution", started, detections.len());
         let started = std::time::Instant::now();
-        let request = json!({"plan":{"model":page.plan["model"],"detect":page.plan["detect"]},"detections":detections,"lang":r.lang,"page_index":page.index});
         page.ocr_model_prefix = array(&page.plan["model"]["layout_dets"])?.len();
+        let mut request = json!({"lang":r.lang,"page_index":page.index});
+        request["plan"]["model"] = page.plan["model"].take();
+        request["plan"]["detect"] = page.plan["detect"].clone();
+        request["detections"] = Value::Array(detections);
         let recognized = op("plan_model_recognition", request)?;
         let mut decoded: Option<(String, rapiddoc_inference::crop::PipelineImage)> = None;
         for attempt in array(&recognized["crop_attempts"])? {
@@ -447,10 +453,9 @@ impl Engine {
                 .map(|r| (&r.text, r.confidence))
                 .collect::<Vec<_>>();
             offset += count;
-            page.plan["model"] = op(
-                "apply_model_recognition",
-                json!({"model":page.plan["model"],"results":rows}),
-            )?;
+            let mut request = json!({"results":rows});
+            request["model"] = page.plan["model"].take();
+            page.plan["model"] = op("apply_model_recognition", request)?;
         }
         Ok(())
     }
@@ -485,13 +490,7 @@ impl Engine {
         let mut request = json!({"pages":null,"results":rows});
         request["pages"] = pages;
         let pages = crate::legacy_post_ocr::apply(request)?;
-        let mut pages = crate::legacy_page::optimize_formula_numbers(&pages)?;
-        for (page, &ocr) in pages.as_array_mut().unwrap().iter_mut().zip(ocr_pages) {
-            if ocr {
-                crate::legacy_page::recover_ocr_formula_numbers(page)?;
-            }
-        }
-        crate::legacy_paragraphs::split(&pages)
+        crate::legacy_page::finish_batch(pages, ocr_pages)
     }
 }
 

@@ -7,7 +7,7 @@ const worker = self as unknown as {
   postMessage(message: unknown, transfer?: Transferable[]): void;
 };
 self.onmessage = async (
-  event: MessageEvent<{ id: number; input: File | Uint8Array; base: string }>,
+  event: MessageEvent<{ id: number; input: File | Uint8Array; base: string; webgpu?: string }>,
 ) => {
   const { id, input, base } = event.data;
   try {
@@ -23,7 +23,7 @@ self.onmessage = async (
       (bytes[0] === 255 && bytes[1] === 216);
     const doc = image
       ? await (
-          await (ocr ??= openOcr(true))
+          await (ocr ??= openOcr(true, event.data.webgpu))
         )(bytes, base, (progress) => worker.postMessage({ id, progress }))
       : (await (parse ??= openOffice()))(bytes);
     worker.postMessage(

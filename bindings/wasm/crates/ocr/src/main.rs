@@ -73,7 +73,7 @@ impl Page {
         self.tensor = t.values;
         json!({"role":role,"shape":t.shape,"ptr":self.tensor.as_ptr() as usize,"len":self.tensor.len()})
     }
-    fn detect(&mut self, h: usize, w: usize) -> Result<(), Error> {
+    fn detect(&mut self, h: usize, w: usize, gpu: bool) -> Result<(), Error> {
         let mut boxes = detection::boxes(
             &self.tensor,
             w,
@@ -104,6 +104,22 @@ impl Page {
         self.bgr = Vec::new();
         let sizes: Vec<_> = self.crops.iter().map(|c| [c.width, c.height]).collect();
         self.batches = recognition_batch::plan(&sizes, 6, MAX)?.into();
+        // Merge only equally padded batches. Changing the padded width can
+        // change the CTC result. Bound GPU activations by total input width.
+        if gpu {
+            let mut merged = std::collections::VecDeque::<Batch>::new();
+            for batch in self.batches.drain(..) {
+                if let Some(last) = merged.back_mut() {
+                    let count = last.indices.len() + batch.indices.len();
+                    if last.width == batch.width && count <= 18 && count * batch.width <= 5760 {
+                        last.indices.extend(batch.indices);
+                        continue;
+                    }
+                }
+                merged.push_back(batch);
+            }
+            self.batches = merged;
+        }
         self.lines.resize_with(boxes.len(), || None);
         self.boxes = boxes;
         Ok(())
@@ -113,7 +129,20 @@ impl Page {
             .batches
             .pop_front()
             .ok_or_else(|| invalid("Missing batch"))?;
-        let decoded = ctc::decode(batch.indices.len(), steps, classes, &self.tensor, alphabet)?;
+        let decoded = if classes == 0 {
+            let count = batch.indices.len().checked_mul(steps).ok_or_else(|| invalid("CTC size"))?;
+            if count == 0 || count > MAX / 2 || self.tensor.len() != 2 * count {
+                return Err(invalid("Invalid compact OCR shape"));
+            }
+            let (ids, scores) = self.tensor.split_at(count);
+            if ids.iter().any(|v| !v.is_finite() || v.fract() != 0.) {
+                return Err(invalid("Invalid compact OCR indices"));
+            }
+            let ids: Vec<i64> = ids.iter().map(|&v| v as i64).collect();
+            ctc::decode_compact(batch.indices.len(), steps, &ids, scores, alphabet)?
+        } else {
+            ctc::decode(batch.indices.len(), steps, classes, &self.tensor, alphabet)?
+        };
         for (index, line) in batch.indices.into_iter().zip(decoded) {
             self.lines[index] = Some(line);
         }
@@ -163,8 +192,8 @@ pub extern "C" fn ocr_step(stage: u32, a: usize, b: usize) -> *const u8 {
         let page = &mut s.page;
         let result = (|| match stage {
             0 => page.prepare(),
-            1 => {
-                page.detect(a, b)?;
+            1 | 5 => {
+                page.detect(a, b, stage == 5)?;
                 page.next()
             }
             2 => {

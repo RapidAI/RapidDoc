@@ -56,7 +56,7 @@ impl Drop for PageOwner<'_> {
                 self.api.FPDF_ClosePage(self.page);
             }
             if !self.document.is_null() {
-                self.api.FPDF_CloseDocument(self.document);
+                crate::close_raw_document(self.api, self.document);
             }
         }
     }
@@ -97,7 +97,7 @@ pub fn extract(
         unsafe {
             let mut owner = PageOwner {
                 api,
-                document: api.FPDF_LoadMemDocument64(bytes, password),
+                document: crate::open_raw_document(api, bytes, password),
                 page: std::ptr::null_mut(),
             };
             if owner.document.is_null() {

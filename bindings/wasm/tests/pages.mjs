@@ -1,6 +1,5 @@
 import { withSite } from "./site.mjs";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
 await withSite(async (page, origin) => {
   let opened = 0,
     closed = 0;
@@ -9,7 +8,7 @@ await withSite(async (page, origin) => {
     w.on("close", () => closed++);
   });
   const r = await page.evaluate(async () => {
-    const { inspectPages } = await import("/pdf/inspect.mjs");
+    const { parsePdfPages } = await import("/index.js");
     async function run(name, options = {}, abort) {
       const bytes =
         name === "bad"
@@ -20,23 +19,16 @@ await withSite(async (page, origin) => {
       const ctrl = new AbortController();
       const pages = [];
       try {
-        const stream = inspectPages(bytes, {
+        const stream = parsePdfPages(bytes, {
           ...options,
           signal: ctrl.signal,
           onProgress() {
             if (abort) ctrl.abort();
           },
         });
-        for (;;) {
-          const { done, value } = await stream.next();
-          if (done) return { pages, count: value.count, memory: value.memory };
-          pages.push([
-            value.index,
-            value.method,
-            value.ocr?.markdown ??
-              value.evidence.chars.chars.map((c) => c.char).join(""),
-          ]);
-        }
+        for await (const page of stream)
+          pages.push([page.index, page.method, page.document.markdown]);
+        return { pages };
       } catch (e) {
         return e.name === "AbortError" ? e.name : e.message;
       }

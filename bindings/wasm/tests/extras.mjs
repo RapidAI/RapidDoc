@@ -54,6 +54,23 @@ await withSite(async (page) => {
         return analyzeImage(document.querySelector("input").files[0], "table");
       });
       assert.deepEqual(repeat, result);
+      const retry = await page.evaluate(async () => {
+        const { createImageAnalyzer } = await import("/index.js");
+        const analyzer = createImageAnalyzer();
+        const file = document.querySelector("input").files[0];
+        try {
+          let runs = 0;
+          const onProgress = p => { if (p.stage === "inference") runs++; };
+          const incomplete = await analyzer.analyzeImage(file, "table", { tableTokens: [], onProgress });
+          if (incomplete.complete !== false) throw Error("Expected incomplete table");
+          const second = await analyzer.analyzeImage(file, "table", { onProgress });
+          if (runs !== 2) throw Error("Table inference was skipped");
+          return second;
+        } finally {
+          analyzer.dispose();
+        }
+      });
+      assert.deepEqual(retry, result);
       assert.deepEqual(requests.splice(0), []);
     }
     console.log(task, { pixels, score });

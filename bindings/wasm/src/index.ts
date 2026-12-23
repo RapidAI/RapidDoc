@@ -19,7 +19,7 @@ type Reply =
   | { id: number; doc: WebDocument }
   | { id: number; error: { message: string; code: string }; fatal: boolean };
 
-export function createEngine(options: { modelBaseUrl?: string } = {}) {
+export function createEngine(options: { modelBaseUrl?: string; webgpu?: string } = {}) {
   const base = new URL(options.modelBaseUrl ?? "./models/", import.meta.url);
   if (!base.pathname.endsWith("/")) base.pathname += "/";
   const queue: Job[] = [];
@@ -81,7 +81,7 @@ export function createEngine(options: { modelBaseUrl?: string } = {}) {
       worker ??= start();
       const { id, input } = job;
       worker.postMessage(
-        { id, input, base: base.href },
+        { id, input, base: base.href, webgpu: options.webgpu },
         input instanceof Uint8Array ? [input.buffer as ArrayBuffer] : [],
       );
     } catch (error) {
@@ -174,6 +174,11 @@ export interface PdfPage {
 export async function* parsePdfPages(
   input: File | Uint8Array,
   options: {
+    webgpu?: string;
+    /** Opt in to region models. Omission preserves native PDF tables only. */
+    regions?: { table?: boolean; formula?: boolean; seal?: boolean };
+    /** Opt in to cross-page output after full iteration. Assets remain on each page. */
+    onDocument?: (document: Omit<PdfPage["document"], "assets">) => void;
     first?: number;
     last?: number;
     signal?: AbortSignal;
@@ -198,7 +203,6 @@ export async function* parsePdfPages(
   for await (const page of inspectPages(bytes, {
     ...options,
     modelBaseUrl: url.href,
-    exportPage: true,
   }))
     yield page;
 }
@@ -211,7 +215,7 @@ export type ImageResults = {
   formula: string[];
 };
 /** Reuse one model for consecutive crops. Dispose when the document finishes. */
-export function createImageAnalyzer() {
+export function createImageAnalyzer(config: { webgpu?: string } = {}) {
   let idle: Worker | undefined;
   let disposed = false;
   function dispose() {
@@ -268,7 +272,7 @@ export function createImageAnalyzer() {
             resolve(data.result);
           }
         };
-        worker.postMessage({ input, task, base: base.href, tableTokens: options.tableTokens });
+        worker.postMessage({ input, task, base: base.href, webgpu: config.webgpu, tableTokens: options.tableTokens });
       });
     } finally {
       signal?.removeEventListener("abort", abort);
@@ -285,13 +289,14 @@ export async function analyzeImage<T extends keyof ImageResults>(
   input: File | Uint8Array,
   task: T,
   options: {
+    webgpu?: string;
     signal?: AbortSignal;
     modelBaseUrl?: string;
     onProgress?: Report;
     tableTokens?: TableToken[];
   } = {},
 ): Promise<ImageResults[T]> {
-  const analyzer = createImageAnalyzer();
+  const analyzer = createImageAnalyzer({ webgpu: options.webgpu });
   try {
     return await analyzer.analyzeImage(input, task, options);
   } finally {

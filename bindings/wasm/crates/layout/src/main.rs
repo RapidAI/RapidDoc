@@ -63,6 +63,30 @@ pub fn reserve(kind: u32, n: usize) -> usize {
         _ => 0,
     })
 }
+// PDFium emits opaque RGB8. Keep that buffer instead of expanding to RGBA,
+// compositing onto white and swapping channels twice. The decoder reports
+// RGBA for RGB inputs with a transparent colour (tRNS).
+fn page_rgb(png: &[u8]) -> Result<(Vec<u8>, usize, usize), Error> {
+    use image::{ImageDecoder, ImageFormat, ImageReader};
+    if png.get(24..26) == Some(&[8, 2]) {
+        let decoder = ImageReader::with_format(std::io::Cursor::new(png), ImageFormat::Png)
+            .into_decoder()
+            .map_err(|e| error(ErrorCode::InvalidInput, e))?;
+        if decoder.color_type() == image::ColorType::Rgb8 {
+            let (w, h) = decoder.dimensions();
+            let count = preprocess::check_size(w as usize, h as usize, 16_000_000)?;
+            let mut rgb = vec![0; count * 3];
+            decoder.read_image(&mut rgb).map_err(|e| error(ErrorCode::InvalidInput, e))?;
+            return Ok((rgb, w as usize, h as usize));
+        }
+    }
+    let (mut bgr, w, h) = preprocess::decode_png(png, 16_000_000)?;
+    for pixel in bgr.chunks_exact_mut(3) {
+        pixel.swap(0, 2);
+    }
+    Ok((bgr, w, h))
+}
+
 impl Page {
     fn process(&mut self, step: u32) -> Result<Value, Error> {
         if step == 3 {
@@ -80,10 +104,7 @@ impl Page {
             return Ok(doc);
         }
         if step == 0 {
-            let (mut rgb, w, h) = preprocess::decode_png(&self.png, 16000000)?;
-            for pixel in rgb.chunks_exact_mut(3) {
-                pixel.swap(0, 2)
-            }
+            let (rgb, w, h) = page_rgb(&self.png)?;
             self.width = w;
             self.height = h;
             self.input = layout::prepare_rgb(&rgb, w, h, 800, 800, 32000000)?.values;
@@ -204,4 +225,19 @@ pub mod magika {
     }
 }
 
+#[allow(dead_code)]
+#[path = "../../../../../rust/rapiddoc/src/pipeline/recovery.rs"]
+mod recovery;
+#[path = "../../../../../rust/rapiddoc/src/document_output.rs"]
+mod document_output;
 mod export;
+mod regions;
+#[allow(dead_code)]
+#[path = "../../../../../rust/rapiddoc-inference/src/table/transformer/structure.rs"]
+mod table_transformer;
+#[allow(dead_code)]
+#[path = "../../../../../rust/rapiddoc/src/region_flow.rs"]
+mod region_flow;
+#[allow(dead_code)]
+#[path = "../../../../../rust/rapiddoc/src/pipeline/table_fallback.rs"]
+mod table_fallback;
