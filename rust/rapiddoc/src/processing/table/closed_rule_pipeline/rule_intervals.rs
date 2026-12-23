@@ -761,7 +761,7 @@ pub(super) fn materialize_cached(
     work: &mut Work,
 ) -> Result<Value, Error> {
     #[cfg(test)]
-    let start = std::time::Instant::now();
+    let start = crate::Instant::now();
     let production = crate::legacy_page::budget::current().host
         && crate::legacy_page::budget::current().work == usize::MAX;
     let mut c = if production {
@@ -845,7 +845,7 @@ pub(super) fn materialize_typed(
 ) -> Result<super::super::table_candidate_merge::Candidate, Error> {
     cache.timings.begin();
     #[cfg(test)]
-    let mut stage = std::time::Instant::now();
+    let mut stage = crate::Instant::now();
     let core_rows: Vec<_> = d.rows.iter().map(|r| r.as_ref()).collect();
     let request = value_object!({"rule_bboxes":d.boundaries,"core_row_indices":json!([]),"median_height":p.em,"caption_source_index":d.caption,"footnote_row_indices":json!([])});
     let members = cache
@@ -864,7 +864,7 @@ pub(super) fn materialize_typed(
     #[cfg(test)]
     if std::env::var_os("RAPIDDOC_RULE_MATERIALIZE").is_some() {
         eprintln!("typed core {:?}", stage.elapsed());
-        stage = std::time::Instant::now();
+        stage = crate::Instant::now();
     }
     let request = value_object!({"rule_bbox":prepared.rule.raw,"page_size":p.size,"angle":p.angle,"median_height":p.em});
     let lines: Vec<_> = p.lines.iter().map(|r| r.as_ref()).collect();
@@ -880,7 +880,7 @@ pub(super) fn materialize_typed(
     #[cfg(test)]
     if std::env::var_os("RAPIDDOC_RULE_MATERIALIZE").is_some() {
         eprintln!("typed notes {:?}", stage.elapsed());
-        stage = std::time::Instant::now();
+        stage = crate::Instant::now();
     }
     let mut annotations = prepared.annotations.iter().collect::<Vec<_>>();
     if !notes["annotation"].is_null() {

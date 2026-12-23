@@ -1,0 +1,15 @@
+[workspace]
+[package]
+name="pure"
+version="0.0.0"
+edition="2021"
+[dependencies]
+rapiddoc-render={path="../../../rust/rapiddoc-render"}
+rapiddoc-core={path="../../../rust/rapiddoc-core"}
+lopdf={path="../../../rust/vendor/lopdf-f64",package="rapiddoc-lopdf",default-features=false}
+pdfium-render={version="=0.9.4",default-features=false,features=["pdfium_7350","thread_safe"]}
+tokenizers={version="=0.22.2",default-features=false,features=["fancy-regex","unstable_wasm"]}
+imageproc={version="=0.25.0",default-features=false}
+getrandom2={package="getrandom",version="0.2",features=["js"]}
+getrandom3={package="getrandom",version="0.3",features=["wasm_js"]}
+getrandom4={package="getrandom",version="0.4",features=["wasm_js"]}

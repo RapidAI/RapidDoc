@@ -32,8 +32,6 @@ rapiddoc-core = { version = "=0.1.2", path = "../rapiddoc-core" }
 rapiddoc-pdf = { version = "=0.1.2", path = "../rapiddoc-pdf" }
 rapiddoc-native = { version = "=0.1.2", path = "../rapiddoc-native" }
 rapiddoc-render = { version = "=0.1.2", path = "../rapiddoc-render" }
-rapiddoc-inference = { version = "=0.1.2", path = "../rapiddoc-inference" }
-rapiddoc-office = { version = "=0.1.2", path = "../rapiddoc-office" }
 serde.workspace = true
 serde_json.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
@@ -44,8 +42,15 @@ base64 = "=0.13.1"
 num-rational = "=0.4.2"
 num-traits = "=0.2.19"
 regex = "=1.13.1"
-ureq = { version = "=3.5.1", default-features = false, features = ["rustls"] }
 percent-encoding = "=2.3.2"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rapiddoc-inference = { version = "=0.1.2", path = "../rapiddoc-inference" }
+rapiddoc-office = { version = "=0.1.2", path = "../rapiddoc-office" }
+ureq = { version = "=3.5.1", default-features = false, features = ["rustls"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time = "1.1.0"
 
 [dev-dependencies]
 flate2 = "=1.1.10"

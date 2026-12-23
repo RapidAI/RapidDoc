@@ -22,20 +22,39 @@ fn full_half(s: &str) -> String {
 }
 
 pub fn merge(pages: &Value) -> Result<Value, Error> {
+    validate_pages(pages)?;
+    merge_validated(pages.as_array().unwrap().clone())
+}
+
+pub(crate) fn merge_owned(pages: Value) -> Result<Value, Error> {
+    validate_pages(&pages)?;
+    let Value::Array(pages) = pages else {
+        return Err(invalid());
+    };
+    merge_validated(pages)
+}
+
+fn validate_pages(pages: &Value) -> Result<(), Error> {
     validate_tree(pages)?;
-    let source = pages.as_array().ok_or_else(invalid)?;
-    if source.len() > rapiddoc_core::resources::limit(1000) {
+    if pages.as_array().ok_or_else(invalid)?.len() > rapiddoc_core::resources::limit(1000) {
         return Err(limit());
     }
-    let mut pages = source.clone();
+    Ok(())
+}
+
+fn merge_validated(mut pages: Vec<Value>) -> Result<Value, Error> {
     let mut work = Work(0);
     let mut states: BTreeMap<usize, State> = BTreeMap::new();
     let mut removed = BTreeSet::new();
+    let mut previous_table = false;
+    let mut has_continuation = false;
     for p in &pages {
         let blocks = p["para_blocks"].as_array().ok_or_else(invalid)?;
         if blocks.len() > rapiddoc_core::resources::limit(1000) {
             return Err(limit());
         }
+        has_continuation |= previous_table && blocks.first().is_some_and(|b| b["type"] == "table");
+        previous_table = blocks.last().is_some_and(|b| b["type"] == "table");
         for block in blocks {
             if !block.is_object() || !block["type"].is_string() {
                 return Err(invalid());
@@ -47,6 +66,10 @@ pub fn merge(pages: &Value) -> Result<Value, Error> {
                 }
             }
         }
+    }
+    // Validate all pages, but allocate block IDs only for possible joins.
+    if !has_continuation {
+        return Ok(Value::Array(pages));
     }
     let mut ids: Vec<Vec<usize>> = pages
         .iter()

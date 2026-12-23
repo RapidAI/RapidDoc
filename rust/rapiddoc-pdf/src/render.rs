@@ -21,7 +21,7 @@ pub(crate) fn with_raster_document<T>(
     // SAFETY: The source bytes outlive the document. The runtime lock remains held
     // through the callback and until the handles have been destroyed.
     with_raw(library, |api| unsafe {
-        let document = api.FPDF_LoadMemDocument64(bytes, None);
+        let document = crate::open_raw_document(api, bytes, None);
         if document.is_null() {
             return Err(error(ErrorCode::CorruptDocument, "无法打开分页 PDF"));
         }
@@ -453,7 +453,7 @@ fn render_mode_pixels(
     let (width, height, pixels, scale) = with_raw(library, |api| unsafe {
         let mut handles = RenderHandles {
             api,
-            document: api.FPDF_LoadMemDocument64(bytes, password),
+            document: crate::open_raw_document(api, bytes, password),
             page: std::ptr::null_mut(),
             bitmap: std::ptr::null_mut(),
         };
@@ -575,7 +575,10 @@ fn render_mode_pixels(
     } else {
         ExtendedColorType::Rgba8
     };
+    #[cfg(not(target_arch = "wasm32"))]
     let encode_start = std::time::Instant::now();
+    #[cfg(target_arch = "wasm32")]
+    let encode_start = web_time::Instant::now();
     let mut png = Vec::new();
     let encoder = if transient && pixels.len() <= 24_000_000 {
         use image::codecs::png::{CompressionType, FilterType};
@@ -628,7 +631,7 @@ impl Drop for RenderHandles<'_> {
                 self.api.FPDF_ClosePage(self.page);
             }
             if !self.document.is_null() {
-                self.api.FPDF_CloseDocument(self.document);
+                crate::close_raw_document(self.api, self.document);
             }
         }
     }

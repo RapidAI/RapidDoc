@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "office-reference"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[dependencies]
+rapiddoc-office = { path = "../../../../rust/rapiddoc-office" }
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.dev]
+debug = 0

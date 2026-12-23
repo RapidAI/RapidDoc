@@ -1,0 +1,11 @@
+[workspace]
+[package]
+name="office"
+version="0.0.0"
+edition="2021"
+[dependencies]
+rapiddoc-office={path="../../../rust/rapiddoc-office"}
+freetype-sys = "=0.20.1"
+turbojpeg = { version = "=1.5.1", default-features = false, features = ["cmake"] }
+[patch.crates-io]
+clipper-sys={path="clipper-sys"}

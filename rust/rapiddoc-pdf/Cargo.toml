@@ -28,14 +28,20 @@ serde_json.workspace = true
 docvortex-core = { package = "rapiddoc-docvortex-core", version = "=0.1.0", path = "../vendor/docvortex-core" }
 unicode-normalization = "=0.1.24"
 docvortex-pdfium-paths = { package = "rapiddoc-docvortex-pdfium-paths", version = "=0.1.0", path = "../vendor/docvortex-pdfium-paths" }
-libloading = "=0.9.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
-turbojpeg = { version = "=1.5.1", default-features = false, features = ["cmake"] }
 flate2 = "1"
 ttf-parser = "0.25.1"
 sha2 = "0.10"
 parking_lot = "=0.12.5"
-lopdf = { package = "rapiddoc-lopdf", version = "=0.42.0", path = "../vendor/lopdf-f64", default-features = false }
 
 
 regex = "1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+libloading = "=0.9.0"
+turbojpeg = { version = "=1.5.1", default-features = false, features = ["cmake"] }
+lopdf = { package = "rapiddoc-lopdf", version = "=0.42.0", path = "../vendor/lopdf-f64", default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time = "1.1.0"
+lopdf = { package = "rapiddoc-lopdf", version = "=0.42.0", path = "../vendor/lopdf-f64", default-features = false, features = ["wasm_js"] }

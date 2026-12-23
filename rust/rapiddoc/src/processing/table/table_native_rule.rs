@@ -5,6 +5,45 @@ use crate::legacy_page::{invalid, limit, validate_tree, Work};
 use rapiddoc_core::Error;
 use serde_json::{json, Value};
 
+pub const DEFAULT_THRESHOLD: f64 = 0.9;
+
+/// Apply the same direction, DocVortex recovery and confidence policy to a planned region.
+pub fn recover(g: &Value, bbox: &Value, table: &Value, threshold: f64) -> Result<Value, Error> {
+    let angle = super::native_adapter::direction(&json!({"chars":g["chars"],"table_bbox":bbox}))?;
+    let recovered = super::native_adapter::recover_table_region_owned(json!({
+        "table_input":{"page_size":g["page_size"],"chars":g["chars"],
+            "drawing_lines":g["drawing_lines"],"rectangles":g["rectangles"],
+            "table_bbox":bbox,"angle":angle},
+        "tight_bboxes":g["tight_bboxes"],"origins":g["origins"]
+    }))?;
+    if !recovered["recovery_error"].is_null() {
+        return Err(invalid());
+    }
+    let result = if recovered.is_null() {
+        Value::Null
+    } else {
+        json!({"html":recovered["content"],"source":recovered["result"]["source"],
+            "confidence":recovered["result"]["confidence"],"diagnostics":recovered["result"]["diagnostics"]})
+    };
+    accept(&json!({"table":table,"result":result,"threshold":threshold}))
+}
+
+pub(crate) fn obstacles(dets: &[Value]) -> (Value, Value) {
+    let formulas = Value::Array(
+        dets.iter()
+            .filter(|d| matches!(d["category_id"].as_u64(), Some(8 | 13 | 14)))
+            .cloned()
+            .collect::<Vec<_>>(),
+    );
+    let checkboxes = Value::Array(
+        dets.iter()
+            .filter(|d| d["category_id"] == 200)
+            .cloned()
+            .collect::<Vec<_>>(),
+    );
+    (formulas, checkboxes)
+}
+
 fn flag(v: &Value, key: &str, default: bool) -> Result<bool, Error> {
     match v.get(key) {
         None => Ok(default),

@@ -14,7 +14,7 @@ impl Engine {
         let indices = array(&page.plan["model"]["layout_dets"])?
             .iter()
             .enumerate()
-            .filter_map(|(i, d)| (d["original_label"] == "seal").then_some(i))
+            .filter_map(|(i, d)| (Region::detection(d) == Some(Region::Seal)).then_some(i))
             .collect::<Vec<_>>();
         if indices.is_empty() {
             return Ok(());
@@ -99,7 +99,7 @@ impl Engine {
             // _run_seal_ocr leaves any pre-existing layout text untouched.
             let accepted = recognized
                 .into_iter()
-                .filter(|r| r.confidence >= 0.5)
+                .filter(|r| crate::region_flow::seal_line(r.confidence.into()))
                 .collect::<Vec<_>>();
             if !accepted.is_empty() {
                 page.plan["model"]["layout_dets"][index]["text"] = json!(accepted

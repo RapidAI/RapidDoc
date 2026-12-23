@@ -1,8 +1,29 @@
 use serde_json::{json, Value};
-use unicode_normalization::UnicodeNormalization;
+use crate::recovery_text::{key, table_rows};
 
 type Bounds = [f64; 4];
 type Region<'a> = (Bounds, i64, Option<f64>, Option<&'a str>, Option<&'a str>);
+
+/// Shared recovery policy. Partial OCR supplements the text layer, while a
+/// forced OCR pass or page rotation replaces it. Rule layout owns its text.
+pub(super) struct TextRecovery {
+    pub(super) native: bool,
+    pub(super) body: bool,
+    rule_layout: bool,
+}
+
+impl TextRecovery {
+    pub(super) fn new(native: bool, force_ocr: bool, rule_layout: bool) -> Self {
+        let native = native && !force_ocr;
+        Self { native, body: !native && !rule_layout, rule_layout }
+    }
+
+    pub(super) fn finish(&self, model: &mut Value, facts: &Value, scale: f64, w: f64, h: f64) {
+        if self.native && !self.rule_layout {
+            native_text(model, facts, scale, w, h);
+        }
+    }
+}
 
 fn intersection(line: Bounds, region: Bounds) -> f64 {
     (line[2].min(region[2]) - line[0].max(region[0])).max(0.)
@@ -70,25 +91,6 @@ fn bounds(value: &Value) -> Option<Bounds> {
     ])
 }
 
-pub(crate) fn key(text: &str) -> String {
-    text.nfkc()
-        .filter(|c| !c.is_whitespace())
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
-pub(crate) fn table_rows(html: &str) -> Vec<String> {
-    let rows = crate::cached_regex!(r"(?is)<tr\b[^>]*>(.*?)</tr\s*>");
-    let tags = crate::cached_regex!(r"(?s)<[^>]*>");
-    rows.captures_iter(html)
-        .map(|r| {
-            key(&crate::processing::inline_output::unescape_html(
-                &tags.replace_all(&r[1], ""),
-            ))
-        })
-        .collect()
-}
-
 fn native_line(line: &Value, scale: f64) -> Option<(Bounds, String)> {
     let chars = line["spans"]
         .as_array()?
@@ -129,7 +131,7 @@ fn regions(dets: &[Value]) -> Vec<Region<'_>> {
     dets.iter().filter_map(region).collect()
 }
 
-fn region(det: &Value) -> Option<Region<'_>> {
+pub(super) fn region(det: &Value) -> Option<Region<'_>> {
     let p = det["poly"].as_array()?;
     let mut points = p
         .chunks_exact(2)
@@ -406,6 +408,14 @@ fn text_detections(
     additions
 }
 
+// The standalone Emscripten layout module has no native XY-cut engine.
+// Use the common nearest-anchor order for that target.
+#[cfg(target_os = "emscripten")]
+fn local_column_order(_: Bounds, _: &[Region<'_>]) -> Option<f64> {
+    None
+}
+
+#[cfg(not(target_os = "emscripten"))]
 fn local_column_order(b: Bounds, regions: &[Region<'_>]) -> Option<f64> {
     let neighbors: Vec<_> = regions
         .iter()
@@ -466,6 +476,161 @@ fn attach_recovered_row_fragments(dets: &mut [Value], reliable: &[Bounds]) {
     }
 }
 
+fn recovery_target(
+    b: Bounds,
+    regions: &[Region<'_>],
+    pending_targets: &[(usize, Bounds)],
+    width: f64,
+    height: f64,
+    body_ocr: bool,
+    table_enabled: bool,
+) -> Option<(bool, Option<usize>, bool)> {
+    let owned = regions.iter().any(|&(r, cat, _, html, label)| {
+        covered(b, r)
+            && match cat {
+                1 => !(r[0] <= b[0] && r[1] <= b[1] && b[2] <= r[2] && b[3] <= r[3]),
+                16 => false,
+                3 => label == Some("seal"),
+                5 => !table_enabled || html.is_some_and(|s| !s.is_empty()),
+                _ => true,
+            }
+    });
+    if b[0] < b[2]
+        && b[1] < b[3]
+        && !owned
+        && !regions.iter().any(|&r| conflicts_with_recognized(b, r))
+    {
+        let inside_text = regions
+            .iter()
+            .any(|&(r, cat, _, _, _)| matches!(cat, 0 | 1) && covered(b, r));
+        let figure = pending_targets
+            .iter()
+            .find(|(_, r)| covered(b, *r))
+            .map(|(i, _)| *i);
+        let in_picture = regions.iter().any(|&(r, cat, _, _, _)| {
+            cat == 3
+                && (r[2] - r[0] < 0.9 * width || r[3] - r[1] < 0.9 * height)
+                && covered(b, r)
+        });
+        let picture_gap = in_picture && !inside_text;
+        if figure.is_some()
+            || body_ocr && (!picture_gap || between_text_blocks(b, regions))
+        {
+            return Some((inside_text, figure, picture_gap));
+        }
+    }
+    None
+}
+
+#[derive(Default)]
+struct RecoveredLines {
+    missing: Vec<(Bounds, String, bool)>,
+    reliable: Vec<Bounds>,
+}
+
+impl RecoveredLines {
+    fn push(&mut self, b: Bounds, text: String, score: f64, inside: bool, gap: bool, regions: &[Region<'_>]) {
+        if score < 0.5 || text.trim().is_empty() || (gap && short_figure_label(&text))
+            || repeats_recognized_text(b, &text, regions)
+        {
+            return;
+        }
+        if score >= 0.9 {
+            self.reliable.push(b);
+        }
+        self.missing.push((b, text, inside));
+    }
+
+    fn finish(self, dets: &mut Vec<Value>, replacements: Vec<usize>, before_remove: impl FnOnce(&mut [Value])) -> Vec<Bounds> {
+        let regions = retained_regions(dets, &replacements);
+        let (confirmed, additions) = recover_paragraphs(
+            dets, replacements, self.missing, &regions, &self.reliable,
+        );
+        before_remove(dets);
+        for &(index, _) in confirmed.iter().rev() {
+            dets.remove(index);
+        }
+        dets.extend(additions);
+        confirmed.into_iter().map(|(_, b)| b).collect()
+    }
+}
+
+fn retained_regions<'a>(dets: &'a [Value], replacements: &[usize]) -> Vec<Region<'a>> {
+    dets.iter().enumerate()
+        .filter(|(i, _)| !replacements.contains(i))
+        .filter_map(|(_, d)| region(d)).collect()
+}
+
+fn recover_paragraphs(
+    dets: &[Value],
+    replacements: Vec<usize>,
+    mut missing: Vec<(Bounds, String, bool)>,
+    regions: &[Region<'_>],
+    reliable: &[Bounds],
+) -> (Vec<(usize, Bounds)>, Vec<Value>) {
+    let (confirmed, rejected): (Vec<_>, Vec<_>) = replacements
+        .into_iter()
+        .filter_map(|index| region(&dets[index]).map(|r| (index, r.0)))
+        .partition(|&(_, bounds)| {
+            missing
+                .iter()
+                .filter(|(b, _, _)| covered(*b, bounds))
+                .take(6)
+                .count()
+                == 6
+        });
+    missing.retain(|(b, _, _)| !rejected.iter().any(|&(_, bounds)| covered(*b, bounds)));
+    let mut additions = text_detections(missing, regions, false);
+    if !confirmed.is_empty() {
+        attach_recovered_row_fragments(&mut additions, reliable);
+    }
+    (confirmed, additions)
+}
+
+/// Full-page OCR hosts supply recognized lines instead of detector crops.
+/// Keep assigned lines in place and recover missing paragraphs and weak media.
+#[cfg(any(test, target_os = "emscripten"))]
+pub(crate) fn recover_full_page(
+    scanned: bool,
+    dets: &mut Vec<Value>,
+    lines: &mut Vec<Value>,
+    width: f64,
+    height: f64,
+) {
+    let replacements = if scanned {
+        let boxes: Vec<_> = lines.iter().filter_map(|d| region(d).map(|r| r.0)).collect();
+        prose_media(dets, &boxes, width, height)
+    } else {
+        Vec::new()
+    };
+    let kept = retained_regions(dets, &replacements);
+    let candidates: Vec<_> = replacements.iter().filter_map(|&i| region(&dets[i]).map(|r| r.0)).collect();
+    let mut recovered = RecoveredLines::default();
+    let mut consumed = Vec::with_capacity(lines.len());
+    for line in lines.iter() {
+        let target = region(line).and_then(|(b, _, _, content, _)| {
+            let text = content?;
+            let released = candidates.iter().any(|&r| covered(b, r));
+            if !released && kept.iter().any(|&(r, cat, _, _, _)| {
+                matches!(cat, 0 | 1 | 2 | 5 | 9) && covered(b, r)
+            }) {
+                return None;
+            }
+            let (inside, _, gap) = recovery_target(b, &kept, &[], width, height, true, true)?;
+            let score = line["score"].as_f64().unwrap_or_default();
+            let before = recovered.missing.len();
+            recovered.push(b, text.to_owned(), score, inside, gap, &kept);
+            (before < recovered.missing.len()).then_some((b, released))
+        });
+        consumed.push(target);
+    }
+    let confirmed = recovered.finish(dets, replacements, |_| {});
+    let mut consumed = consumed.into_iter();
+    lines.retain(|_| !consumed.next().flatten().is_some_and(|(b, released)| {
+        !released || confirmed.iter().any(|&r| covered(b, r))
+    }));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -510,6 +675,31 @@ mod tests {
         let row = format!("<tr><td>{long_text}</td><td>A</td><td>B</td><td> </td></tr>");
         table["html"] = json!(format!("<table>{}</table>", row.repeat(3)));
         assert_eq!(prose_media(&[table], &lines, 1000., 1000.), vec![0]);
+    }
+
+    #[test]
+    fn full_page_ocr_recovers_both_columns_without_duplicate_spans() {
+        let mut dets = vec![
+            json!({"category_id":5,"original_label":"table","score":0.36,
+                   "html":"<table><tr><td>prose</td></tr></table>","poly":poly([0.,0.,440.,900.])}),
+            json!({"category_id":3,"original_label":"image","score":0.38,
+                   "poly":poly([500.,0.,940.,900.])}),
+        ];
+        let mut lines = Vec::new();
+        for x in [30., 530.] {
+            for y in (50..650).step_by(30) {
+                lines.push(json!({"category_id":15,"score":0.99,"text":"body",
+                    "poly":poly([x,y as f64,x+300.,y as f64+20.])}));
+            }
+        }
+        lines.push(json!({"category_id":15,"score":0.99,"text":"caption",
+            "poly":poly([0.,950.,100.,980.])}));
+        recover_full_page(true, &mut dets, &mut lines, 1000., 1000.);
+        assert!(lines.is_empty());
+        assert_eq!(dets.iter().filter(|d| d["text"] == "caption").count(), 1);
+        assert_eq!(dets.iter().filter(|d| d["category_id"] == 1).count(), 2);
+        assert_eq!(dets.iter().filter(|d| d["category_id"] == 15).count(), 41);
+        assert_eq!(dets.len(), 43);
     }
 
     #[test]
@@ -687,6 +877,7 @@ fn disabled_region_fallback_preserves_order_and_escapes_text() {
     assert!(empty.is_empty());
 }
 
+#[cfg(not(target_os = "emscripten"))]
 fn disabled_regions(dets: &mut [Value], request: &super::Request) -> Vec<(usize, Bounds)> {
     let mut targets = Vec::new();
     for (i, det) in dets.iter_mut().enumerate() {
@@ -709,6 +900,7 @@ fn disabled_regions(dets: &mut [Value], request: &super::Request) -> Vec<(usize,
     targets
 }
 
+#[cfg(not(target_os = "emscripten"))]
 fn clean_region_text(text: &mut String) {
     text.retain(|c| {
         c.is_whitespace()
@@ -717,6 +909,7 @@ fn clean_region_text(text: &mut String) {
     });
 }
 
+#[cfg(not(target_os = "emscripten"))]
 fn store_region_text(det: &mut Value, lines: Vec<(Bounds, String)>) {
     match det["category_id"].as_i64() {
         Some(5) => {
@@ -737,6 +930,7 @@ fn store_region_text(det: &mut Value, lines: Vec<(Bounds, String)>) {
     }
 }
 
+#[cfg(not(target_os = "emscripten"))]
 impl super::Engine {
     pub(super) fn recover_ocr_text(
         &mut self,
@@ -756,11 +950,7 @@ impl super::Engine {
         let height = page.image.height as f64;
         let detect = |model: &mut rapiddoc_inference::Model| {
             if let Some(rgb) = &page.rendered_pixels {
-                model.detect_model_rgb(rapiddoc_core::pillow_resize::Rgb {
-                    w: rgb.width,
-                    h: rgb.height,
-                    data: rgb.data.clone(),
-                })
+                model.detect_model_rgb_slice(&rgb.data, rgb.width, rgb.height)
             } else {
                 model.detect_model_png(&page.image.png)
             }
@@ -785,12 +975,7 @@ impl super::Engine {
             } else {
                 Vec::new()
             };
-        let regions: Vec<_> = dets
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| !replacements.contains(i))
-            .filter_map(|(_, det)| region(det))
-            .collect();
+        let regions = retained_regions(dets, &replacements);
         targets.retain(|(i, _)| !replacements.contains(i));
         if request.image_ocr {
             targets.extend(
@@ -846,43 +1031,13 @@ impl super::Engine {
                 pending.push((b, item.points, false, Some(i), false));
                 continue;
             }
-            let owned = regions.iter().any(|&(r, cat, _, html, label)| {
-                covered(b, r)
-                    && match cat {
-                        1 => !(r[0] <= b[0] && r[1] <= b[1] && b[2] <= r[2] && b[3] <= r[3]),
-                        16 => false,
-                        3 => label == Some("seal"),
-                        5 => !request.table_enabled || html.is_some_and(|s| !s.is_empty()),
-                        _ => true,
-                    }
-            });
-            if b[0] < b[2]
-                && b[1] < b[3]
-                && !owned
-                && !regions.iter().any(|&r| conflicts_with_recognized(b, r))
-            {
-                let inside_text = regions
-                    .iter()
-                    .any(|&(r, cat, _, _, _)| matches!(cat, 0 | 1) && covered(b, r));
-                let figure = pending_targets
-                    .iter()
-                    .find(|(_, r)| covered(b, *r))
-                    .map(|(i, _)| *i);
-                let in_picture = regions.iter().any(|&(r, cat, _, _, _)| {
-                    cat == 3
-                        && (r[2] - r[0] < 0.9 * width || r[3] - r[1] < 0.9 * height)
-                        && covered(b, r)
-                });
-                let picture_gap = in_picture && !inside_text;
-                if figure.is_some()
-                    || body_ocr && (!picture_gap || between_text_blocks(b, &regions))
-                {
-                    pending.push((b, item.points, inside_text, figure, picture_gap));
-                }
+            if let Some((inside, figure, gap)) = recovery_target(
+                b, &regions, &pending_targets, width, height, body_ocr, request.table_enabled,
+            ) {
+                pending.push((b, item.points, inside, figure, gap));
             }
         }
-        let mut missing = Vec::new();
-        let mut reliable = Vec::new();
+        let mut recovered = RecoveredLines::default();
         if !pending.is_empty() {
             let image = PipelineImage::decode(&page.image.png, 16_000_000)?;
             for batch in pending.chunks(6) {
@@ -914,10 +1069,10 @@ impl super::Engine {
                 for ((b, _, inside, figure, picture_gap), result) in
                     items.into_iter().zip(recognized)
                 {
-                    if result.confidence < 0.5 || result.text.trim().is_empty() {
-                        continue;
-                    }
                     if let Some(i) = figure {
+                        if result.confidence < 0.5 || result.text.trim().is_empty() {
+                            continue;
+                        }
                         let mut text = result.text;
                         if dets[i]["disabled_mode"].is_string() {
                             clean_region_text(&mut text);
@@ -925,40 +1080,17 @@ impl super::Engine {
                         if !text.trim().is_empty() {
                             region_text.entry(i).or_default().push((b, text));
                         }
-                    } else if !(picture_gap && short_figure_label(&result.text))
-                        && !repeats_recognized_text(b, &result.text, &regions)
-                    {
-                        if !replacements.is_empty() && result.confidence >= 0.9 {
-                            reliable.push(b);
-                        }
-                        missing.push((b, result.text, inside));
+                    } else {
+                        recovered.push(b, result.text, result.confidence as f64, inside, picture_gap, &regions);
                     }
                 }
             }
         }
-        let (confirmed, rejected): (Vec<_>, Vec<_>) = replacements
-            .into_iter()
-            .filter_map(|index| region(&dets[index]).map(|r| (index, r.0)))
-            .partition(|&(_, bounds)| {
-                missing
-                    .iter()
-                    .filter(|(b, _, _)| covered(*b, bounds))
-                    .take(6)
-                    .count()
-                    == 6
-            });
-        missing.retain(|(b, _, _)| !rejected.iter().any(|&(_, bounds)| covered(*b, bounds)));
-        let mut additions = text_detections(missing, &regions, false);
-        if !confirmed.is_empty() {
-            attach_recovered_row_fragments(&mut additions, &reliable);
-        }
-        for (i, lines) in region_text {
-            store_region_text(&mut dets[i], lines);
-        }
-        for (index, _) in confirmed.into_iter().rev() {
-            dets.remove(index);
-        }
-        dets.extend(additions);
+        recovered.finish(dets, replacements, |dets| {
+            for (i, lines) in region_text {
+                store_region_text(&mut dets[i], lines);
+            }
+        });
         Ok(())
     }
 }

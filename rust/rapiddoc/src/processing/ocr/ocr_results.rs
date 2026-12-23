@@ -392,14 +392,9 @@ pub fn plan(request: &Value) -> Result<Value, Error> {
             &mut work,
         )?;
         if let Some(bands) = job.get("native_row_bands") {
-            let bands: Vec<[f64; 2]> = serde_json::from_value(bands.clone()).map_err(|_| invalid())?;
+            let bands = super::native_ocr::row_bands(bands)?;
             // 只补整行，原生文本所在行的 OCR 框不重复回填。
-            q.retain(|box_| {
-                let [top, bottom] = row_band(box_);
-                bottom > top && !bands.iter().any(|&[start, end]| {
-                    bottom.min(end) - top.max(start) > 0.2 * (bottom - top).min(end - start)
-                })
-            });
+            q.retain(|box_| super::native_ocr::missing_row(row_band(box_), &bands));
         }
         let r = dets
             .get(job["layout_index"].as_u64().ok_or_else(invalid)? as usize)
@@ -434,11 +429,12 @@ pub fn plan(request: &Value) -> Result<Value, Error> {
             let mut poly = Vec::new();
             for p in p {
                 for k in 0..2 {
-                    poly.push(p[k] - number(&u[k])? + number(&u[2 + k])?);
+                    poly.push(Value::from(p[k] - number(&u[k])? + number(&u[2 + k])?));
                 }
             }
-            let mut span = json!({"category_id":15,"original_label":r["original_label"],"original_order":r["original_order"],"poly":poly,"score":if enabled{json!(1)}else{json!(1.0)},"text":""});
+            let mut span = super::native_ocr::text_span(r, poly);
             if enabled {
+                span["score"] = json!(1);
                 span["np_img"] = json!(id);
                 span["lang"] = lang.clone();
                 rec.push(json!({"source":id,"model_index":dets.len()+added.len()}));
@@ -452,7 +448,12 @@ pub fn plan(request: &Value) -> Result<Value, Error> {
         }
     }
     dets.extend(added);
-    Ok(json!({"model":model,"processed":processed,"recognition":rec,"crop_attempts":crops}))
+    let mut result = json!({});
+    result["model"] = model;
+    result["processed"] = Value::Array(processed);
+    result["recognition"] = Value::Array(rec);
+    result["crop_attempts"] = Value::Array(crops);
+    Ok(result)
 }
 #[cfg(test)]
 mod tests {

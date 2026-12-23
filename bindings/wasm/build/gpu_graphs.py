@@ -1,0 +1,191 @@
+"""Regenerate browser ONNX transformations from verified local release weights.
+
+Run from bindings/wasm with onnx, numpy and RAPIDDOC_MODELS set. No weights
+are distributed: the output describes byte ranges and small graph edits.
+"""
+
+import base64
+import copy
+import hashlib
+import json
+import os
+import numpy as np
+import onnx
+from pathlib import Path
+from onnx import numpy_helper
+
+root = Path("target/models")
+lock = json.loads(Path("build/versions.json").read_text())["models"]
+specs = {
+    "formula": lock["rapid_formula_m"],
+    "table": lock["lynxtsr_splitter"],
+    "rec": lock["pp_ocrv6_rec_small"],
+}
+plans = {}
+
+
+def load(role):
+    spec = specs[role]
+    folder = Path(os.environ["RAPIDDOC_MODELS"]) if role == "rec" else root
+    raw = (folder / spec["filename"]).read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == spec["sha256"]
+    model = onnx.load_from_string(raw)
+    assert model.SerializeToString() == raw
+    return model
+
+
+def fields(buf):
+    # ModelProto and GraphProto use only length-delimited and varint fields.
+    i = 0
+
+    def varint():
+        nonlocal i
+        n = shift = 0
+        while True:
+            b = buf[i]
+            i += 1
+            n += (b & 127) << shift
+            if b < 128:
+                return n
+            shift += 7
+
+    while i < len(buf):
+        start = i
+        tag = varint()
+        length = varint()
+        if tag == 58:  # ModelProto.graph, not a GraphProto field
+            yield start, buf[start:i]
+            for offset, field in fields(buf[i : i + length]):
+                yield i + offset, field
+        else:
+            assert tag % 8 in (0, 2)
+            yield start, buf[start : i + (length if tag % 8 else 0)]
+        if tag % 8:
+            i += length
+
+
+def emit(name, role, original, model):
+    onnx.checker.check_model(model)
+    raw = original.SerializeToString()
+    out = model.SerializeToString()
+    index = {field: pos for pos, field in fields(raw)}
+    chunks = []
+    for _, field in fields(out):
+        pos = index.get(field)
+        if pos is None:
+            assert len(field) < 1024
+            chunks.append(base64.b64encode(field).decode())
+        elif chunks and isinstance(chunks[-1], list) and chunks[-1][1] == pos:
+            chunks[-1][1] += len(field)
+        else:
+            chunks.append([pos, pos + len(field)])
+    assert (
+        b"".join(
+            raw[slice(*c)] if isinstance(c, list) else base64.b64decode(c)
+            for c in chunks
+        )
+        == out
+    )
+    plans[name] = [specs[role]["sha256"], len(out), chunks]
+
+
+m = load("formula")
+g = m.graph
+
+
+def uses(g):
+    u = set()
+    for n in g.node:
+        u.update(n.input)
+        for a in n.attribute:
+            if a.HasField("g"):
+                u.update(uses(a.g))
+    return (
+        u
+        - {s for n in g.node for s in n.output}
+        - {i.name for i in list(g.initializer) + list(g.input)}
+    )
+
+
+# Twelve projected cross-attention tensors connect the visual encoder to
+# the token loop. Keep their inferred names and shapes on both boundaries.
+boundary = {n.output[0] for n in g.node[855:867]}
+features = [
+    v
+    for v in onnx.shape_inference.infer_shapes(m).graph.value_info
+    if v.name in boundary
+]
+assert len(features) == 12
+for enc in [True, False]:
+    a = copy.deepcopy(m)
+    del a.metadata_props[:]
+    h = a.graph
+    del h.value_info[:]
+    if enc:
+        del h.node[867:]
+        del h.output[:]
+        h.output.extend(features)
+    else:
+        del h.node[:867]
+        del h.input[:]
+        h.input.extend(features)
+    del h.initializer[:]
+    names = uses(h)
+    h.initializer.extend(i for i in g.initializer if i.name in names)
+    onnx.checker.check_model(a)
+    emit("encoder" if enc else "decoder", "formula", m, a)
+original = load("table")
+m = copy.deepcopy(original)
+for n in m.graph.node:
+    if n.op_type == "Cast" and n.attribute[0].i == 11:
+        n.attribute[0].i = 1
+    if n.op_type == "Constant" and n.attribute[0].t.data_type == 11:
+        t = n.attribute[0].t
+        t.CopyFrom(
+            numpy_helper.from_array(numpy_helper.to_array(t).astype(np.float32), t.name)
+        )
+onnx.checker.check_model(m)
+emit("splitter", "table", original, m)
+
+original = load("rec")
+m = copy.deepcopy(original)
+del m.metadata_props[:]
+g = m.graph
+prob = g.output[0].name
+del g.output[:]
+# The alphabet has 18710 entries. Every index is exact in float32.
+node = onnx.helper.make_node
+g.node.extend(
+    [
+        node("ArgMax", [prob], ["best"], axis=2, keepdims=0),
+        node("Cast", ["best"], ["ids"], to=1),
+        node("ReduceMax", [prob], ["scores"], axes=[2], keepdims=0),
+    ]
+)
+for key in ("ids", "scores"):
+    g.output.append(onnx.helper.make_tensor_value_info(key, 1, [None, None]))
+emit("compact", "rec", original, m)
+Path("src/gpu-graphs.ts").write_text(
+    "// Generated by build/gpu_graphs.py. Source ranges or base64 graph fields.\n"
+    "const plans: Record<string, [string, number, ([number,number]|string)[]]> = "
+    + json.dumps(plans, separators=(",", ":"))
+    + ";\n"
+    + """
+export function gpuGraph(name: string, bytes: Uint8Array, hash: string) {
+  const [expected, size, chunks] = plans[name];
+  if (hash !== expected) throw Error("Unsupported GPU graph: " + name);
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (const part of chunks) {
+    const data = typeof part === "string"
+      ? Uint8Array.from(atob(part), c => c.charCodeAt(0))
+      : bytes.subarray(part[0], part[1]);
+    out.set(data, offset);
+    offset += data.length;
+  }
+  if (offset !== size) throw Error("Invalid GPU graph");
+  return out;
+}
+""",
+    encoding="utf8",
+)

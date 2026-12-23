@@ -4,9 +4,45 @@ use pdfium_render::prelude::*;
 use rapiddoc_core::document::{Character, Diagnostic, Document, LinkFact, Page};
 use rapiddoc_core::geometry::{page_transform, Affine};
 use rapiddoc_core::{Error, ErrorCode, Limits, PageRange, Rect};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::PathBuf;
+#[cfg(not(target_arch = "wasm32"))]
+use libloading as symbols;
+#[cfg(target_arch = "wasm32")]
+mod browser;
+#[cfg(target_arch = "wasm32")]
+use browser::{symbols, with_raw_symbols, with_runtime};
+#[cfg(target_arch = "wasm32")]
+pub use browser::{with_raw, BrowserDocument};
+
+/// Raw page readers drop their own page and bitmap, but borrow the Worker document.
+unsafe fn open_raw_document(
+    api: &dyn PdfiumLibraryBindings,
+    bytes: &[u8],
+    password: Option<&str>,
+) -> FPDF_DOCUMENT {
+    #[cfg(target_arch = "wasm32")]
+    if password.is_none() {
+        if let Some(handle) = browser::borrowed(bytes) {
+            return handle;
+        }
+    }
+    unsafe { api.FPDF_LoadMemDocument64(bytes, password) }
+}
+
+unsafe fn close_raw_document(api: &dyn PdfiumLibraryBindings, handle: FPDF_DOCUMENT) {
+    #[cfg(target_arch = "wasm32")]
+    if browser::owns(handle) {
+        return;
+    }
+    unsafe { api.FPDF_CloseDocument(handle) }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Mutex;
 
+#[cfg(not(target_arch = "wasm32"))]
 struct Runtime {
     path: PathBuf,
     pdfium: Pdfium,
@@ -17,10 +53,12 @@ struct Runtime {
 }
 // Pdfium 的绑定本身是进程级 OnceCell，因此资源所有者也使用进程寿命。
 // 这里的锁覆盖初始化、读取和所有局部句柄销毁，不在外部共享句柄。
+#[cfg(not(target_arch = "wasm32"))]
 static RUNTIME: Mutex<Option<Runtime>> = Mutex::new(None);
 pub mod character_primitives;
 pub mod classification;
 pub mod drawing;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod fonts;
 pub mod form_structure;
 pub mod image_infos;
@@ -31,6 +69,7 @@ pub mod link_annotations;
 mod font_weight;
 mod objects;
 pub mod original_images;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod pagination;
 pub mod parsed_document;
 pub mod render;
@@ -48,6 +87,16 @@ pub fn page_count(
             code: ErrorCode::InvalidInput,
             message: "密码包含NUL".into(),
         });
+    }
+    #[cfg(target_arch = "wasm32")]
+    if password.is_none() {
+        if let Some(doc) = browser::borrowed(bytes) {
+            let n = with_raw(library, |api| Ok(unsafe { api.FPDF_GetPageCount(doc) }))?;
+            if n < 1 || n as usize > limits.max_pages {
+                return Err(Error { code: ErrorCode::ResourceLimit, message: "无效页数或超出限制".into() });
+            }
+            return Ok(n as usize);
+        }
     }
     with_runtime(library, |pdfium| {
         let d = pdfium
@@ -69,6 +118,7 @@ pub fn page_count(
 }
 
 /// 获得当前同库固定字体身份与真实回调计数；不暴露原生接口地址。
+#[cfg(not(target_arch = "wasm32"))]
 pub fn font_runtime_info(library: &Path) -> Result<serde_json::Value, Error> {
     with_state(library, |runtime| {
         let (released, requests, copies) = runtime.fonts.stats();
@@ -107,6 +157,7 @@ pub fn extract(
 }
 
 /// 在整次操作中持有唯一运行库锁；操作闭包返回前必须物化全部借用数据。
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn with_runtime<T>(
     library: &Path,
     operation: impl FnOnce(&Pdfium) -> Result<T, Error>,
@@ -114,6 +165,7 @@ pub(crate) fn with_runtime<T>(
     with_state(library, |runtime| operation(&runtime.pdfium))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn with_raw<T>(
     library: &Path,
     operation: impl FnOnce(&dyn PdfiumLibraryBindings) -> Result<T, Error>,
@@ -122,6 +174,7 @@ pub(crate) fn with_raw<T>(
 }
 
 /// 同一规范路径的额外符号引用；不调用InitLibrary，不向外暴露符号或页面地址。
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn with_raw_symbols<T>(
     library: &Path,
     operation: impl FnOnce(&dyn PdfiumLibraryBindings, &libloading::Library) -> Result<T, Error>,
@@ -136,6 +189,7 @@ pub(crate) fn with_raw_symbols<T>(
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn with_state<T>(
     library: &Path,
     operation: impl FnOnce(&Runtime) -> Result<T, Error>,

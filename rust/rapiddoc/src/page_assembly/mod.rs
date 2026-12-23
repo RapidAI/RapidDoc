@@ -403,7 +403,7 @@ impl CaptionChecks {
                 if s["bbox"] != *bbox || !eq(&s["original_order"], order) {
                     return false;
                 }
-                let key = crate::pipeline::recovery::key(s["content"].as_str().unwrap_or(""));
+                let key = crate::recovery_text::key(s["content"].as_str().unwrap_or(""));
                 let rows = &self.rows[i];
                 key.is_empty() || rows.is_empty() || rows.iter().any(|r| r.contains(&key))
             })
@@ -502,7 +502,7 @@ fn filter_spans(
                         if media_edge_caption(smaller, larger, blocks, work)? {
                             if first && larger["type"] == "table" {
                                 if let Some(html) = larger["html"].as_str().filter(|h| !h.is_empty()) {
-                                    checks.rows.entry(j).or_insert_with(|| crate::pipeline::recovery::table_rows(html));
+                                    checks.rows.entry(j).or_insert_with(|| crate::recovery_text::table_rows(html));
                                     checks.candidates.push((smaller["bbox"].clone(), smaller["original_order"].clone(), j));
                                 }
                             }
@@ -863,13 +863,16 @@ pub(crate) fn validate_tree(request: &Value) -> Result<(), Error> {
 /// Validate the same virtual object as {"source": source, ..options}, borrowing
 /// its values instead of serializing/cloning the complete source into a request.
 pub(crate) fn validate_source_request(source: &Value, options: &Value) -> Result<(), Error> {
+    validate_borrowed_request("source", source, options)
+}
+pub(crate) fn validate_borrowed_request(field: &str, source: &Value, options: &Value) -> Result<(), Error> {
     if unlimited_tree_budget() {
         return Ok(());
     }
     let mut stack = vec![(source, 1usize)];
-    let mut bytes = "source".len();
+    let mut bytes = field.len();
     for (key, value) in options.as_object().ok_or_else(invalid)? {
-        if key != "source" {
+        if key != field {
             bytes += key.len();
             stack.push((value, 1));
         }
@@ -1091,6 +1094,29 @@ pub fn assemble_many_with_formulas(requests: &Value) -> Result<Value, Error> {
     assemble_many_inner(requests, true)
 }
 
+/// Preserve the source index even when no block survived assembly.
+pub(crate) fn page_or_empty(page: Value, request: &Value) -> Value {
+    if !page.is_null() {
+        return page;
+    }
+    json!({"preproc_blocks":[],"page_idx":request["page_index"],
+        "page_size":[num(&request["page_width"]) as i64,num(&request["page_height"]) as i64],"discarded_blocks":[]})
+}
+
+/// Runs after any native post-OCR fills and before cross-window merging.
+pub(crate) fn finish_batch(pages: Value, ocr_pages: &[bool]) -> Result<Value, Error> {
+    if pages.as_array().map(Vec::len) != Some(ocr_pages.len()) {
+        return Err(invalid());
+    }
+    let mut pages = formula::optimize_owned(pages)?;
+    for (page, &ocr) in pages.as_array_mut().unwrap().iter_mut().zip(ocr_pages) {
+        if ocr {
+            recover_ocr_formula_numbers(page)?;
+        }
+    }
+    crate::legacy_paragraphs::split(&pages)
+}
+
 fn assemble_many_inner(requests: &Value, optimize_formulas: bool) -> Result<Value, Error> {
     let requests = requests.as_array().ok_or_else(invalid)?;
     if requests.len() > rapiddoc_core::resources::limit(1000) {
@@ -1099,16 +1125,12 @@ fn assemble_many_inner(requests: &Value, optimize_formulas: bool) -> Result<Valu
     let mut pages = Vec::with_capacity(requests.len());
     let mut work = Work(0);
     for request in requests {
-        let mut page = assemble_with_work(request, &mut work, None)?;
-        if page.is_null() {
-            page = json!({"preproc_blocks":[],"page_idx":request["page_index"],
-                "page_size":[num(&request["page_width"]) as i64,num(&request["page_height"]) as i64],"discarded_blocks":[]});
-        }
-        pages.push(page);
+        let page = assemble_with_work(request, &mut work, None)?;
+        pages.push(page_or_empty(page, request));
     }
     let pages = Value::Array(pages);
     let pages = if optimize_formulas {
-        optimize_formula_numbers(&pages)?
+        formula::optimize_owned(pages)?
     } else {
         pages
     };

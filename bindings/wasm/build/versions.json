@@ -1,0 +1,106 @@
+{
+  "tools": {
+    "rustc": {
+      "version": "1.98.1",
+      "url": "https://static.rust-lang.org/dist/channel-rust-1.98.1.toml",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "ca9988af88b1463f6857fdfe909299fee50a63260b3e5f7dbcb5b4d3318b27bc"
+    },
+    "wasm-bindgen": {
+      "version": "0.2.129",
+      "url": "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.129/wasm-bindgen-0.2.129-x86_64-pc-windows-msvc.tar.gz",
+      "license": "MIT OR Apache-2.0",
+      "sha256": "79e348c169d0c10c0b287647f1e753d0985353ca96800bc29be8f4261baf13e6",
+      "exe_sha256": "7923ed91d8ece7a2986dc5de9395bff2a8e5cae483330b13d0ec97a955b0e351"
+    },
+    "emscripten": {
+      "version": "7.0.5",
+      "url": "https://storage.googleapis.com/webassembly/emscripten-releases-builds/win/0c579737e35d4ae5609d3984dbda51ac113f7dff/wasm-binaries.zip",
+      "license": "MIT AND (Apache-2.0 WITH LLVM-exception)",
+      "sha256": "cbd45c9ab1c1aed470d654d9c339c3e57f5e6190773f1a151c301225b6affe73",
+      "exe_sha256": "eee431634f049ffc4a5677411712bbc7a6586874e1d050e0df56960b7ff83de9"
+    },
+    "cmake": {
+      "version": "3.31.10",
+      "url": "https://pypi.org/project/cmake/3.31.10/",
+      "license": "BSD-3-Clause",
+      "sha256": "3c05de86fbc0ec0610bbee201588e4fc1017347ec61b0f8080981fc6bfe93681"
+    },
+    "ninja": {
+      "version": "1.13.2",
+      "url": "https://pypi.org/project/ninja/1.13.2/",
+      "license": "Apache-2.0",
+      "sha256": "a7f084e8ee37bff0872aa8bd3d17cc19632d2a37734f6c242dd3dee22d77c0b4"
+    },
+    "clipper-sys": {
+      "version": "0.8.0",
+      "url": "https://static.crates.io/crates/clipper-sys/clipper-sys-0.8.0.crate",
+      "license": "ISC AND BSL-1.0",
+      "sha256": "b5141c32419064aef7322f754b92fd4ea53c360c1ad984ec38b58af533eba3ac",
+      "patched_sha256": "fc04a034b47c93f77232eecf79c6c4270064ba2154e0baec8b2052ba2e020c92"
+    },
+    "onnxruntime-web": {
+      "version": "1.31.1",
+      "url": "https://registry.npmjs.org/onnxruntime-web/-/onnxruntime-web-1.31.1.tgz",
+      "license": "MIT",
+      "asset": "dist/ort-wasm-simd-threaded.wasm",
+      "sha256": "4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d"
+    },
+    "@embedpdf/pdfium": {
+      "version": "2.15.1",
+      "url": "https://registry.npmjs.org/@embedpdf/pdfium/-/pdfium-2.15.1.tgz",
+      "license": "MIT",
+      "asset": "dist/pdfium.wasm",
+      "sha256": "5e4cd023c3dad4a895b3571ca573d3fc51bac6de48360d95283134385b954eaa"
+    },
+    "turbojpeg-sys": {
+      "version": "1.2.0",
+      "url": "https://static.crates.io/crates/turbojpeg-sys/turbojpeg-sys-1.2.0.crate",
+      "sha256": "49b5a974bc59382d35927e3a07eef2ba9a24fe7227cefe52ec44b508e1b90f86",
+      "license": "Unlicense OR MIT (wrapper), IJG + BSD-3-Clause (libjpeg-turbo)"
+    }
+  },
+  "models": {
+    "pp_ocrv6_det_small": {
+      "filename": "PP-OCRv6_det_small.onnx",
+      "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/ocr/det/PP-OCRv6_det_small.onnx",
+      "sha256": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"
+    },
+    "pp_ocrv6_rec_small": {
+      "filename": "PP-OCRv6_rec_small.onnx",
+      "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/ocr/rec/PP-OCRv6_rec_small.onnx",
+      "sha256": "e84474bdbbdd5a7c43448f0aa75871b1ba9df4927732953decb9aaecbc18b8ab"
+    },
+    "pp_doclayoutv4": {
+      "filename": "pp_doclayoutv4.onnx",
+      "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/layout/PP-DocLayoutV4/pp_doclayoutv4.onnx",
+      "sha256": "61fd6769007e78ff2163440730281d04d46c62d1e72b22b69db2a57ccbed659a"
+    },
+    "rapid_orientation": {
+      "filename": "rapid_orientation.onnx",
+      "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/orientation/rapid_orientation.onnx",
+      "sha256": "2f62c9bfb830a0b417241269fde7ef2d0ad5446c0ed2b8af33b1f6543545e8e2"
+    },
+    "lynxtsr_splitter": {
+      "filename": "lynxtsr_eyes_splitter.onnx",
+      "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/table/lynxtsr/lynxtsr_eyes_splitter.onnx",
+      "sha256": "49fce9ac7aed286352c6590e5e3fd954039b309ada764f92d6a0c49566402198"
+    },
+    "lynxtsr_head": {
+      "filename": "lynxtsr_head.onnx",
+      "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/table/lynxtsr/lynxtsr_head.onnx",
+      "sha256": "f1e88cd6255c7083ce0a49fbd0210949686a0be921984e21e5507d9b114103bb"
+    },
+    "pp_ocrv4_mobile_seal_det": {
+      "filename": "pp-ocrv4_mobile_seal_det.onnx",
+      "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/ocr/det/pp-ocrv4_mobile_seal_det.onnx",
+      "sha256": "e6109a1022b5ebf0822fc00646ef2398a7ef387390ca5c978de79352b1314204"
+    },
+    "rapid_formula_m": {
+      "filename": "rapid_formula_m.onnx",
+      "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/formula/RapidFormula-M/rapid_formula_m.onnx",
+      "sha256": "780151a2ef4b176a94aad053a999ff1323bb19ac176fe354f2152ee01bb2f58e"
+    }
+  },
+  "model_license": "PaddleOCR upstream Apache-2.0. Verify attribution for each converted model before redistribution. No weights bundled."
+}

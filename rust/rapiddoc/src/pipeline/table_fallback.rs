@@ -244,6 +244,7 @@ pub(super) fn quality(html: &Value, rows: &Value, excluded: &[String]) -> Qualit
     }
 }
 
+#[cfg(not(target_os = "emscripten"))]
 pub(super) fn excluded(hints: &Value) -> Vec<String> {
     let mut out = vec![];
     if let Some(images) = hints["fill_images"].as_array() {

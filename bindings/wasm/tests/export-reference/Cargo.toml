@@ -1,0 +1,15 @@
+[workspace]
+[package]
+name="export-reference"
+version="0.0.0"
+publish=false
+edition="2021"
+
+[[bin]]
+name="export-reference"
+path="../export_reference.rs"
+
+[dependencies]
+rapiddoc={path="../../../../rust/rapiddoc"}
+rapiddoc-core={path="../../../../rust/rapiddoc-core"}
+serde_json="1"

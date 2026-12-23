@@ -48,7 +48,7 @@ impl Drop for Handles<'_> {
                 self.api.FPDF_ClosePage(self.page)
             }
             if !self.document.is_null() {
-                self.api.FPDF_CloseDocument(self.document)
+                crate::close_raw_document(self.api, self.document)
             }
         }
     }
@@ -248,11 +248,20 @@ unsafe fn pixels(
         .checked_mul(stride)
         .filter(|v| *v <= rapiddoc_core::resources::limit(128_000_000))
         .ok_or_else(limit)?;
-    let ptr = api.FPDFBitmap_GetBuffer(bitmap.raw);
-    if ptr.is_null() {
+    #[cfg(not(target_arch = "wasm32"))]
+    let buffer = {
+        let ptr = api.FPDFBitmap_GetBuffer(bitmap.raw);
+        if ptr.is_null() {
+            return Ok(None);
+        }
+        std::slice::from_raw_parts(ptr.cast::<u8>(), bytes)
+    };
+    #[cfg(target_arch = "wasm32")]
+    let buffer = api.FPDFBitmap_GetBuffer_as_vec(bitmap.raw);
+    #[cfg(target_arch = "wasm32")]
+    if buffer.len() != bytes {
         return Ok(None);
     }
-    let buffer = std::slice::from_raw_parts(ptr.cast::<u8>(), bytes);
     let mut rgb = Vec::with_capacity(n * 3);
     let mut first_ink = None;
     for y in 0..h {
@@ -335,7 +344,7 @@ pub fn read(
         // SAFETY: Input and all same-library handles remain alive under the sole runtime lock.
         let mut owner = Handles {
             api,
-            document: api.FPDF_LoadMemDocument64(bytes, password),
+            document: crate::open_raw_document(api, bytes, password),
             page: std::ptr::null_mut(),
         };
         if owner.document.is_null() {

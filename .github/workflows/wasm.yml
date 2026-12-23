@@ -1,0 +1,71 @@
+name: RapidDoc browser verification
+on:
+  pull_request:
+    paths:
+      - 'bindings/wasm/**'
+      - '.github/workflows/wasm.yml'
+      - 'rust/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: 'Optional existing wasm-vVERSION tag to verify locally. No upload.'
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 100
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: bindings/wasm
+    env:
+      RAPIDDOC_WASM_TOOLS: ${{ github.workspace }}/bindings/wasm/target/ci
+      CARGO_BUILD_JOBS: '4'
+      CARGO_NET_RETRY: '4'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-tags: true
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser-only build tools
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install 1.98.1 --profile minimal --target wasm32-unknown-unknown,wasm32-unknown-emscripten
+          rustup override set 1.98.1
+          python -m pip install packaging==25.0
+          python -m pip install --target target/ci/tools cmake==3.31.10 ninja==1.13.2
+          npm ci --ignore-scripts
+          python build/ci.py
+          python build/bindgen.py
+          python build/tools.py
+          python build/prepare.py
+          cargo fetch --locked
+      - name: Build and test
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm run build:release
+          npm run test:release
+          npm run test:preview
+          $env:TEST_RELEASE = '1'
+          npm run test:extras
+          python build/report.py --ci
+          node tests/release.mjs --self-test
+          python tests/features.py
+      - name: Verify manual candidate without publishing
+        if: github.event_name == 'workflow_dispatch' && inputs.candidate != ''
+        env:
+          WASM_TAG: ${{ inputs.candidate }}
+          WASM_SOURCE: ${{ github.sha }}
+        run: npm run check:release

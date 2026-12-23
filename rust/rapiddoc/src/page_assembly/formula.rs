@@ -150,10 +150,22 @@ fn validate(pages: &Value) -> Result<(), Error> {
 /// 保留未知字段和旧 para_blocks；不执行 OCR、数学模型或跨页表格处理。
 pub fn optimize(pages: &Value) -> Result<Value, Error> {
     validate(pages)?;
-    let mut pages = pages.clone();
+    optimize_validated(pages.clone())
+}
+
+pub(super) fn optimize_owned(pages: Value) -> Result<Value, Error> {
+    validate(&pages)?;
+    optimize_validated(pages)
+}
+
+fn optimize_validated(mut pages: Value) -> Result<Value, Error> {
     let mut work = Work(0);
     for page in pages.as_array_mut().unwrap() {
-        let mut blocks = array_or_empty(page, "preproc_blocks")?.to_vec();
+        let mut blocks = match page.get_mut("preproc_blocks") {
+            None => Vec::new(),
+            Some(Value::Array(blocks)) => std::mem::take(blocks),
+            _ => return Err(invalid()),
+        };
         let mut kept = Vec::new();
         for index in 0..blocks.len() {
             if blocks[index]["type"] != "formula_number" {
@@ -222,10 +234,9 @@ pub fn optimize(pages: &Value) -> Result<Value, Error> {
             kept.push(index);
         }
         // 已放入结果的公式仍会被后续编号修改，保持旧对象引用所产生的最终内容。
-        page["preproc_blocks"] = json!(kept
-            .into_iter()
-            .map(|i| blocks[i].clone())
-            .collect::<Vec<_>>());
+        page["preproc_blocks"] = Value::Array(
+            kept.into_iter().map(|i| blocks[i].take()).collect(),
+        );
     }
     Ok(pages)
 }

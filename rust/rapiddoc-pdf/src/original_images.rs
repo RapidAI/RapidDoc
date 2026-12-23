@@ -56,7 +56,7 @@ impl Drop for PageOwner<'_> {
                 self.api.FPDF_ClosePage(self.page);
             }
             if !self.document.is_null() {
-                self.api.FPDF_CloseDocument(self.document);
+                crate::close_raw_document(self.api, self.document);
             }
         }
     }
@@ -97,7 +97,7 @@ pub fn extract(
         unsafe {
             let mut owner = PageOwner {
                 api,
-                document: api.FPDF_LoadMemDocument64(bytes, password),
+                document: crate::open_raw_document(api, bytes, password),
                 page: std::ptr::null_mut(),
             };
             if owner.document.is_null() {
@@ -322,11 +322,20 @@ impl State<'_, '_> {
                 .checked_mul(height as usize)
                 .filter(|n| *n <= rapiddoc_core::resources::limit(128_000_000))
                 .ok_or_else(|| error(ErrorCode::ResourceLimit, "图片缓冲超限"))?;
-            let ptr = api.FPDFBitmap_GetBuffer(bitmap.raw);
-            if ptr.is_null() {
+            #[cfg(not(target_arch = "wasm32"))]
+            let data = {
+                let ptr = api.FPDFBitmap_GetBuffer(bitmap.raw);
+                if ptr.is_null() {
+                    return Err(error(ErrorCode::CorruptDocument, "空图片缓冲"));
+                }
+                std::slice::from_raw_parts(ptr.cast::<u8>(), size)
+            };
+            #[cfg(target_arch = "wasm32")]
+            let data = api.FPDFBitmap_GetBuffer_as_vec(bitmap.raw);
+            #[cfg(target_arch = "wasm32")]
+            if data.len() != size {
                 return Err(error(ErrorCode::CorruptDocument, "空图片缓冲"));
             }
-            let data = std::slice::from_raw_parts(ptr.cast::<u8>(), size);
             let mut rgb = Vec::with_capacity(pixels * channels);
             for y in 0..height as usize {
                 let row = &data[y * stride as usize..y * stride as usize + row];

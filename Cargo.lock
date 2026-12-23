@@ -2497,6 +2497,7 @@ dependencies = [
  "tar",
  "unicode-normalization",
  "ureq",
+ "web-time",
  "zip",
 ]
 
@@ -2686,6 +2687,7 @@ dependencies = [
  "ttf-parser",
  "turbojpeg",
  "unicode-normalization",
+ "web-time",
 ]
 
 [[package]]

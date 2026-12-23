@@ -1,4 +1,5 @@
 //! BatchAnalyze 公式任务跨页展开与非空识别结果回填；不实现公式模型。
+use crate::region_flow::Region;
 use crate::legacy_page::{invalid, limit, validate_tree};
 use rapiddoc_core::Error;
 use serde_json::{json, Value};
@@ -36,7 +37,7 @@ pub fn plan(request: &Value) -> Result<Value, Error> {
             .iter()
             .enumerate()
             .filter_map(|(i, d)| {
-                matches!(d["category_id"].as_i64(), Some(8 | 13 | 14)).then_some(i)
+                (Region::detection(d) == Some(Region::Formula)).then_some(i)
             })
             .collect();
         if tasks.len() != expected.len() {

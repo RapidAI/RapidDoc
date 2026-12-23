@@ -296,6 +296,14 @@ pub(super) fn adjusted(masks: &[Value], u: &[Value; 8]) -> Result<Vec<Value>, Er
     }
     Ok(out)
 }
+pub(super) fn text_span(region: &Value, poly: Vec<Value>) -> Value {
+    let mut span = json!({"category_id":15,"score":1.0,"text":""});
+    span["original_label"] = region["original_label"].clone();
+    span["original_order"] = region["original_order"].clone();
+    span["poly"] = Value::Array(poly);
+    span
+}
+
 fn native_dets(
     boxes: &[Value],
     u: &[Value; 8],
@@ -318,7 +326,7 @@ fn native_dets(
                 });
             }
         }
-        out.push(json!({"category_id":15,"original_label":region["original_label"],"original_order":region["original_order"],"poly":poly,"score":1.0,"text":""}));
+        out.push(text_span(region, poly));
     }
     Ok(out)
 }
@@ -328,7 +336,39 @@ pub(super) fn row_band(box_: &[[f64; 2]; 4]) -> [f64; 2] {
     [y.into_iter().fold(f64::INFINITY, f64::min), y.into_iter().fold(f64::NEG_INFINITY, f64::max)]
 }
 
-pub(super) fn uncovered_row_gaps(bands: &[[f64; 2]], start: f64, end: f64) -> Vec<[f64; 2]> {
+pub(crate) fn missing_row([top, bottom]: [f64; 2], bands: &[[f64; 2]]) -> bool {
+    bottom > top && !bands.iter().any(|&[start, end]| {
+        bottom.min(end) - top.max(start) > 0.2 * (bottom - top).min(end - start)
+    })
+}
+
+pub(crate) fn row_bands(value: &Value) -> Result<Vec<[f64; 2]>, Error> {
+    value.as_array().ok_or_else(invalid)?.iter().map(|row| {
+        let [start, end] = row.as_array().ok_or_else(invalid)?.as_slice() else {
+            return Err(invalid());
+        };
+        Ok([number(start)?, number(end)?])
+    }).collect()
+}
+
+/// Bounds and bands are in the supplied raster's coordinates (crop or full page).
+pub(crate) fn has_uncovered_row_ink(
+    pixels: &[u8], width: usize, height: usize, [l,t,r,b]: [f64; 4], bands: &[[f64; 2]],
+) -> bool {
+    let left = l.clamp(0., width as f64) as usize;
+    let right = r.clamp(left as f64, width as f64) as usize;
+    uncovered_row_gaps(bands, t, b).into_iter().any(|[top, bottom]| {
+        let top = top.clamp(0., height as f64) as usize;
+        let bottom = bottom.clamp(top as f64, height as f64) as usize;
+        let mut strip = Vec::with_capacity((bottom - top) * (right - left) * 3);
+        for y in top..bottom {
+            strip.extend_from_slice(&pixels[(y * width + left) * 3..(y * width + right) * 3]);
+        }
+        rapiddoc_core::ocr::has_foreground_ink(&strip)
+    })
+}
+
+fn uncovered_row_gaps(bands: &[[f64; 2]], start: f64, end: f64) -> Vec<[f64; 2]> {
     let mut heights = bands.iter().map(|[top, bottom]| bottom - top).collect::<Vec<_>>();
     heights.sort_by(f64::total_cmp);
     let n = heights.len();
@@ -355,6 +395,24 @@ pub(super) fn uncovered_row_gaps(bands: &[[f64; 2]], start: f64, end: f64) -> Ve
 /// 原生阶段追加空文字 span；需要 OCR 检测的任务另列，未调用任何模型。
 pub fn plan(request: &Value) -> Result<Value, Error> {
     validate_tree(request)?;
+    plan_with_page(request, request["plan"]["model"].clone(), &request["native_page"])
+}
+
+/// The layout tree is consumed by text planning. Keep the page's large glyph
+/// tree borrowed while preserving the same validation and coordinate rules.
+pub(crate) fn plan_page(
+    model: Value, tasks: &Value, page: &Value, scale: f64, native: bool, mode: &str,
+) -> Result<Value, Error> {
+    let mut request = json!({"scale":scale,"ocr_enable":!native,
+        "use_det_mode":if native {mode} else {"ocr"},"recover_missing_rows":true});
+    request["plan"]["ocr"] = tasks.clone();
+    request["plan"]["model"] = model;
+    crate::legacy_page::validate_borrowed_request("native_page", page, &request)?;
+    let model = request["plan"]["model"].take();
+    plan_with_page(&request, model, page)
+}
+
+fn plan_with_page(request: &Value, mut model: Value, page: &Value) -> Result<Value, Error> {
     let plan = &request["plan"];
     let tasks = plan["ocr"].as_array().ok_or_else(invalid)?;
     if tasks.len() > rapiddoc_core::resources::limit(1000) {
@@ -375,10 +433,9 @@ pub fn plan(request: &Value) -> Result<Value, Error> {
     let enabled = enabled
         || (mode != "ocr"
             && matches!(
-                request["native_page"]["rotate_label"].as_str(),
+                page["rotate_label"].as_str(),
                 Some("90" | "180" | "270")
             ));
-    let mut model = plan["model"].clone();
     let dets = model["layout_dets"].as_array_mut().ok_or_else(invalid)?;
     if dets.len() > rapiddoc_core::resources::limit(1000) {
         return Err(limit());
@@ -414,7 +471,7 @@ pub fn plan(request: &Value) -> Result<Value, Error> {
                 added.push(json!({"category_id":15,"poly":r["poly"],"score":1.0,"text":text,"docvortex_native_text":true,"original_label":r["original_label"],"original_order":r["original_order"]}));
             } else {
                 let boxes = derive(
-                    &request["native_page"],
+                    page,
                     r,
                     request.get("scale").unwrap_or(&json!(1.0)),
                     &u,
@@ -424,7 +481,10 @@ pub fn plan(request: &Value) -> Result<Value, Error> {
                 added.extend(native_dets(&boxes, &u, r, !m.is_empty())?);
                 if recover_missing_rows && !boxes.is_empty() {
                     for box_ in &boxes {
-                        let quad = serde_json::from_value(box_.clone()).map_err(|_| invalid())?;
+                        let mut quad = [[0.; 2]; 4];
+                        for (i, point) in quad.iter_mut().enumerate() {
+                            point[1] = number(&box_[i][1])?;
+                        }
                         native_bands.push(row_band(&quad));
                     }
                     native_bands.sort_by(|a, b| a[0].total_cmp(&b[0]));
@@ -434,7 +494,9 @@ pub fn plan(request: &Value) -> Result<Value, Error> {
                         native_bands.clear();
                     }
                 }
-                native.push(json!({"layout_index":index,"boxes":boxes}));
+                let mut item = json!({"layout_index":index});
+                item["boxes"] = Value::Array(boxes);
+                native.push(item);
             }
         }
         let need = r.get("need_ocr_det").is_some_and(truth);
@@ -443,7 +505,7 @@ pub fn plan(request: &Value) -> Result<Value, Error> {
                 .ok_or_else(invalid)?
                 .remove("need_ocr_det");
             let mut task = t.clone();
-            task["masks"] = json!(m);
+            task["masks"] = Value::Array(m);
             task["ocr_enable"] = json!(enabled || need || !native_bands.is_empty());
             if !native_bands.is_empty() {
                 task["native_row_bands"] = json!(native_bands);
@@ -455,5 +517,9 @@ pub fn plan(request: &Value) -> Result<Value, Error> {
         }
     }
     dets.extend(added);
-    Ok(json!({"model":model,"native":native,"detect":pending}))
+    let mut result = json!({});
+    result["model"] = model;
+    result["native"] = Value::Array(native);
+    result["detect"] = Value::Array(pending);
+    Ok(result)
 }

@@ -1175,7 +1175,7 @@ mod tests {
                 .map(bbox)
                 .collect::<Result<Vec<_>, _>>()
                 .unwrap();
-            let start = std::time::Instant::now();
+            let start = crate::Instant::now();
             let result = rule_intervals::drafts(&q["source"], &p, &excluded, &mut work).unwrap();
             eprintln!("drafts={} elapsed={:?}", result.len(), start.elapsed());
             if std::env::var_os("RAPIDDOC_RULE_MATERIALIZE").is_some() {
@@ -1183,7 +1183,7 @@ mod tests {
                 let mut drafts = result;
                 drafts.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
                 for d in drafts.iter().take(20) {
-                    let start = std::time::Instant::now();
+                    let start = crate::Instant::now();
                     let c = super::super::table_candidate_merge::into_value(
                         rule_intervals::materialize_typed(d, &p, &excluded, &mut cache, &mut work)
                             .unwrap(),
