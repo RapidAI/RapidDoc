@@ -258,7 +258,10 @@ def _resolve_agl_glyph(glyph: str | None) -> int | None:
 
 def _truetype_symbol_glyphs(font: Any, mapping: dict[int, bytes]) -> tuple[dict[int, int], set[int]]:
     """用 post 2.0 名称核对各平台 cmap，分别返回已证实的码位和有冲突的源码。"""
+    import logging
     from fontTools.ttLib import TTFont
+
+    logging.getLogger("fontTools.ttLib.tables._p_o_s_t").setLevel(logging.ERROR)
 
     try:
         stream = font["/FontDescriptor"]["/FontFile2"]
