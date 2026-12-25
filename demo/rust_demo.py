@@ -20,9 +20,9 @@ FILES = [
 if __name__ == "__main__":
     output = ROOT / "demo/output/rust-documents"
     # 与 Python 主包相同，按文件并发，结果顺序与 FILES 一致。
-    engine = RapidDoc(output_dir=output, max_workers=2, pipeline_parallel="auto")
+    engine = RapidDoc(output_dir=output)
     start_time = time.perf_counter()
-    results = engine(FILES, f_draw_layout_bbox=True, f_draw_span_bbox=True)
+    results = engine(FILES, f_draw_layout_bbox=True, f_draw_span_bbox=True, f_dump_orig_pdf=True)
     for source, result in zip(FILES, results):
         print(f"{source.name if isinstance(source, Path) else source}: {len(result.middle_json['pdf_info'])} logical pages, {len(result.images)} assets")
     print(f"Total: {time.perf_counter() - start_time:.2f}s")

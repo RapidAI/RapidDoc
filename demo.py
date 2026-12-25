@@ -1,11 +1,11 @@
 """单文件解析。使用 --batch 对多个示例文件逐个计时。"""
 
 import argparse
+import time
 from pathlib import Path
 from time import perf_counter
 
-from rapid_doc import RapidDoc
-
+from rapid_doc import RapidDoc, LayoutModelType, FormulaModelType
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -24,7 +24,8 @@ if __name__ == "__main__":
     ]
 
     engine = RapidDoc()
-    for doc_path in (doc_path_list if args.batch else doc_path_list[:1]):
+    for doc_path in doc_path_list:
+        start_time = time.time()
         start = perf_counter()
         result = engine(
             root / doc_path,
@@ -33,5 +34,6 @@ if __name__ == "__main__":
             f_draw_span_bbox=True,
             f_dump_orig_pdf=True,
         )
+        print(f"运行时间: {time.time() - start_time}秒")
         if args.batch:
             print(f"{doc_path}  {perf_counter() - start:.2f} 秒")
