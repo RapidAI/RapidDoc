@@ -1,10 +1,14 @@
 use super::{fib, formatting::Formatting, pieces, styles::Stylesheet};
 use crate::{
     docx::body::{Block, Content, Kind},
+    docx::pagination::{
+        SectionGeometry, TrackedPageSlot, calibrate_pages_tier2, visual_text_width_pt,
+    },
     docx::spans::{self, Span},
     ole::OleReader,
     Error, ErrorKind, Format, Result,
 };
+use std::collections::BTreeSet;
 
 #[derive(serde::Serialize)]
 pub struct Body {
@@ -39,6 +43,7 @@ pub fn convert(ole: &mut OleReader) -> Result<Body> {
         table = ole.read_stream(alternate, f.base.complex())?;
     }
     let data = ole.read_stream("Data", false)?;
+    let meta_pages = ole.summary_page_count();
     let object_equations = crate::equation::mtef::object_pool(ole)?;
     let mut object_charts = std::collections::BTreeMap::new();
     let object_names: Vec<String> = ole
@@ -97,8 +102,9 @@ pub fn convert(ole: &mut OleReader) -> Result<Body> {
     let mut lists = super::lists::ListTables::load(&table, f.pair(73), f.pair(74));
     let bookmarks = super::navigation::bookmarks(&table, f.pair(21), f.pair(22), f.pair(23));
     let ranges = section_ranges(&table, f.pair(6), f.ccp_text());
-    let mut pages: Vec<Vec<Block>> = (0..ranges.len()).map(|_| vec![]).collect();
+    let num_sections = ranges.len();
     let mut items = vec![];
+    let mut hard_break_cps = BTreeSet::<u32>::new();
     let mut resources = super::resources::Resources::default();
     let (mut note_refs, foot_ranges) =
         super::auxiliary::note_ranges(&table, f.pair(2), f.pair(3), f.story_base(4));
@@ -127,6 +133,19 @@ pub fn convert(ole: &mut OleReader) -> Result<Body> {
     };
     reader.visit(0, f.ccp_text(), &note_refs, &mut resources, |p| {
         let style = stylesheet.get(p.style_id);
+        let in_table = p.properties.in_table.unwrap_or(false)
+            || p.terminator == '\u{7}'
+            || p.properties.inner_cell.unwrap_or(false)
+            || p.properties.row_mark.unwrap_or(false)
+            || p.properties.inner_row.unwrap_or(false);
+        if !in_table {
+            if p.properties.page_break_before == Some(true) {
+                hard_break_cps.insert(p.start);
+            }
+            if p.terminator == '\u{000c}' {
+                hard_break_cps.insert(p.end);
+            }
+        }
         emit(
             &mut items,
             p.start,
@@ -202,17 +221,19 @@ pub fn convert(ole: &mut OleReader) -> Result<Body> {
             },
         )
     });
-    let mut section_elements: Vec<Vec<_>> = (0..pages.len()).map(|_| vec![]).collect();
+    let mut section_elements: Vec<Vec<_>> = (0..num_sections).map(|_| vec![]).collect();
     for element in elements {
         let target = ranges
             .iter()
             .position(|(a, b)| *a <= element.0 && element.0 < *b)
-            .unwrap_or(pages.len() - 1);
+            .unwrap_or(num_sections - 1);
         section_elements[target].push(element);
     }
-    for (page, elements) in pages.iter_mut().zip(section_elements) {
-        project(page, elements);
+    let mut all_slots = Vec::new();
+    for (sec_ord, (range, sec_elems)) in ranges.iter().zip(section_elements).enumerate() {
+        all_slots.extend(project_slots(sec_ord, *range, sec_elems, &hard_break_cps));
     }
+    let (mut pages, sec_page_map) = calibrate_pages_tier2(all_slots, meta_pages, false);
     let header_ranges = header_story_ranges(&table, f.pair(11));
     let header_base = f.story_base(5);
     let header_boxes = super::stories::textboxes(
@@ -224,7 +245,7 @@ pub fn convert(ole: &mut OleReader) -> Result<Body> {
         &mut resources.diagnostics,
     );
     let mut inherited_header: Option<Vec<Span>> = None;
-    for (section, page) in pages.iter_mut().enumerate() {
+    for section in 0..num_sections {
         let group = 6 + section * 6;
         let mut headers = vec![];
         let mut footers = vec![];
@@ -271,14 +292,20 @@ pub fn convert(ole: &mut OleReader) -> Result<Body> {
                 }
             }
         }
-        for content in super::auxiliary::contents(headers) {
-            page.push(Block::new(Kind::Header, Content::Spans(content)));
-        }
-        for content in super::auxiliary::contents(footers) {
-            page.push(Block::new(Kind::Footer, Content::Spans(content)));
+        let target_page = sec_page_map
+            .get(&section)
+            .copied()
+            .unwrap_or_else(|| section.min(pages.len().saturating_sub(1)));
+        if let Some(page) = pages.get_mut(target_page) {
+            for content in super::auxiliary::contents(headers) {
+                page.push(Block::new(Kind::Header, Content::Spans(content)));
+            }
+            for content in super::auxiliary::contents(footers) {
+                page.push(Block::new(Kind::Footer, Content::Spans(content)));
+            }
         }
     }
-    let mut notes: Vec<Vec<Vec<Span>>> = (0..pages.len()).map(|_| vec![]).collect();
+    let mut notes: Vec<Vec<Vec<Span>>> = (0..num_sections).map(|_| vec![]).collect();
     for (ranges_of_notes, is_endnote) in [
         (&foot_ranges, false),
         (&end_ranges, true),
@@ -301,19 +328,25 @@ pub fn convert(ole: &mut OleReader) -> Result<Body> {
                 *first = merged;
             }
             let target = if is_endnote {
-                pages.len() - 1
+                num_sections - 1
             } else {
                 ranges
                     .iter()
                     .position(|(a, b)| *a <= note.reference && note.reference < *b)
-                    .unwrap_or(pages.len() - 1)
+                    .unwrap_or(num_sections - 1)
             };
             notes[target].extend(paragraphs);
         }
     }
-    for (page, notes) in pages.iter_mut().zip(notes) {
-        for content in super::auxiliary::contents(notes) {
-            page.push(Block::new(Kind::PageFootnote, Content::Spans(content)));
+    for (sec_ord, sec_notes) in notes.into_iter().enumerate() {
+        let target_page = sec_page_map
+            .get(&sec_ord)
+            .copied()
+            .unwrap_or_else(|| sec_ord.min(pages.len().saturating_sub(1)));
+        if let Some(page) = pages.get_mut(target_page) {
+            for content in super::auxiliary::contents(sec_notes) {
+                page.push(Block::new(Kind::PageFootnote, Content::Spans(content)));
+            }
         }
     }
     Ok(Body {
@@ -341,6 +374,138 @@ pub fn convert(ole: &mut OleReader) -> Result<Body> {
         },
     })
 }
+fn estimate_doc_block_height(block: &Block, geom: SectionGeometry) -> f64 {
+    let col_w = geom.column_width_pt();
+    match block.kind {
+        Kind::Image | Kind::Chart => 160.0,
+        Kind::Equation => 28.0,
+        Kind::Table => {
+            if let Content::Text(html) = &block.content {
+                let rows = html.matches("<tr").count().max(1);
+                let text_chars = html.len().saturating_sub(rows * 30);
+                let text_lines = (text_chars as f64 / 45.0).ceil();
+                ((rows as f64 * 22.0).max(text_lines * 15.0)).max(24.0)
+            } else {
+                24.0
+            }
+        }
+        Kind::List | Kind::Index | Kind::Textbox => {
+            if let Content::Blocks(children) = &block.content {
+                children
+                    .iter()
+                    .map(|c| estimate_doc_block_height(c, geom))
+                    .sum::<f64>()
+                    .max(16.0)
+            } else {
+                16.0
+            }
+        }
+        _ => {
+            let sz = match block.kind {
+                Kind::DocTitle => 16.0,
+                Kind::ParagraphTitle => 13.0,
+                _ => 10.5,
+            };
+            let text = match &block.content {
+                Content::Spans(s) => spans::visible(s),
+                Content::Text(t) => t.clone(),
+                _ => String::new(),
+            };
+            let vis_w = visual_text_width_pt(&text, sz);
+            let lines = if text.trim().is_empty() {
+                1.0
+            } else {
+                (vis_w / col_w).ceil().max(1.0)
+            };
+            (lines * sz * 1.45).max(12.0)
+        }
+    }
+}
+
+fn project_slots(
+    sec_ord: usize,
+    section_range: (u32, u32),
+    mut elements: Vec<(u32, Block, Option<u32>)>,
+    hard_break_cps: &BTreeSet<u32>,
+) -> Vec<TrackedPageSlot<Block>> {
+    let geom = SectionGeometry::default();
+    let mut slots = vec![TrackedPageSlot {
+        blocks: Vec::new(),
+        block_heights: Vec::new(),
+        geometry: geom,
+        section_starts: vec![sec_ord],
+    }];
+    elements.sort_by_key(|(cp, b, _)| {
+        (
+            *cp,
+            if matches!(b.kind, Kind::Textbox) {
+                2
+            } else {
+                0
+            },
+        )
+    });
+
+    let mut lists = super::list_tree::Builder::default();
+    let mut index = super::list_tree::Builder::default();
+    let mut index_cp = None;
+    let mut last_cp: Option<u32> = None;
+
+    for (cp, block, identity) in elements {
+        if let Some(prev_cp) = last_cp {
+            let crossed = hard_break_cps
+                .range((prev_cp.saturating_add(1))..=cp)
+                .any(|&bcp| bcp > section_range.0 && bcp < section_range.1);
+            if crossed && !slots.last().unwrap().blocks.is_empty() {
+                lists.clear();
+                index.clear();
+                index_cp = None;
+                slots.push(TrackedPageSlot {
+                    blocks: Vec::new(),
+                    block_heights: Vec::new(),
+                    geometry: geom,
+                    section_starts: Vec::new(),
+                });
+            }
+        }
+        last_cp = Some(cp);
+
+        let slot = slots.last_mut().unwrap();
+        let before_len = slot.blocks.len();
+        let est_h = estimate_doc_block_height(&block, geom);
+
+        if matches!(block.kind, Kind::Textbox) {
+            lists.clear();
+            index.clear();
+            index_cp = None;
+            if let Content::Blocks(mut blocks) = block.content {
+                slot.blocks.append(&mut blocks);
+            }
+        } else if matches!(block.kind, Kind::Index) {
+            lists.clear();
+            index.push(&mut slot.blocks, block, None);
+            index_cp = Some(cp);
+        } else if index_cp == Some(cp)
+            && matches!(block.kind, Kind::Image | Kind::Equation | Kind::Chart)
+        {
+            slot.blocks.push(block);
+        } else {
+            index.clear();
+            index_cp = None;
+            lists.push(&mut slot.blocks, block, identity);
+        }
+
+        let added = slot.blocks.len().saturating_sub(before_len);
+        if added > 0 {
+            let per = est_h / added as f64;
+            slot.block_heights.extend(std::iter::repeat_n(per, added));
+        } else if let Some(last_h) = slot.block_heights.last_mut() {
+            *last_h += est_h;
+        }
+    }
+    slots
+}
+
 fn project(page: &mut Vec<Block>, mut elements: Vec<(u32, Block, Option<u32>)>) {
     let mut lists = super::list_tree::Builder::default();
     let mut index = super::list_tree::Builder::default();

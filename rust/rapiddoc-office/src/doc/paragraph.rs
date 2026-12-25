@@ -24,6 +24,7 @@ pub struct Paragraph {
     pub table_depth: Option<i64>,
     pub inner_cell: Option<bool>,
     pub inner_row: Option<bool>,
+    pub page_break_before: Option<bool>,
     pub table: Option<Table>,
 }
 fn u16at(d: &[u8], p: usize) -> Option<u16> {
@@ -84,6 +85,7 @@ impl Paragraph {
             table_depth,
             inner_cell,
             inner_row,
+            page_break_before,
             table
         );
     }
@@ -102,6 +104,7 @@ impl Paragraph {
                             Some((self.table_depth.unwrap_or(0) + n as i32 as i64).max(0));
                     }
                 }
+                0x2407 => self.page_break_before = Some(v[0] != 0),
                 0x244b => self.inner_cell = Some(v[0] != 0),
                 0x244c => self.inner_row = Some(v[0] != 0),
                 0x6646 => {

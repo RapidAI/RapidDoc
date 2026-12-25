@@ -259,6 +259,13 @@ class _Assembler:
         in_table = bool(pap.in_table) or cell_mark or row_mark
         visible = any(run.text for run in runs) or bool(images)
         if not visible and not in_table:
+            if terminator == "\x0c":
+                return DocParagraph(
+                    cp_start=cp_start,
+                    cp_end=cp_end,
+                    page_break_before=bool(pap.page_break_before),
+                    page_break_after=True,
+                )
             return None
         list_info = None
         if pap.ilfo is not None:
@@ -284,6 +291,8 @@ class _Assembler:
             table_depth=max(pap.table_depth or (1 if in_table else 0), 0),
             cell_mark=cell_mark,
             row_mark=row_mark,
+            page_break_before=bool(pap.page_break_before),
+            page_break_after=terminator == "\x0c",
             table_format=pap.table,
         )
 

@@ -131,6 +131,11 @@ impl OleReader {
         self.total_read += bytes.len() as u64;
         Ok(bytes.into())
     }
+    /// Best-effort read of `PIDSI_PAGECOUNT` (property ID 14) from `\x05SummaryInformation`.
+    pub fn summary_page_count(&mut self) -> Option<usize> {
+        let bytes = self.read_stream("\u{0005}SummaryInformation", false).ok()?;
+        parse_summary_page_count(&bytes)
+    }
     pub fn format(&self) -> Result<Format> {
         if self.has_stream("EncryptedPackage") || self.has_stream("EncryptionInfo") {
             return Err(Error::new(
@@ -151,6 +156,55 @@ impl OleReader {
             ))
         }
     }
+}
+
+fn parse_summary_page_count(bytes: &[u8]) -> Option<usize> {
+    let u16_at = |p: usize| -> Option<u16> {
+        Some(u16::from_le_bytes(bytes.get(p..p + 2)?.try_into().ok()?))
+    };
+    let u32_at = |p: usize| -> Option<u32> {
+        Some(u32::from_le_bytes(bytes.get(p..p + 4)?.try_into().ok()?))
+    };
+    let i32_at = |p: usize| -> Option<i32> {
+        Some(i32::from_le_bytes(bytes.get(p..p + 4)?.try_into().ok()?))
+    };
+    let i16_at = |p: usize| -> Option<i16> {
+        Some(i16::from_le_bytes(bytes.get(p..p + 2)?.try_into().ok()?))
+    };
+
+    if bytes.len() < 48 || u16_at(0)? != 0xFFFE {
+        return None;
+    }
+    let num_sections = u32_at(24)?;
+    if num_sections == 0 {
+        return None;
+    }
+    let sec_offset = usize::try_from(u32_at(44)?).ok()?;
+    let prop_count = usize::try_from(u32_at(sec_offset.checked_add(4)?)?).ok()?;
+    let prop_count = prop_count.min(4096);
+    for i in 0..prop_count {
+        let entry = sec_offset.checked_add(8)?.checked_add(i.checked_mul(8)?)?;
+        let prop_id = u32_at(entry)?;
+        if prop_id != 14 {
+            continue;
+        }
+        let rel_offset = usize::try_from(u32_at(entry + 4)?).ok()?;
+        let val_pos = sec_offset.checked_add(rel_offset)?;
+        let vt = u32_at(val_pos)? & 0xFFFF;
+        let pages = match vt {
+            2 => i16_at(val_pos + 4).filter(|&v| v > 0).map(|v| v as usize),
+            3 => i32_at(val_pos + 4).filter(|&v| v > 0).map(|v| v as usize),
+            18 => u16_at(val_pos + 4).filter(|&v| v > 0).map(|v| v as usize),
+            19 => u32_at(val_pos + 4)
+                .filter(|&v| v > 0)
+                .and_then(|v| usize::try_from(v).ok()),
+            _ => None,
+        };
+        if pages.is_some() {
+            return pages;
+        }
+    }
+    None
 }
 
 #[cfg(test)]

@@ -3,6 +3,12 @@
 use super::{
     embedded::Shared,
     formulas::{self, Token, Tokens},
+    pagination::{
+        self, PaginationStyles, SectionGeometry, TrackedPageSlot, analyze_paragraph_breaks,
+        analyze_table_breaks, calibrate_pages_tier2, estimate_paragraph_height_pt,
+        estimate_sdt_height_pt, estimate_table_height_pt, extract_section_geometries,
+        is_sect_pr_continuous,
+    },
     spans::{self, Span},
     *,
 };
@@ -108,6 +114,18 @@ struct Assemble<'c, 'd> {
     context: &'c Context<'d>,
     pub output: Body,
     layout_breaks: std::collections::HashSet<roxmltree::NodeId>,
+    section_geometries: Vec<SectionGeometry>,
+    cur_section_geom_idx: usize,
+    slot_heights: Vec<Vec<f64>>,
+    slot_geometries: Vec<SectionGeometry>,
+    slot_section_starts: Vec<Vec<usize>>,
+    next_section_ordinal: usize,
+    has_lrpb: bool,
+    just_broke_from_hard: bool,
+    just_broke_from_br: bool,
+    just_broke_from_soft: bool,
+    pending_empty_height: f64,
+    slot_has_content: bool,
     numbering: Numbering,
     list: Vec<Path>,
     index: Vec<Path>,
@@ -346,9 +364,23 @@ impl<'c, 'd> Assemble<'c, 'd> {
             }
         }
         interrupted.retain(|id| levels.get(id).is_some_and(|levels| levels.len() > 1));
+        let section_geometries = extract_section_geometries(body);
+        let first_geom = section_geometries.first().copied().unwrap_or_default();
         Ok(Self {
             context,
             layout_breaks: std::collections::HashSet::new(),
+            section_geometries,
+            cur_section_geom_idx: 0,
+            slot_heights: vec![vec![]],
+            slot_geometries: vec![first_geom],
+            slot_section_starts: vec![vec![0]],
+            next_section_ordinal: 1,
+            has_lrpb: false,
+            just_broke_from_hard: false,
+            just_broke_from_br: false,
+            just_broke_from_soft: false,
+            pending_empty_height: 0.0,
+            slot_has_content: false,
             output: Body {
                 pages: vec![vec![]],
                 diagnostics: vec![],
@@ -367,6 +399,79 @@ impl<'c, 'd> Assemble<'c, 'd> {
             aliases,
             heading_ids: interrupted,
         })
+    }
+    fn current_geometry(&self) -> SectionGeometry {
+        if self.section_geometries.is_empty() {
+            return SectionGeometry::default();
+        }
+        let idx = self
+            .cur_section_geom_idx
+            .min(self.section_geometries.len() - 1);
+        self.section_geometries[idx]
+    }
+    fn start_new_page(&mut self, reason: &str, new_section: bool) {
+        if self.pre_num != -1 {
+            self.close_list();
+        }
+        self.reset_index();
+        if new_section {
+            self.cur_section_geom_idx += 1;
+        }
+        let mut section_starts = Vec::new();
+        if new_section {
+            section_starts.push(self.next_section_ordinal);
+            self.next_section_ordinal += 1;
+        }
+        self.output.pages.push(Vec::new());
+        self.slot_heights.push(Vec::new());
+        self.slot_geometries.push(self.current_geometry());
+        self.slot_section_starts.push(section_starts);
+        self.just_broke_from_hard = matches!(reason, "section" | "br" | "pbb");
+        self.just_broke_from_br = reason == "br";
+        self.just_broke_from_soft = reason == "lrpb";
+        self.pending_empty_height = 0.0;
+        self.slot_has_content = false;
+    }
+    fn bind_new_section_to_current_page(&mut self) {
+        if self.pre_num != -1 {
+            self.close_list();
+        }
+        self.reset_index();
+        self.cur_section_geom_idx += 1;
+        let cur_geom = self.current_geometry();
+        if let Some(geom) = self.slot_geometries.last_mut() {
+            *geom = cur_geom;
+        }
+        if let Some(starts) = self.slot_section_starts.last_mut() {
+            starts.push(self.next_section_ordinal);
+        }
+        self.next_section_ordinal += 1;
+        self.just_broke_from_hard = true;
+        self.just_broke_from_br = false;
+    }
+    fn record_block_heights(&mut self, before_len: usize, est_h: f64) {
+        let cur_blocks_len = self.output.pages.last().map_or(0, Vec::len);
+        let heights = self.slot_heights.last_mut().unwrap();
+        let added = cur_blocks_len.saturating_sub(before_len);
+        if added > 0 {
+            let total_h = est_h + self.pending_empty_height;
+            self.pending_empty_height = 0.0;
+            let per = total_h / added as f64;
+            heights.extend(std::iter::repeat_n(per, added));
+        } else if let Some(last_h) = heights.last_mut() {
+            *last_h += est_h + self.pending_empty_height;
+            self.pending_empty_height = 0.0;
+        } else {
+            self.pending_empty_height += est_h;
+        }
+    }
+    fn sync_slot_heights(&mut self, default_h: f64) {
+        let cur_len = self.output.pages.last().map_or(0, Vec::len);
+        let heights = self.slot_heights.last_mut().unwrap();
+        while heights.len() < cur_len {
+            heights.push(default_h);
+        }
+        heights.truncate(cur_len);
     }
     fn push(&mut self, block: Block) -> Path {
         let page = self.output.pages.len() - 1;
@@ -599,16 +704,6 @@ impl<'c, 'd> Assemble<'c, 'd> {
         tokens: &mut Tokens<impl formulas::Embedded>,
     ) -> Result<()> {
         let f = self.context.paragraph_facts(p)?;
-        let has_section = p.descendants().any(|n| is_word(n, "sectPr"));
-        let layout_only = has_section && self.layout_section(p, &f);
-        if layout_only {
-            self.layout_breaks.insert(p.id());
-        }
-        let section = has_section && !layout_only;
-        let end = section && p.text() != Some("");
-        if section && !end {
-            self.output.pages.push(vec![]);
-        }
         let formula_tokens = tokens.extract(p)?;
         let (content, has_formulas) = spans::with_formulas(&f.elements, &f.text, &formula_tokens);
         let raw = f.text.trim_matches(space);
@@ -631,9 +726,6 @@ impl<'c, 'd> Assemble<'c, 'd> {
                 }
                 if self.pre_num != -1 {
                     self.close_list();
-                }
-                if end {
-                    self.output.pages.push(vec![]);
                 }
                 return Ok(());
             }
@@ -724,9 +816,6 @@ impl<'c, 'd> Assemble<'c, 'd> {
             _ => true,
         } {
             self.push(block);
-        }
-        if end {
-            self.output.pages.push(vec![]);
         }
         Ok(())
     }
@@ -841,6 +930,8 @@ fn convert_impl(source: Source, margins: bool) -> Result<Body> {
         .children()
         .find(|n| is_word(*n, "body"))
         .ok_or_else(|| Error::missing("w:body"))?;
+    let app_pages = pagination::read_app_page_count(&mut package);
+    let pagination_styles = PaginationStyles::parse(styles.as_deref());
     let shared = Shared::new(&mut package, &relationships)?;
     let mut tokens = Tokens::new(shared.embedded());
     let mut a = Assemble::new(&context, body)?;
@@ -879,6 +970,63 @@ fn convert_impl(source: Source, margins: bool) -> Result<Body> {
     let mut body_images = BTreeMap::<String, Option<Arc<str>>>::new();
     let mut chart_cache = BTreeMap::<String, String>::new();
     for n in blocks {
+        if is_word(n, "sectPr") {
+            continue;
+        }
+        // 1. Pre-element pagination signals (top-level body only, never textbox paragraphs)
+        let mut p_breaks = None;
+        let mut t_breaks = None;
+        let mut is_page_section_break = false;
+
+        if is_word(n, "p") {
+            let pb = analyze_paragraph_breaks(n, &pagination_styles);
+            if pb.has_lrpb {
+                a.has_lrpb = true;
+            }
+            if let Some(sect_pr) = n.descendants().find(|&x| is_word(x, "sectPr")) {
+                let f = context.paragraph_facts(n)?;
+                if a.layout_section(n, &f) || is_sect_pr_continuous(sect_pr) {
+                    a.layout_breaks.insert(n.id());
+                } else {
+                    is_page_section_break = true;
+                }
+            }
+            if pb.page_break_before
+                && (a.slot_has_content || a.output.pages.len() > 1)
+                && !a.just_broke_from_hard
+            {
+                a.start_new_page("pbb", false);
+            }
+            for _ in 0..pb.br_before {
+                a.start_new_page("br", false);
+            }
+            if pb.lrpb_before
+                && a.slot_has_content
+                && !a.just_broke_from_hard
+                && !a.just_broke_from_soft
+            {
+                a.start_new_page("lrpb", false);
+            }
+            p_breaks = Some(pb);
+        } else if is_word(n, "tbl") {
+            let tb = analyze_table_breaks(n);
+            if tb.has_lrpb {
+                a.has_lrpb = true;
+            }
+            if tb.leading_br {
+                a.start_new_page("br", false);
+            } else if tb.leading_lrpb
+                && a.slot_has_content
+                && !a.just_broke_from_hard
+                && !a.just_broke_from_soft
+            {
+                a.start_new_page("lrpb", false);
+            }
+            t_breaks = Some(tb);
+        }
+
+        let before_len = a.output.pages.last().map_or(0, Vec::len);
+
         // Original _handle_drawingml runs before textbox/table/picture/text
         // handling, and preserves an empty chart block on relation failures.
         for drawing in n.descendants().skip(1).filter(|n| is_word(*n, "drawing")) {
@@ -1050,12 +1198,86 @@ fn convert_impl(source: Source, margins: bool) -> Result<Body> {
                 a.sdt_index(content, &mut tokens)?;
             }
         }
+
+        // 2. Record estimated height for Tier 2 calibration
+        let geom = a.current_geometry();
+        if is_word(n, "p") {
+            let est_h = estimate_paragraph_height_pt(n, &pagination_styles, geom, None);
+            a.record_block_heights(before_len, est_h);
+        } else if is_word(n, "tbl") {
+            let est_h = estimate_table_height_pt(n, &pagination_styles, geom);
+            a.record_block_heights(before_len, est_h);
+        } else if is_word(n, "sdt") {
+            let est_h = estimate_sdt_height_pt(n, &pagination_styles, geom);
+            a.record_block_heights(before_len, est_h);
+        } else {
+            a.sync_slot_heights(16.0);
+        }
+
+        let after_len = a.output.pages.last().map_or(0, Vec::len);
+        let emitted = after_len > before_len;
+        if emitted
+            || p_breaks.is_some_and(|pb| pb.has_visible_content)
+            || is_word(n, "tbl")
+            || is_word(n, "sdt")
+        {
+            a.slot_has_content = true;
+            a.just_broke_from_hard = false;
+            a.just_broke_from_br = false;
+            a.just_broke_from_soft = false;
+        }
+
+        // 3. Post-element pagination signals
+        if let Some(pb) = p_breaks {
+            for _ in 0..pb.lrpb_after {
+                a.start_new_page("lrpb", false);
+            }
+            for _ in 0..pb.br_after {
+                a.start_new_page("br", false);
+            }
+            if is_page_section_break {
+                let slot_empty = a.output.pages.last().is_none_or(Vec::is_empty);
+                if !emitted && !pb.has_visible_content && a.just_broke_from_br && slot_empty {
+                    a.bind_new_section_to_current_page();
+                } else {
+                    a.start_new_page("section", true);
+                }
+            }
+        } else if let Some(tb) = t_breaks {
+            for _ in 0..tb.spanned_breaks {
+                a.start_new_page("lrpb", false);
+            }
+        }
     }
+    let slots: Vec<TrackedPageSlot<Block>> = a
+        .output
+        .pages
+        .into_iter()
+        .zip(a.slot_heights.into_iter())
+        .zip(a.slot_geometries.into_iter())
+        .zip(a.slot_section_starts.into_iter())
+        .map(|(((blocks, mut block_heights), geometry), section_starts)| {
+            while block_heights.len() < blocks.len() {
+                block_heights.push(16.0);
+            }
+            block_heights.truncate(blocks.len());
+            TrackedPageSlot {
+                blocks,
+                block_heights,
+                geometry,
+                section_starts,
+            }
+        })
+        .collect();
+    let (calibrated_pages, section_page_map) =
+        calibrate_pages_tier2(slots, app_pages, a.has_lrpb);
+    a.output.pages = calibrated_pages;
     a.output.diagnostics.extend(tokens.warnings);
     if margins {
         add_margins(
             &mut a.output,
             &a.layout_breaks,
+            &section_page_map,
             body,
             &shared,
             &relationships,
@@ -1129,6 +1351,7 @@ fn is_digit(text: &str) -> bool {
 fn add_margins(
     output: &mut Body,
     layout_breaks: &std::collections::HashSet<roxmltree::NodeId>,
+    section_page_map: &BTreeMap<usize, usize>,
     body: Node<'_, '_>,
     shared: &Shared<'_>,
     main_relationships: &[Relationship],
@@ -1178,8 +1401,9 @@ fn add_margins(
         if !emit {
             continue;
         }
-        let section = page_index;
+        let sec_ord = page_index;
         page_index += 1;
+        let section = section_page_map.get(&sec_ord).copied().unwrap_or(sec_ord);
         let first = on_off(child(sect, "titlePg"))?;
         for (reference, kind) in [
             ("headerReference", Kind::Header),

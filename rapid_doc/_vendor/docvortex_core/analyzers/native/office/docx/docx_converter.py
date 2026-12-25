@@ -35,6 +35,20 @@ from .resources import _DocxResources
 from .styles import _DocxStyles
 from .numbering import _DocxNumbering
 from .fields import _DocxFields
+from .pagination import (
+    DocxPaginationStyleIndex,
+    SectionGeometry,
+    _TrackedPageSlot,
+    analyze_paragraph_breaks,
+    analyze_table_breaks,
+    calibrate_pages_tier2,
+    estimate_paragraph_height_pt,
+    estimate_sdt_height_pt,
+    estimate_table_height_pt,
+    extract_section_geometries,
+    is_sect_pr_continuous,
+    read_app_page_count,
+)
 from .tables import _DocxTables
 
 
@@ -57,6 +71,18 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
         self.pages = []
         self._layout_breaks = set()
         self.cur_page = []
+        self._page_slots: list[_TrackedPageSlot] = []
+        self._app_page_count: Optional[int] = None
+        self._pagination_styles: DocxPaginationStyleIndex = DocxPaginationStyleIndex(None)
+        self._section_geometries: list[SectionGeometry] = [SectionGeometry()]
+        self._cur_section_geom_idx: int = 0
+        self._next_section_ordinal: int = 0
+        self._has_lrpb: bool = False
+        self._just_broke_from_hard: bool = False
+        self._just_broke_from_br: bool = False
+        self._just_broke_from_soft: bool = False
+        self._pending_empty_height: float = 0.0
+        self._slot_has_content: bool = False
         self._mammoth_tables_html: list = []  # 与正文顶层表格对齐的 mammoth 预解析 HTML，None 表示回退解析
         self._mammoth_table_idx: int = 0  # 当前预解析表格游标
         self.pre_num_id: int = -1  # 上一个处理元素的 numId
@@ -117,9 +143,87 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
         """规范化 DOCX 包，兼容缺失内部关系和损坏图片成员。"""
         return normalize_docx_package(file_bytes)
 
-    def _start_new_page(self) -> None:
-        self.cur_page = []
+    def _current_geometry(self) -> SectionGeometry:
+        if not self._section_geometries:
+            return SectionGeometry()
+        idx = min(self._cur_section_geom_idx, len(self._section_geometries) - 1)
+        return self._section_geometries[idx]
+
+    def _open_initial_page(self) -> None:
+        slot = _TrackedPageSlot(
+            blocks=[],
+            block_heights=[],
+            geometry=self._current_geometry(),
+            section_starts=[0],
+        )
+        self._page_slots = [slot]
+        self.cur_page = slot.blocks
+        self.pages = [self.cur_page]
+        self._next_section_ordinal = 1
+        self._just_broke_from_hard = False
+        self._just_broke_from_br = False
+        self._just_broke_from_soft = False
+        self._pending_empty_height = 0.0
+        self._slot_has_content = False
+
+    def _start_new_page(self, *, reason: str = "section", new_section: bool = False) -> None:
+        if self.pre_num_id != -1:
+            self._close_active_list()
+        self._reset_index_state()
+        if new_section:
+            self._cur_section_geom_idx += 1
+        section_starts: list[int] = []
+        if new_section:
+            section_starts.append(self._next_section_ordinal)
+            self._next_section_ordinal += 1
+        slot = _TrackedPageSlot(
+            blocks=[],
+            block_heights=[],
+            geometry=self._current_geometry(),
+            section_starts=section_starts,
+        )
+        self._page_slots.append(slot)
+        self.cur_page = slot.blocks
         self.pages.append(self.cur_page)
+        self._just_broke_from_hard = reason in ("section", "br", "pbb")
+        self._just_broke_from_br = reason == "br"
+        self._just_broke_from_soft = reason == "lrpb"
+        self._pending_empty_height = 0.0
+        self._slot_has_content = False
+
+    def _bind_new_section_to_current_page(self) -> None:
+        """空分节段落紧跟手动分页符时，复用刚切出的空白新页，避免重复产生空白页。"""
+        if self.pre_num_id != -1:
+            self._close_active_list()
+        self._reset_index_state()
+        self._cur_section_geom_idx += 1
+        slot = self._page_slots[-1]
+        slot.geometry = self._current_geometry()
+        slot.section_starts.append(self._next_section_ordinal)
+        self._next_section_ordinal += 1
+        self._just_broke_from_hard = True
+        self._just_broke_from_br = False
+
+    def _record_block_heights(self, slot: _TrackedPageSlot, before_len: int, est_h: float) -> None:
+        """将当前顶层元素的估算高度对齐记录到 slot.block_heights，不改变任何块内容。"""
+        added = len(slot.blocks) - before_len
+        if added > 0:
+            total_h = est_h + self._pending_empty_height
+            self._pending_empty_height = 0.0
+            per_block = total_h / added
+            slot.block_heights.extend([per_block] * added)
+        elif slot.block_heights:
+            slot.block_heights[-1] += est_h + self._pending_empty_height
+            self._pending_empty_height = 0.0
+        else:
+            self._pending_empty_height += est_h
+
+    def _sync_slot_heights(self, slot: _TrackedPageSlot, default_h: float = 16.0) -> None:
+        """兜底保证 block_heights 与 blocks 等长。"""
+        while len(slot.block_heights) < len(slot.blocks):
+            slot.block_heights.append(default_h)
+        if len(slot.block_heights) > len(slot.blocks):
+            del slot.block_heights[len(slot.blocks):]
 
     def _is_layout_only_section_break(self, element: BaseOxmlElement) -> bool:
         w_ns = DocxConverter._BLIP_NAMESPACES["w"]
@@ -170,9 +274,20 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
             )
             # 预扫描文档，识别用作章节标题的列表numId
             self.heading_list_numids = self._detect_heading_list_numids()
-            self.pages.append(self.cur_page)
+            self._app_page_count = read_app_page_count(file_bytes)
+            styles_el = self.docx_obj.styles.element if self.docx_obj.styles is not None else None
+            self._pagination_styles = DocxPaginationStyleIndex(styles_el)
+            self._section_geometries = extract_section_geometries(self.docx_obj.element.body)
+            self._cur_section_geom_idx = 0
+            self._open_initial_page()
             self._walk_linear(self.docx_obj.element.body)
-            self._add_header_footer(self.docx_obj)
+            self.pages, section_page_map = calibrate_pages_tier2(
+                self._page_slots,
+                meta_pages=self._app_page_count,
+                has_soft_page_breaks=self._has_lrpb,
+            )
+            self.cur_page = self.pages[-1] if self.pages else []
+            self._add_header_footer(self.docx_obj, section_page_map=section_page_map)
         finally:
             self._close_mammoth_fallback_context()
             self._fallback_docx_bytes = None
@@ -214,8 +329,55 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
         for element in self._body_blocks(body):
             # 获取元素的标签名（去除命名空间前缀）
             tag_name = self._local_name(element)
-            if tag_name is None:
+            if tag_name is None or tag_name == "sectPr":
                 continue
+
+            # 1. 解析顶层元素分页信号（仅作用于文档主干，不影响文本框内段落）
+            p_breaks = None
+            t_breaks = None
+            is_page_section_break = False
+
+            if tag_name == "p":
+                p_breaks = analyze_paragraph_breaks(element, self._pagination_styles)
+                if p_breaks.has_lrpb:
+                    self._has_lrpb = True
+                sect_pr = element.find(".//w:sectPr", namespaces=DocxConverter._BLIP_NAMESPACES)
+                if sect_pr is not None:
+                    if self._is_layout_only_section_break(element) or is_sect_pr_continuous(sect_pr):
+                        self._layout_breaks.add(element)
+                    else:
+                        is_page_section_break = True
+
+                # 段前分页信号
+                if p_breaks.page_break_before:
+                    if (self._slot_has_content or len(self._page_slots) > 1) and not self._just_broke_from_hard:
+                        self._start_new_page(reason="pbb")
+                for _ in range(p_breaks.br_before):
+                    self._start_new_page(reason="br")
+                if p_breaks.lrpb_before:
+                    if (
+                        self._slot_has_content
+                        and not self._just_broke_from_hard
+                        and not self._just_broke_from_soft
+                    ):
+                        self._start_new_page(reason="lrpb")
+            elif tag_name == "tbl":
+                t_breaks = analyze_table_breaks(element)
+                if t_breaks.has_lrpb:
+                    self._has_lrpb = True
+                if t_breaks.leading_br:
+                    self._start_new_page(reason="br")
+                elif (
+                    t_breaks.leading_lrpb
+                    and self._slot_has_content
+                    and not self._just_broke_from_hard
+                    and not self._just_broke_from_soft
+                ):
+                    self._start_new_page(reason="lrpb")
+
+            slot = self._page_slots[-1]
+            before_len = len(slot.blocks)
+
             # 检查是否存在内联图像（blip元素）
             picture_refs = self.picture_xpath_expr(element)
 
@@ -322,6 +484,42 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
             else:
                 logger.debug(f"Ignoring element in DOCX with tag: {tag_name}")
 
+            # 2. 记录本元素估算高度（用于缺失软分页缓存时的第二层校准）
+            geom = self._current_geometry()
+            if tag_name == "p":
+                est_h = estimate_paragraph_height_pt(element, self._pagination_styles, geom)
+                self._record_block_heights(slot, before_len, est_h)
+            elif tag_name == "tbl":
+                est_h = estimate_table_height_pt(element, self._pagination_styles, geom)
+                self._record_block_heights(slot, before_len, est_h)
+            elif tag_name == "sdt":
+                est_h = estimate_sdt_height_pt(element, self._pagination_styles, geom)
+                self._record_block_heights(slot, before_len, est_h)
+            else:
+                self._sync_slot_heights(slot)
+
+            emitted = len(slot.blocks) > before_len
+            if emitted or (p_breaks is not None and p_breaks.has_visible_content) or tag_name in ("tbl", "sdt"):
+                self._slot_has_content = True
+                self._just_broke_from_hard = False
+                self._just_broke_from_br = False
+                self._just_broke_from_soft = False
+
+            # 3. 段后/表后分页信号（表格保持完整留在起始页，跨页数推进后续正文页码）
+            if p_breaks is not None:
+                for _ in range(p_breaks.lrpb_after):
+                    self._start_new_page(reason="lrpb")
+                for _ in range(p_breaks.br_after):
+                    self._start_new_page(reason="br")
+                if is_page_section_break:
+                    if not emitted and not p_breaks.has_visible_content and self._just_broke_from_br and not slot.blocks:
+                        self._bind_new_section_to_current_page()
+                    else:
+                        self._start_new_page(reason="section", new_section=True)
+            elif t_breaks is not None and t_breaks.spanned_breaks > 0:
+                for _ in range(t_breaks.spanned_breaks):
+                    self._start_new_page(reason="lrpb")
+
     def _handle_text_elements(
         self,
         element: BaseOxmlElement,
@@ -338,17 +536,6 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
         """
         paragraph = Paragraph(element, self.docx_obj)
         paragraph_text = self._get_paragraph_text(paragraph)
-        is_section_end = False
-        has_section_break = element.find(".//w:sectPr", namespaces=DocxConverter._BLIP_NAMESPACES) is not None
-        if has_section_break and self._is_layout_only_section_break(element):
-            self._layout_breaks.add(element)
-        elif has_section_break:
-            # 如果没有text内容
-            if paragraph_text == "":
-                self._start_new_page()
-            else:
-                # 标记本节结束，处理完文本之后再分节
-                is_section_end = True
         paragraph_elements = self._get_paragraph_elements(paragraph)
         paragraph_anchor = self._extract_paragraph_bookmark(element)
         text, equations = self._handle_equations_in_text(
@@ -371,9 +558,6 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
             # 普通 TOC 是列表边界，避免后续同 numId 列表项继续合并到目录前的列表块。
             if self.pre_num_id != -1:
                 self._close_active_list()
-            # 普通 TOC 段落被转换为 INDEX 后，也要保留段落末尾分节分页语义。
-            if is_section_end:
-                self._start_new_page()
             return None
         self._reset_index_state()
 
@@ -417,10 +601,6 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
                     text=text,
                     equations=equations,
                 )
-            if is_section_end:
-                if self.pre_num_id != -1:
-                    self._close_active_list()
-                self._start_new_page()
             return None
         elif (  # 列表结束处理
             numid is None and self.pre_num_id != -1 and p_style_id not in ["Title", "Heading"]
@@ -529,9 +709,6 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
                     text_block["anchor"] = paragraph_anchor
                 self.cur_page.append(text_block)
 
-        if is_section_end:
-            self._start_new_page()
-
     def _process_header_footer_paragraph(self, paragraph: Paragraph) -> list[dict[str, Any]]:
         """
         处理页眉/页脚中的单个段落，支持行内公式和超链接。
@@ -571,8 +748,13 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
             extend_inline_spans(spans, content)
         return spans
 
-    def _add_header_footer(self, docx_obj: DocxDocument) -> None:
-        """按分节顺序复用最近的显式页眉页脚定义，避免 python-docx 递归回溯继承链。"""
+    def _add_header_footer(
+        self,
+        docx_obj: DocxDocument,
+        *,
+        section_page_map: Optional[dict[int, int]] = None,
+    ) -> None:
+        """按分节顺序复用最近的显式页眉页脚定义，挂载到每节首页并避免递归回溯继承链。"""
         definitions = {}
         cached = {}
         even = docx_obj.settings.odd_and_even_pages_header_footer
@@ -585,7 +767,12 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
             starts_page = section_end.getparent().getparent() not in self._layout_breaks
         for sect_pr in docx_obj.element.body.iter(qn("w:sectPr")):
             section = Section(sect_pr, docx_obj.part)
-            sec_idx = section_indices.get(sect_pr)
+            sec_ord = section_indices.get(sect_pr)
+            target_page_idx = (
+                section_page_map.get(sec_ord, sec_ord)
+                if (sec_ord is not None and section_page_map is not None)
+                else sec_ord
+            )
             enabled = (True, even, section.different_first_page_header_footer)
             for block_type, variants in (
                 (BlockType.HEADER, (section.header, section.even_page_header, section.first_page_header)),
@@ -598,7 +785,7 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
                     if not variant.is_linked_to_previous:
                         definitions[key] = variant
                         cached.pop(key, None)
-                    if sec_idx is None or not enabled[index] or key not in definitions:
+                    if target_page_idx is None or not enabled[index] or key not in definitions:
                         continue
 
                     if key not in cached:
@@ -609,7 +796,7 @@ class DocxConverter(_DocxConstants, _DocxResources, _DocxStyles, _DocxNumbering,
                         continue
                     seen.add(visible)
                     try:
-                        self.pages[sec_idx].append({"type": block_type, "content": deepcopy(spans)})
+                        self.pages[target_page_idx].append({"type": block_type, "content": deepcopy(spans)})
                     except IndexError:
                         logger.error(f"Section index out of range when adding {block_type}.")
 

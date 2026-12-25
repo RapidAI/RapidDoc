@@ -168,6 +168,7 @@ class PapDelta:
     table_depth: int | None = None
     inner_cell: bool | None = None
     inner_row: bool | None = None
+    page_break_before: bool | None = None
     table: DocTableFormat | None = None
 
     def merge(self, over: PapDelta) -> PapDelta:
@@ -182,6 +183,9 @@ class PapDelta:
             table_depth=over.table_depth if over.table_depth is not None else self.table_depth,
             inner_cell=over.inner_cell if over.inner_cell is not None else self.inner_cell,
             inner_row=over.inner_row if over.inner_row is not None else self.inner_row,
+            page_break_before=(
+                over.page_break_before if over.page_break_before is not None else self.page_break_before
+            ),
             table=over.table if over.table is not None else self.table,
         )
 
@@ -263,6 +267,8 @@ def apply_paragraph_sprms(
             if raw is not None:
                 signed = struct.unpack("<i", struct.pack("<I", raw))[0]
                 delta = replace(delta, table_depth=max(0, (delta.table_depth or 0) + signed))
+        elif opcode == 0x2407 and operand:
+            delta = replace(delta, page_break_before=operand[0] != 0)
         elif opcode == 0x244B and operand:
             delta = replace(delta, inner_cell=operand[0] != 0)
         elif opcode == 0x244C and operand:

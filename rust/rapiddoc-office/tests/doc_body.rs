@@ -62,7 +62,7 @@ fn real_doc_sections_and_no_raw_field_controls() {
     )
     .unwrap();
     let result = body::convert(&mut ole).unwrap();
-    assert_eq!(result.pages.len(), 3);
+    assert_eq!(result.pages.len(), 15);
     let raw = serde_json::to_string(&result).unwrap();
     for code in ["\\u0001", "\\u0007", "\\u0013", "\\u0014", "\\u0015"] {
         assert!(!raw.contains(code), "{code}");

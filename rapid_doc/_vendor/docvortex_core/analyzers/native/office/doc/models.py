@@ -83,6 +83,8 @@ class DocParagraph:
     table_depth: int = 0
     cell_mark: bool = False
     row_mark: bool = False
+    page_break_before: bool = False
+    page_break_after: bool = False
     table_format: DocTableFormat | None = None
 
 

@@ -8,6 +8,7 @@ mod fields;
 pub mod formulas;
 pub mod normalize;
 mod numbering;
+pub mod pagination;
 pub mod spans;
 pub mod style_map;
 mod styles;

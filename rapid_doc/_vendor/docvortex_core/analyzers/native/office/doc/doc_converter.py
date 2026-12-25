@@ -3,8 +3,15 @@
 from __future__ import annotations
 
 from html import escape
+import math
 import re
 from typing import Any, BinaryIO, Iterable
+
+from ..docx.pagination import (
+    SectionGeometry,
+    _TrackedPageSlot,
+    calibrate_pages_tier2,
+)
 
 from ..errors import LegacyOfficeEncryptedError
 from ..image import serialize_office_image
@@ -84,6 +91,9 @@ class DocConverter:
             data_stream = ole.read_stream("Data", required=False)
             native_equations = read_object_pool_equations(ole)
             native_charts = _read_object_pool_charts(ole)
+            meta = ole.metadata()
+            raw_num_pages = getattr(meta, "num_pages", None) if meta is not None else None
+            meta_pages = int(raw_num_pages) if isinstance(raw_num_pages, int) and raw_num_pages > 0 else None
             document = parse_doc_document(
                 word_document,
                 table_stream,
@@ -92,7 +102,7 @@ class DocConverter:
                 native_equations=native_equations,
                 native_charts=native_charts,
             )
-        self.pages = self._document_pages(document)
+        self.pages = self._document_pages(document, meta_pages=meta_pages)
 
     @staticmethod
     def _style_names(style: DocCharStyle) -> list[str]:
@@ -524,19 +534,107 @@ class DocConverter:
         return result
 
     @classmethod
-    def _section_page(cls, section: DocSection) -> list[dict[str, Any]]:
-        """转换一个 section，并将页面辅助文本稳定追加到末尾。"""
+    def _estimate_paragraph_height(cls, paragraph: DocParagraph, width_pt: float) -> float:
+        """估算单个 DOC 段落的垂直占用高度（单位 pt）。"""
+        text = cls._plain_text(paragraph)
+        sz = 16.0 if paragraph.is_title else (13.0 if paragraph.heading_level else 10.5)
+        vis_w = sum(sz if ord(ch) > 127 else sz * 0.55 for ch in text)
+        lines = max(1, math.ceil(vis_w / max(36.0, width_pt))) if text.strip() else 1
+        img_h = 0.0
+        for payload in paragraph.images:
+            size = payload.render_size_emu if isinstance(payload, DocImagePayload) else None
+            if size is not None and size[1] > 0:
+                img_h += min(680.0, size[1] / 12700.0)
+            elif isinstance(payload, DocImagePayload):
+                img_h += 140.0
+        return max(12.0, max(lines * (sz * 1.45), img_h))
 
-        page: list[dict[str, Any]] = []
+    @classmethod
+    def _estimate_element_height(cls, element: DocElement, geom: SectionGeometry) -> float:
+        """估算 DOC 顶层元素（段落、图片、表格、文本框）的垂直高度。"""
+        col_w = geom.column_width_pt
+        if isinstance(element, DocParagraph):
+            return cls._estimate_paragraph_height(element, col_w)
+        if isinstance(element, DocImage):
+            size = element.payload.render_size_emu
+            if size is not None and size[1] > 0:
+                return max(16.0, min(geom.content_height_pt, size[1] / 12700.0))
+            return 160.0
+        if isinstance(element, DocTable):
+            total_h = 0.0
+            for row in element.rows:
+                ncols = max(1, len(row.cells))
+                cell_w = max(36.0, col_w / ncols - 8.0)
+                max_cell_h = 18.0
+                for cell in row.cells:
+                    ch = 0.0
+                    for sub in cell.blocks:
+                        if isinstance(sub, DocParagraph):
+                            ch += cls._estimate_paragraph_height(sub, cell_w)
+                        else:
+                            ch += cls._estimate_element_height(sub, geom)
+                    max_cell_h = max(max_cell_h, ch + 6.0)
+                total_h += max_cell_h
+            return max(18.0, total_h)
+        if isinstance(element, DocTextbox):
+            return max(16.0, sum(cls._estimate_element_height(sub, geom) for sub in element.elements))
+        return 16.0
+
+    @classmethod
+    def _section_slots(cls, section: DocSection, section_ordinal: int) -> list[_TrackedPageSlot]:
+        """转换一个 section 为一个或多个硬分页槽位，表格保持完整，记录块高度。"""
+        geom = SectionGeometry()
+        slots: list[_TrackedPageSlot] = [
+            _TrackedPageSlot(blocks=[], block_heights=[], geometry=geom, section_starts=[section_ordinal])
+        ]
         list_stack: list[dict[str, Any]] = []
         list_identity: int | None = None
         index_stack: list[dict[str, Any]] = []
+        pending_empty_h = 0.0
+
+        def start_hard_slot() -> None:
+            nonlocal list_identity, pending_empty_h
+            list_stack.clear()
+            list_identity = None
+            index_stack.clear()
+            pending_empty_h = 0.0
+            slots.append(_TrackedPageSlot(blocks=[], block_heights=[], geometry=geom, section_starts=[]))
+
+        def record_height(slot: _TrackedPageSlot, before_len: int, est_h: float) -> None:
+            nonlocal pending_empty_h
+            added = len(slot.blocks) - before_len
+            if added > 0:
+                total_h = est_h + pending_empty_h
+                pending_empty_h = 0.0
+                per = total_h / added
+                slot.block_heights.extend([per] * added)
+            elif slot.block_heights:
+                slot.block_heights[-1] += est_h + pending_empty_h
+                pending_empty_h = 0.0
+            else:
+                pending_empty_h += est_h
+
         for element in section.elements:
+            # 处理纯空硬分页符段落（\x0c）：不输出块，仅在当前槽位已有内容且非节尾分节符时切页
+            if isinstance(element, DocParagraph) and not element.runs and not element.images:
+                if element.page_break_after and slots[-1].blocks and element.cp_end < section.cp_end:
+                    start_hard_slot()
+                continue
+
+            if isinstance(element, DocParagraph) and element.page_break_before and slots[-1].blocks:
+                start_hard_slot()
+
+            slot = slots[-1]
+            page = slot.blocks
+            before_len = len(page)
+            est_h = cls._estimate_element_height(element, geom)
+
             if isinstance(element, DocTextbox):
                 list_stack.clear()
                 list_identity = None
                 index_stack.clear()
                 page.extend(cls._section_page(DocSection(0, 0, elements=element.elements)))
+                record_height(slot, before_len, est_h)
                 continue
             if isinstance(element, DocParagraph) and element.is_toc:
                 list_stack.clear()
@@ -548,6 +646,9 @@ class DocConverter:
                     image = cls._image_block(payload)
                     if image is not None:
                         page.append(image)
+                record_height(slot, before_len, est_h)
+                if element.page_break_after and element.cp_end < section.cp_end:
+                    start_hard_slot()
                 continue
             index_stack.clear()
             if (
@@ -562,10 +663,26 @@ class DocConverter:
                     image = cls._image_block(payload)
                     if image is not None:
                         page.append(image)
+                record_height(slot, before_len, est_h)
+                if element.page_break_after and element.cp_end < section.cp_end:
+                    start_hard_slot()
                 continue
             list_stack.clear()
             list_identity = None
             page.extend(cls._element_blocks(element))
+            record_height(slot, before_len, est_h)
+            if isinstance(element, DocParagraph) and element.page_break_after and element.cp_end < section.cp_end:
+                start_hard_slot()
+
+        return slots
+
+    @classmethod
+    def _section_page(cls, section: DocSection) -> list[dict[str, Any]]:
+        """转换一个 section 为扁平块列表（主要用于文本框递归复用）。"""
+        slots = cls._section_slots(section, 0)
+        page: list[dict[str, Any]] = []
+        for slot in slots:
+            page.extend(slot.blocks)
         page.extend({"type": BlockType.HEADER, "content": content} for content in cls._auxiliary_contents(section.headers))
         page.extend({"type": BlockType.FOOTER, "content": content} for content in cls._auxiliary_contents(section.footers))
         page.extend(
@@ -574,8 +691,38 @@ class DocConverter:
         return page
 
     @classmethod
-    def _document_pages(cls, document: DocDocument) -> list[list[dict[str, Any]]]:
-        """转换整份 DOC，并至少保留一个空 section page。"""
+    def _document_pages(
+        cls,
+        document: DocDocument,
+        *,
+        meta_pages: int | None = None,
+    ) -> list[list[dict[str, Any]]]:
+        """转换整份 DOC，支持硬分页符与基于 SummaryInformation.num_pages 的纯原生校准分页。"""
+        if not document.sections:
+            return [[]]
 
-        pages = [cls._section_page(section) for section in document.sections]
+        all_slots: list[_TrackedPageSlot] = []
+        for sec_ord, section in enumerate(document.sections):
+            all_slots.extend(cls._section_slots(section, sec_ord))
+
+        pages, sec_page_map = calibrate_pages_tier2(
+            all_slots,
+            meta_pages=meta_pages,
+            has_soft_page_breaks=False,
+        )
+
+        # 将每节的页眉、页脚、脚注挂载到该节首页，保持原有语义且不重复输出
+        for sec_ord, section in enumerate(document.sections):
+            target_idx = sec_page_map.get(sec_ord, min(sec_ord, len(pages) - 1))
+            target_page = pages[target_idx]
+            target_page.extend(
+                {"type": BlockType.HEADER, "content": content} for content in cls._auxiliary_contents(section.headers)
+            )
+            target_page.extend(
+                {"type": BlockType.FOOTER, "content": content} for content in cls._auxiliary_contents(section.footers)
+            )
+            target_page.extend(
+                {"type": BlockType.PAGE_FOOTNOTE, "content": content}
+                for content in cls._auxiliary_contents(section.footnotes)
+            )
         return pages or [[]]

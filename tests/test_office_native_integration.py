@@ -20,7 +20,7 @@ from rapid_doc._vendor.docvortex_core.analyzers.native.office.errors import Lega
 from rapid_doc._vendor.docvortex_core.analyzers.native.office.xlsx.xlsx_converter import XlsxConverter
 
 FIXTURES = Path(__file__).parent / "fixtures/docvortex_migration"
-CASES = [("docx_01.docx", 3), ("docx_01.doc", 3), ("xlsx_01.xlsx", 3),
+CASES = [("docx_01.docx", 15), ("docx_01.doc", 15), ("xlsx_01.xlsx", 3),
          ("xlsx_01.xls", 3), ("pptx_01.pptx", 6), ("pptx_01.ppt", 6)]
 
 
