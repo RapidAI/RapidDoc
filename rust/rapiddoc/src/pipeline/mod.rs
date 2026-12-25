@@ -5,7 +5,7 @@ use rapiddoc_pdf::pagination::{PagePaginationMapping, PaginationStrategy};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -81,6 +81,8 @@ pub struct Request {
     pub native_text: bool,
     pub auto_classify: bool,
     pub formula_enabled: bool,
+    pub formula_pdf_fastpath: bool,
+    pub formula_pdf_only: bool,
     pub formula_disabled_mode: DisabledMode,
     pub table_disabled_mode: DisabledMode,
     pub pipeline_parallel: bool,
@@ -134,6 +136,8 @@ impl Default for Request {
             native_text: true,
             auto_classify: false,
             formula_enabled: true,
+            formula_pdf_fastpath: true,
+            formula_pdf_only: false,
             formula_disabled_mode: DisabledMode::Text,
             table_disabled_mode: DisabledMode::Text,
             pipeline_parallel: false,
@@ -218,6 +222,7 @@ pub(super) struct Page {
     images: Images,
     formula_pixels: BTreeMap<String, rapiddoc_core::pillow_resize::Rgb>,
     formula_numbers: BTreeMap<String, (String, rapiddoc_core::pillow_resize::Rgb)>,
+    formula_rotated: BTreeSet<String>,
     formula_prose: Vec<[f64; 4]>,
     table_formula_probes: BTreeMap<usize, (Value, String)>,
     recognition_pixels: BTreeMap<String, rapiddoc_inference::recognition_batch::Image>,
@@ -821,6 +826,7 @@ impl Engine {
                     plan: Value::Object([("model".into(), model)].into_iter().collect()),
                     formula_pixels: BTreeMap::new(),
                     formula_numbers: BTreeMap::new(),
+                    formula_rotated: BTreeSet::new(),
                     formula_prose,
                     table_formula_probes: BTreeMap::new(),
                     recognition_pixels: BTreeMap::new(),
@@ -912,6 +918,9 @@ impl Engine {
                 if r.formula_enabled {
                     match self.formulas(
                         group,
+                        library,
+                        data,
+                        r,
                         r.formula_batch_size,
                         r.layout_model_type == "pp_doclayoutv4",
                         resolve,
@@ -935,6 +944,9 @@ impl Engine {
                             for page in group.iter_mut() {
                                 self.formulas(
                                     std::slice::from_mut(page),
+                                    library,
+                                    data,
+                                    r,
                                     r.formula_batch_size,
                                     r.layout_model_type == "pp_doclayoutv4",
                                     resolve,
@@ -1167,7 +1179,12 @@ impl Engine {
                     page.native_text, r.use_det_mode == "ocr" || rotated, page.rule_layout,
                 );
                 page.flow.finish_text(false, |_| {
-                    if recovery.body || r.image_ocr || !r.table_enabled || !r.formula_enabled {
+                    if recovery.body
+                        || r.image_ocr
+                        || !r.table_enabled
+                        || !r.formula_enabled
+                        || r.formula_pdf_only
+                    {
                         Recovery::NeedCrops
                     } else {
                         Recovery::Complete

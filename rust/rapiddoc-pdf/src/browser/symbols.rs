@@ -35,6 +35,7 @@ table! {
  FPDFClipPath_GetPathSegment(o:H,i:i32,j:i32)->H;
  FPDFPathSegment_GetPoint(o:H,x:*mut f32,y:*mut f32)->i32;
  FPDFTextObj_GetTextRenderMode(o:H)->i32;
+ FPDFText_GetMatrix(t:H,i:i32,m:H)->i32;
  FPDFPageObj_GetFillColor(o:H,r:*mut u32,g:*mut u32,b:*mut u32,a:*mut u32)->i32;
  FPDFPageObj_GetStrokeColor(o:H,r:*mut u32,g:*mut u32,b:*mut u32,a:*mut u32)->i32;
  FPDFPageObj_GetBounds(o:H,l:*mut f32,b:*mut f32,r:*mut f32,t:*mut f32)->i32;

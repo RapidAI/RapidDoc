@@ -1,6 +1,6 @@
 import create from "./extras.js";
 import { gpuGraph } from "./gpu-graphs.js";
-import { loadGpuRuntime, runtime, dictionary } from "./sessions.js";
+import { loadGpuRuntime, runtime, dictionary, onnxMetadata } from "./sessions.js";
 import { loadModel, failure } from "./cache.js";
 
 async function tableStructure(ort, mod, canvas, models, base, report, put, read, gpu) {
@@ -105,10 +105,115 @@ async function clearSession() {
   await Promise.allSettled([old?.session?.release(), old?.head?.release()]);
 }
 
+const PDF_FORMULA_OUTPUTS = [
+  "arc_logits",
+  "rel_logits",
+  "kind_logits",
+  "font_cmd_logits",
+  "env_logits",
+  "sym_logits",
+  "slot_use_logits",
+];
+
+// Keep RapidFormula-PDF cached independently so hybrid fallback never thrashes sessions.
+let cachedPdfFormula;
+async function recognizePdfFormula(cpu, mod, models, base, pdfFormula, report, put, read) {
+  if (!cachedPdfFormula || cachedPdfFormula.base !== base) {
+    if (cachedPdfFormula) {
+      await cachedPdfFormula.session.release().catch(() => {});
+      cachedPdfFormula = undefined;
+    }
+    const bytes = await loadModel(models.formula_pdf, "formula_pdf", base, report);
+    const config_json = onnxMetadata(bytes, "config_json");
+    const vocab_json = onnxMetadata(bytes, "vocab_json");
+    report({ role: "formula_pdf", stage: "initialize", completed: 0, total: 1 });
+    const session = await cpu.InferenceSession.create(bytes, {
+      executionProviders: ["wasm"],
+    });
+    cachedPdfFormula = { base, session, config_json, vocab_json };
+    report({ role: "formula_pdf", stage: "initialize", completed: 1, total: 1 });
+  }
+  const { session, config_json, vocab_json } = cachedPdfFormula;
+  const bmps = pdfFormula.bmps instanceof Uint8Array
+    ? pdfFormula.bmps
+    : new Uint8Array(pdfFormula.bmps);
+  put(0, bmps);
+  put(1, new TextEncoder().encode(JSON.stringify({
+    nodes: pdfFormula.nodes,
+    config_json,
+    vocab_json,
+  })));
+  const prepared = read(mod._prepare(4));
+  if (prepared.skip) {
+    return {
+      latex: "",
+      ok: false,
+      min_conf: 0,
+      mean_conf: 0,
+      reason: prepared.reason ?? "skipped",
+    };
+  }
+  const { seq_len, bmp_size } = prepared;
+  const feeds = {};
+  let outputs;
+  try {
+    feeds.char_ids = new cpu.Tensor(
+      "int64",
+      new BigInt64Array(mod.HEAPU8.buffer, prepared.char_ids.address, prepared.char_ids.size).slice(),
+      [1, seq_len],
+    );
+    feeds.node_feats = new cpu.Tensor(
+      "float32",
+      new Float32Array(mod.HEAPU8.buffer, prepared.node_feats.address, prepared.node_feats.size).slice(),
+      [1, seq_len, 28],
+    );
+    feeds.glyph_bmps = new cpu.Tensor(
+      "float32",
+      new Float32Array(mod.HEAPU8.buffer, prepared.glyph_bmps.address, prepared.glyph_bmps.size).slice(),
+      [1, seq_len, bmp_size, bmp_size],
+    );
+    feeds.pair_feats = new cpu.Tensor(
+      "float32",
+      new Float32Array(mod.HEAPU8.buffer, prepared.pair_feats.address, prepared.pair_feats.size).slice(),
+      [1, seq_len, seq_len, 16],
+    );
+    const mask = new Uint8Array(seq_len);
+    mask.fill(1);
+    feeds.valid_mask = new cpu.Tensor("bool", mask, [1, seq_len]);
+
+    outputs = await session.run(feeds);
+    report({ role: "formula_pdf", stage: "inference", completed: 1, total: 1 });
+
+    let totalLen = 0;
+    for (const name of PDF_FORMULA_OUTPUTS) {
+      const t = outputs[name];
+      if (!t || t.type !== "float32") {
+        throw failure("unsupported", "Unexpected RapidFormula-PDF output: " + name);
+      }
+      totalLen += t.data.length;
+    }
+    const packed = new Float32Array(totalLen);
+    const info = {};
+    let offset = 0;
+    for (const name of PDF_FORMULA_OUTPUTS) {
+      const t = outputs[name];
+      packed.set(t.data, offset);
+      info[name] = { offset, len: t.data.length, last: t.dims.at(-1) };
+      offset += t.data.length;
+    }
+    put(2, packed);
+    put(1, new TextEncoder().encode(JSON.stringify(info)));
+    return read(mod._decode(4, seq_len, pdfFormula.nodes.length));
+  } finally {
+    for (const t of Object.values(feeds)) t.dispose();
+    for (const t of Object.values(outputs ?? {})) t.dispose();
+  }
+}
+
 // One worker serves serial crops of the same task and model source.
 let cached, moduleInstance;
-async function analyze({ input, task, base, tableTokens }, gpu) {
-  const kind = ["orientation", "table", "seal", "formula"].indexOf(task);
+async function analyze({ input, task, base, tableTokens, pdfFormula }, gpu) {
+  const kind = ["orientation", "table", "seal", "formula", "formula_pdf"].indexOf(task);
   if (kind < 0) throw failure("unsupported", "Unknown image task");
   const mod = moduleInstance ??= await create();
   const put = (slot, v) => {
@@ -125,6 +230,11 @@ async function analyze({ input, task, base, tableTokens }, gpu) {
   };
   let tensor, outputs;
   try {
+    if (task === "formula_pdf") {
+      const { ort: cpu, models } = await runtime(true);
+      const report = (progress) => postMessage({ progress: { ...progress, provider: "wasm" } });
+      return await recognizePdfFormula(cpu, mod, models, base, pdfFormula, report, put, read);
+    }
     const png = input instanceof Uint8Array ? input : new Uint8Array(await input.arrayBuffer());
     put(0, png);
     const prepared = read(mod._prepare(kind));

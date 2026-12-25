@@ -60,6 +60,17 @@ export async function withSite(test, script, isolated = false) {
           process.env.RAPIDDOC_LAYOUT ?? models + "/pp_doclayoutv4.onnx",
         ),
       );
+    if (path === "/models/rapid_formula_pdf.onnx") {
+      try {
+        return res.end(
+          readFileSync(
+            process.env.RAPIDDOC_FORMULA_PDF ?? models + "/rapid_formula_pdf.onnx",
+          ),
+        );
+      } catch {
+        return res.writeHead(404).end();
+      }
+    }
     if (path === "/site")
       return res
         .writeHead(200, { "Content-Type": "text/html" })
@@ -72,6 +83,12 @@ export async function withSite(test, script, isolated = false) {
 
     if (path === "/thesis.pdf")
       return res.end(readFileSync("../../demo/pdfs/示例1-论文模板.pdf"));
+    if (path === "/demo1.pdf")
+      return res.end(readFileSync("../../demo/pdfs/demo1.pdf"));
+    if (path === "/demo2.pdf")
+      return res.end(readFileSync("../../demo/pdfs/demo2.pdf"));
+    if (path === "/scan05.pdf")
+      return res.end(readFileSync("../../demo/pdfs/05.pdf"));
     if (/^\/(text|mixed|scan|encrypted)\.pdf$/.test(path))
       return res.end(readFileSync("tests/pdf" + path));
     if (!model && !/^\/((ort|pdf)\/)?[\w.-]+\.(m?js|wasm)$/.test(path))

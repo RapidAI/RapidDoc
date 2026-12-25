@@ -14,6 +14,7 @@ logger = Logger(logger_name=__name__).get_log()
 
 class ModelType(Enum):
     RAPID_FORMULA_M = "rapid_formula_m"
+    RAPID_FORMULA_PDF = "rapid_formula_pdf"
     PP_FORMULANET_PLUS_S = "pp_formulanet_plus_s"
     PP_FORMULANET_PLUS_M = "pp_formulanet_plus_m"
     PP_FORMULANET_PLUS_L = "pp_formulanet_plus_l"

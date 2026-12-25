@@ -67,6 +67,8 @@ export async function openPdf() {
             return { png, scale: doc.scale() };
           },
           indices: (lane = 0, lanes = 1) => doc.indices(lane, lanes),
+          formulaRegions: (index, pixelBboxes, width, height, allowFallback = true) =>
+            doc.formula_regions(index, JSON.stringify(pixelBboxes), width, height, allowFallback),
           parsePage: ({ index, scale, regions }, settings, read, assemble) =>
             doc.parse_page(index, scale, JSON.stringify(regions), JSON.stringify(settings), read, assemble),
           close: () => doc.free(),

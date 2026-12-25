@@ -153,6 +153,7 @@ def build_modules(em, names):
             "table_head": "lynxtsr_head",
             "seal": "pp_ocrv4_mobile_seal_det",
             "formula": "rapid_formula_m",
+            "formula_pdf": "rapid_formula_pdf",
         }.items():
             specs[role] = LOCK["models"][key]
         (DIST / "models.js").write_text(

@@ -14,23 +14,24 @@ OUTPUT = "common/default_models.yaml"
 GROUPS = {
     "common": ["det", "rec", "orientation", "seal_det"],
     "layout": [
-        "pp_doclayout_plus_l",
-        "pp_doclayoutv2",
-        "pp_doclayoutv3",
         "pp_doclayoutv4",
+        "pp_doclayoutv3",
+        "pp_doclayoutv2",
+        "pp_doclayout_plus_l",
         "pp_doclayout_l",
         "pp_doclayout_m",
         "pp_doclayout_s",
     ],
     "formula": [
         "rapid_formula_m",
+        "rapid_formula_pdf",
         "pp_formulanet_plus_s",
         "pp_formulanet_plus_m",
         "pp_formulanet_plus_l",
     ],
     "table": [
-        "table_transformer",
         "lynxtsr",
+        "table_transformer",
         "slanet_plus",
         "unet",
         "paddle_cls",

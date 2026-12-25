@@ -168,16 +168,39 @@ def _native_lines(page, scale):
             yield tuple(float(v) * scale for v in bbox), "".join(char["char"] for char in chars)
 
 
-def disabled_region_text(layout, modes, pdf, scale, native):
+def disabled_region_text(
+    layout,
+    modes,
+    pdf,
+    scale,
+    native,
+    *,
+    skip_recognized=False,
+    skip_inside_tables=False,
+):
     """Use native lines first and yield only regions that still need OCR."""
     lines = None
+    table_boxes = (
+        [_bounds(r["poly"]) for r in layout if r.get("category_id") == CategoryId.TableBody]
+        if skip_inside_tables
+        else []
+    )
     for region in layout:
-        mode = modes.get(region["category_id"])
+        cat = region["category_id"]
+        mode = modes.get(cat)
         if not mode:
             continue
+        is_formula = cat in (CategoryId.InterlineEquation_Layout, CategoryId.InterlineEquation_YOLO)
+        if skip_recognized and is_formula and (region.get("latex") or "").strip():
+            continue
+        if table_boxes and is_formula:
+            b = _bounds(region["poly"])
+            cx, cy = (b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5
+            if any(tb[0] <= cx <= tb[2] and tb[1] <= cy <= tb[3] for tb in table_boxes):
+                continue
         region["disabled_mode"] = mode
         region.pop("latex", None)
-        if region["category_id"] == CategoryId.TableBody:
+        if cat == CategoryId.TableBody:
             region.pop("html", None)
             region.pop("text_fallback", None)
         if mode == "image":

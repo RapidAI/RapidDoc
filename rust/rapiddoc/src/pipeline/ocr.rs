@@ -93,10 +93,73 @@ mod grouping_tests {
         );
     }
 }
+fn formula_job_bbox_pt(page: &Page, layout_index: usize) -> Option<[f64; 4]> {
+    let det = page.plan["model"]["layout_dets"].get(layout_index)?;
+    let (px0, py0, px1, py1) = if let Some(poly) = det["poly"].as_array().filter(|p| p.len() >= 8) {
+        let mut x0 = f64::INFINITY;
+        let mut y0 = f64::INFINITY;
+        let mut x1 = f64::NEG_INFINITY;
+        let mut y1 = f64::NEG_INFINITY;
+        for pair in poly.chunks_exact(2) {
+            let x = pair[0].as_f64()?;
+            let y = pair[1].as_f64()?;
+            x0 = x0.min(x);
+            y0 = y0.min(y);
+            x1 = x1.max(x);
+            y1 = y1.max(y);
+        }
+        (x0, y0, x1, y1)
+    } else {
+        let crop = page.plan["formulas"]
+            .as_array()?
+            .iter()
+            .find(|c| c["layout_index"].as_u64() == Some(layout_index as u64))?;
+        let useful = crop["useful_list"].as_array()?;
+        if useful.len() < 6 {
+            return None;
+        }
+        (
+            useful[2].as_f64()?,
+            useful[3].as_f64()?,
+            useful[4].as_f64()?,
+            useful[5].as_f64()?,
+        )
+    };
+
+    let (sx, sy) = if let Some(size) = page.facts["size"].as_array().filter(|s| s.len() >= 2) {
+        let pw = size[0].as_f64().unwrap_or(0.0);
+        let ph = size[1].as_f64().unwrap_or(0.0);
+        if pw > 0.0 && ph > 0.0 && page.image.width > 0 && page.image.height > 0 {
+            (page.image.width as f64 / pw, page.image.height as f64 / ph)
+        } else if page.image.scale > 0.0 {
+            (page.image.scale, page.image.scale)
+        } else {
+            return None;
+        }
+    } else if page.image.scale > 0.0 {
+        (page.image.scale, page.image.scale)
+    } else {
+        return None;
+    };
+
+    if sx <= 0.0 || sy <= 0.0 {
+        return None;
+    }
+    let bbox = [px0 / sx, py0 / sy, px1 / sx, py1 / sy];
+    if !bbox.iter().all(|v| v.is_finite()) || bbox[2] <= bbox[0] || bbox[3] <= bbox[1] {
+        return None;
+    }
+    Some(bbox)
+}
+
 impl Engine {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn formulas(
         &mut self,
         pages: &mut [Page],
+        library: &Path,
+        data: &[u8],
+        r: &Request,
         batch_size: usize,
         retry_clipped_inline: bool,
         resolve: &mut Resolver<'_>,
@@ -108,52 +171,180 @@ impl Engine {
             "plan_model_formulas",
             json!({"plans": pages.iter().map(|p| &p.plan).collect::<Vec<_>>()}),
         )?;
+        let job_list = array(&jobs["jobs"])?;
+        let total_jobs = job_list.len();
         let mut restored_bounds = Vec::new();
-        let mut images = vec![];
-        let mut numbers = vec![];
-        for job in array(&jobs["jobs"])? {
-            let key = job["source"]
-                .as_str()
-                .ok_or_else(|| error("Invalid formula source"))?;
-            let page_index = job["page"].as_u64().unwrap() as usize;
-            numbers.push(pages[page_index].formula_numbers.get(key));
-            images.push(
-                pages
-                    .iter()
-                    .find_map(|page| {
-                        page.formula_pixels
-                            .get(key)
-                            .map(rapiddoc_inference::formula::FormulaImage::Rgb)
-                            .or_else(|| {
-                                page.images.get(key).map(|png| {
-                                    rapiddoc_inference::formula::FormulaImage::Png(png.as_slice())
-                                })
-                            })
-                    })
-                    .ok_or_else(|| error("Invalid formula source"))?,
-            );
-        }
-        let mut phases = rapiddoc_inference::formula::FormulaTimings::default();
+        let mut resolved_latex: Vec<Option<String>> = vec![None; total_jobs];
+        let mut pdf_resolved = 0usize;
         let preparation = prepared.elapsed();
-        let results = if images.is_empty() {
-            Ok(vec![])
-        } else {
-            self.models.with_lazy("formula_model", resolve, |model| {
+
+        if r.formula_pdf_fastpath && total_jobs > 0 && data.starts_with(b"%PDF-") {
+            let pdf_started = std::time::Instant::now();
+            let mut by_page: BTreeMap<usize, Vec<(usize, [f64; 4])>> = BTreeMap::new();
+            for (job_idx, job) in job_list.iter().enumerate() {
+                let key = job["source"]
+                    .as_str()
+                    .ok_or_else(|| error("Invalid formula source"))?;
+                let local_page = job["page"].as_u64().unwrap() as usize;
+                let layout_index = job["layout_index"].as_u64().unwrap() as usize;
+                let page = &pages[local_page];
+                if !page.native_text
+                    || page.layout_rotated
+                    || matches!(page.orientation_label.as_deref(), Some("90" | "180" | "270"))
+                    || page.facts["rotation"].as_i64().unwrap_or(0) != 0
+                    || page.formula_numbers.contains_key(key)
+                    || page.formula_rotated.contains(key)
+                {
+                    continue;
+                }
+                if let Some(bbox_pt) = formula_job_bbox_pt(page, layout_index) {
+                    by_page.entry(page.index).or_default().push((job_idx, bbox_pt));
+                }
+            }
+
+            if !by_page.is_empty() {
+                let mut page_requests = Vec::with_capacity(by_page.len());
+                let mut page_job_indices = Vec::with_capacity(by_page.len());
+                for (source_page_idx, items) in by_page {
+                    let (j_idxs, bboxes): (Vec<_>, Vec<_>) = items.into_iter().unzip();
+                    page_requests.push((source_page_idx, bboxes));
+                    page_job_indices.push(j_idxs);
+                }
+
+                let extracted = rapiddoc_pdf::formula_primitives::extract_document_regions(
+                    library,
+                    data,
+                    &page_requests,
+                    !r.formula_pdf_only,
+                    rapiddoc_inference::formula::pdf_formula::DEFAULT_PAD_PT,
+                    24,
+                    None,
+                    &Limits::default(),
+                );
+                if let Ok(page_regions) = extracted {
+                    let mut candidates = Vec::new();
+                    for (j_idxs, pr) in page_job_indices.iter().zip(page_regions.iter()) {
+                        for (&job_idx, region) in j_idxs.iter().zip(pr.regions.iter()) {
+                            if region.skip_reason.is_none() {
+                                candidates.push((job_idx, region));
+                            }
+                        }
+                    }
+                    if !candidates.is_empty() {
+                        let pdf_res = self.models.with_lazy("formula_pdf_model", resolve, |model| {
+                            let infer_started = std::time::Instant::now();
+                            for (job_idx, region) in &candidates {
+                                let nodes: Vec<rapiddoc_inference::formula::pdf_formula::PdfFormulaNode> =
+                                    region
+                                        .nodes
+                                        .iter()
+                                        .map(|nd| rapiddoc_inference::formula::pdf_formula::PdfFormulaNode {
+                                            ch: nd.ch.clone(),
+                                            font: nd.font.clone(),
+                                            size: nd.size,
+                                            flags: nd.flags,
+                                            bbox: nd.bbox,
+                                            is_rule: nd.is_rule,
+                                        })
+                                        .collect();
+                                let pred = model.recognize_pdf_formula(
+                                    &nodes,
+                                    &region.bmps,
+                                    region.bmp_size,
+                                    rapiddoc_inference::formula::pdf_formula::DEFAULT_MIN_CONF,
+                                    rapiddoc_inference::formula::pdf_formula::DEFAULT_MAX_NODES,
+                                )?;
+                                if pred.ok {
+                                    resolved_latex[*job_idx] = Some(pred.latex);
+                                    pdf_resolved += 1;
+                                    progress(
+                                        pdf_resolved,
+                                        total_jobs,
+                                        (preparation + infer_started.elapsed()).as_secs_f64(),
+                                    )?;
+                                }
+                            }
+                            Ok(())
+                        });
+                        match pdf_res {
+                            Ok(()) => {}
+                            Err(e)
+                                if !r.formula_pdf_only
+                                    && matches!(
+                                        e.code,
+                                        ErrorCode::ModelMissing
+                                            | ErrorCode::RuntimeUnavailable
+                                            | ErrorCode::DeviceUnavailable
+                                    ) =>
+                            {
+                                // Offline/local-model runs without rapid_formula_pdf.onnx degrade to visual fallback.
+                            }
+                            Err(e) => return Err(e),
+                        }
+                    }
+                }
+            }
+            timings.add("formula_pdf_fastpath", pdf_started, pdf_resolved);
+        }
+
+        let unresolved: Vec<usize> = resolved_latex
+            .iter()
+            .enumerate()
+            .filter_map(|(i, v)| v.is_none().then_some(i))
+            .collect();
+
+        let mut phases = rapiddoc_inference::formula::FormulaTimings::default();
+        if !unresolved.is_empty() && !r.formula_pdf_only {
+            let mut images = Vec::with_capacity(unresolved.len());
+            let mut numbers = Vec::with_capacity(unresolved.len());
+            for &job_idx in &unresolved {
+                let job = &job_list[job_idx];
+                let key = job["source"]
+                    .as_str()
+                    .ok_or_else(|| error("Invalid formula source"))?;
+                let page_index = job["page"].as_u64().unwrap() as usize;
+                numbers.push(pages[page_index].formula_numbers.get(key));
+                images.push(
+                    pages
+                        .iter()
+                        .find_map(|page| {
+                            page.formula_pixels
+                                .get(key)
+                                .map(rapiddoc_inference::formula::FormulaImage::Rgb)
+                                .or_else(|| {
+                                    page.images.get(key).map(|png| {
+                                        rapiddoc_inference::formula::FormulaImage::Png(
+                                            png.as_slice(),
+                                        )
+                                    })
+                                })
+                        })
+                        .ok_or_else(|| error("Invalid formula source"))?,
+                );
+            }
+
+            let vis_count = images.len();
+            let vis_results = self.models.with_lazy("formula_model", resolve, |model| {
                 let started = std::time::Instant::now();
                 let mut results = model.recognize_formula_images_with_progress(
                     &images,
                     batch_size,
                     &mut phases,
-                    &mut |done, total| {
-                        progress(done, total, (preparation + started.elapsed()).as_secs_f64())
+                    &mut |done, _total| {
+                        progress(
+                            pdf_resolved + done,
+                            total_jobs,
+                            (preparation + started.elapsed()).as_secs_f64(),
+                        )
                     },
                 )?;
                 if retry_clipped_inline {
                     use rapiddoc_inference::formula::FormulaImage;
-                    for (job, result) in array(&jobs["jobs"])?.iter().zip(&mut results) {
+                    for (&job_idx, result) in unresolved.iter().zip(&mut results) {
                         if !crate::region_flow::retry_inline(result) {
                             continue;
                         }
+                        let job = &job_list[job_idx];
                         let page_index = job["page"].as_u64().unwrap() as usize;
                         let layout_index = job["layout_index"].as_u64().unwrap() as usize;
                         let page = &pages[page_index];
@@ -167,14 +358,24 @@ impl Engine {
                             .ok_or_else(|| error("Invalid formula crop"))?;
                         let useful = &crop["useful_list"];
                         let bounds = [2, 3, 4, 5].map(|i| useful[i].as_i64().unwrap_or(-1));
-                        let Some((expanded, image)) = crate::legacy_model::crops::clipped_inline_formula_retry(
-                            dets, layout_index, bounds, &page.image.png,
-                        )? else {
+                        let Some((expanded, image)) =
+                            crate::legacy_model::crops::clipped_inline_formula_retry(
+                                dets,
+                                layout_index,
+                                bounds,
+                                &page.image.png,
+                            )?
+                        else {
                             continue;
                         };
-                        let candidate = model.recognize_formula_images(
-                            &[FormulaImage::Rgb(&image)], 1, &mut phases,
-                        )?.pop().unwrap_or_default();
+                        let candidate = model
+                            .recognize_formula_images(
+                                &[FormulaImage::Rgb(&image)],
+                                1,
+                                &mut phases,
+                            )?
+                            .pop()
+                            .unwrap_or_default();
                         if crate::region_flow::usable_retry(&candidate) {
                             *result = candidate;
                             restored_bounds.push((page_index, layout_index, bounds, expanded));
@@ -198,8 +399,11 @@ impl Engine {
                 if !retry.is_empty() {
                     let (indices, originals): (Vec<_>, Vec<_>) = retry.into_iter().unzip();
                     let mut retry_timings = rapiddoc_inference::formula::FormulaTimings::default();
-                    let retried =
-                        model.recognize_formula_images(&originals, batch_size, &mut retry_timings)?;
+                    let retried = model.recognize_formula_images(
+                        &originals,
+                        batch_size,
+                        &mut retry_timings,
+                    )?;
                     phases.validation += retry_timings.validation;
                     phases.preprocessing += retry_timings.preprocessing;
                     phases.inference += retry_timings.inference;
@@ -209,20 +413,29 @@ impl Engine {
                     }
                 }
                 Ok(results)
-            })
-        };
-        for (stage, duration) in [
-            ("formula_validation", phases.validation),
-            ("formula_preprocessing", phases.preprocessing),
-            ("formula_inference", phases.inference),
-            ("formula_decoding", phases.decoding),
-        ] {
-            let entry = timings.0.entry(stage).or_default();
-            entry.0 += duration;
-            entry.1 += images.len();
+            })?;
+            for (stage, duration) in [
+                ("formula_validation", phases.validation),
+                ("formula_preprocessing", phases.preprocessing),
+                ("formula_inference", phases.inference),
+                ("formula_decoding", phases.decoding),
+            ] {
+                let entry = timings.0.entry(stage).or_default();
+                entry.0 += duration;
+                entry.1 += vis_count;
+            }
+            drop(images);
+            for (job_idx, text) in unresolved.into_iter().zip(vis_results) {
+                resolved_latex[job_idx] = Some(text);
+            }
+        } else if total_jobs > 0 && pdf_resolved < total_jobs {
+            progress(total_jobs, total_jobs, prepared.elapsed().as_secs_f64())?;
         }
-        drop(images);
-        let results = results?;
+
+        let results: Vec<String> = resolved_latex
+            .into_iter()
+            .map(Option::unwrap_or_default)
+            .collect();
         let mut plans = Value::Array(pages.iter_mut().map(|p| p.plan.take()).collect());
         for (page, index, bounds, expanded) in restored_bounds {
             let det = &mut plans[page]["model"]["layout_dets"][index];

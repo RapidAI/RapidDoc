@@ -42,6 +42,33 @@ export function dictionary(data: Uint8Array, formula = false) {
   }
   throw failure("unsupported", "Missing model dictionary");
 }
+export function onnxMetadata(data: Uint8Array, key: string): string {
+  const marker = new TextEncoder().encode(key);
+  for (let i = data.length - marker.length - 2; i >= 2; i--) {
+    if (
+      data[i - 2] !== 10 ||
+      data[i - 1] !== marker.length ||
+      data[i + marker.length] !== 18 ||
+      !marker.every((c, j) => data[i + j] === c)
+    )
+      continue;
+    let n = 0;
+    for (
+      let j = i + marker.length + 1, shift = 0;
+      j < data.length && shift <= 28;
+      j++, shift += 7
+    ) {
+      n += (data[j] & 127) * 2 ** shift;
+      if (data[j] < 128) {
+        const end = j + 1 + n;
+        if (end <= data.length && (end === data.length || data[end] === 114))
+          return new TextDecoder().decode(data.subarray(j + 1, end));
+        break;
+      }
+    }
+  }
+  throw failure("unsupported", "Missing model metadata: " + key);
+}
 export async function runtime(dedicated = false) {
   const ort: typeof Ort = await import(url("ort/ort.wasm.min.mjs"));
   const models: Record<Role | "layout" | ImageTask | "table_head", Spec> = (await import(url("models.js")))

@@ -176,7 +176,15 @@ export async function* parsePdfPages(
   options: {
     webgpu?: string;
     /** Opt in to region models. Omission preserves native PDF tables only. */
-    regions?: { table?: boolean; formula?: boolean; seal?: boolean };
+    regions?: {
+      table?: boolean;
+      formula?: boolean;
+      /** Born-digital PDF formula fast-path (default true when formula is enabled). */
+      formulaPdfFastpath?: boolean;
+      /** Pure RapidFormula-PDF mode without loading the visual fallback model. */
+      formulaPdfOnly?: boolean;
+      seal?: boolean;
+    };
     /** Opt in to cross-page output after full iteration. Assets remain on each page. */
     onDocument?: (document: Omit<PdfPage["document"], "assets">) => void;
     first?: number;
@@ -208,11 +216,23 @@ export async function* parsePdfPages(
 }
 
 export type TableToken = { bbox: [number, number, number, number]; text: string };
+export type PdfFormulaInput = {
+  nodes: unknown[];
+  bmps: Uint8Array;
+};
+export type PdfFormulaResult = {
+  latex: string;
+  ok: boolean;
+  min_conf: number;
+  mean_conf: number;
+  reason: string;
+};
 export type ImageResults = {
   orientation: { rotation_degrees: number; score: number; margin: number };
   table: { tokens: string[]; cell_bboxes: number[][]; logic_points: number[][]; values?: string[]; html?: string; complete?: boolean };
   seal: { points: [number, number][]; score: number }[];
   formula: string[];
+  formula_pdf: PdfFormulaResult;
 };
 /** Reuse one model for consecutive crops. Dispose when the document finishes. */
 export function createImageAnalyzer(config: { webgpu?: string } = {}) {
@@ -232,6 +252,7 @@ export function createImageAnalyzer(config: { webgpu?: string } = {}) {
       modelBaseUrl?: string;
       onProgress?: Report;
       tableTokens?: TableToken[];
+      pdfFormula?: PdfFormulaInput;
     } = {},
   ): Promise<ImageResults[T]> {
     const { signal, onProgress } = options;
@@ -272,7 +293,14 @@ export function createImageAnalyzer(config: { webgpu?: string } = {}) {
             resolve(data.result);
           }
         };
-        worker.postMessage({ input, task, base: base.href, webgpu: config.webgpu, tableTokens: options.tableTokens });
+        worker.postMessage({
+          input,
+          task,
+          base: base.href,
+          webgpu: config.webgpu,
+          tableTokens: options.tableTokens,
+          pdfFormula: options.pdfFormula,
+        });
       });
     } finally {
       signal?.removeEventListener("abort", abort);

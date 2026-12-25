@@ -23,6 +23,12 @@ self.onmessage = async ({
     const engine = await (pdf ??= openPdf());
     doc = engine.open(bytes, first, last);
     const { count } = doc;
+    const formulaPdfOnly = Boolean(regions?.formulaPdfOnly);
+    const formulaPdfFastpath = formulaPdfOnly || regions?.formulaPdfFastpath !== false;
+    const effectiveRegions = regions
+      ? { ...regions, ...(formulaPdfOnly ? { formula: true } : {}) }
+      : undefined;
+    let pdfFormulaUnavailable = false;
     // Streaming consumers never retain a previous page. Whole-document output
     // needs only the middle trees, never PNG buffers or model results.
     const pages = collectDocument ? [] : undefined;
@@ -37,34 +43,109 @@ self.onmessage = async ({
       const info = await model.analyze(png);
       if (info.turns) throw Error("Unsupported automatic page rotation");
       const request = { ...info, index: i, scale };
+      const regionCoords = new Map(
+        (info.regions ?? []).map((r) => [r.order, r.coordinate]),
+      );
       async function execute(jobs, assets) {
-        const results = [];
-        for (const job of jobs) {
+        const results = new Array(jobs.length).fill(null);
+        const pdfCandidates = [];
+        if (formulaPdfFastpath && !pdfFormulaUnavailable && doc.method(i) === "txt") {
+          for (let j = 0; j < jobs.length; j++) {
+            const job = jobs[j];
+            if (job.kind === "formula" && !job.previous) {
+              const coord = regionCoords.get(job.order) ?? job.bbox;
+              if (Array.isArray(coord) && coord.length >= 4) {
+                pdfCandidates.push({ index: j, bbox: coord.slice(0, 4) });
+              }
+            }
+          }
+        }
+        const pdfResolved = new Set();
+        if (pdfCandidates.length) {
+          let extracted;
+          try {
+            extracted = doc.formulaRegions(
+              i,
+              pdfCandidates.map((c) => c.bbox),
+              info.width,
+              info.height,
+              !formulaPdfOnly,
+            );
+          } catch (error) {
+            if (formulaPdfOnly) throw error;
+            console.warn("RapidFormula-PDF extraction failed", i, error?.message ?? error);
+          }
+          if (extracted?.meta?.born_digital) {
+            for (let k = 0; k < pdfCandidates.length; k++) {
+              const { index: jobIdx } = pdfCandidates[k];
+              const region = extracted.meta.regions[k];
+              if (!region || region.skip_reason) continue;
+              const bmps = extracted.bmps.subarray(
+                region.bmp_offset,
+                region.bmp_offset + region.bmp_len,
+              );
+              try {
+                analyzer ??= (await import("../index.js")).createImageAnalyzer({ webgpu });
+                const pred = await analyzer.analyzeImage(bmps, "formula_pdf", {
+                  modelBaseUrl: base,
+                  pdfFormula: { nodes: region.nodes, bmps },
+                  onProgress: (progress) => postMessage({ progress }),
+                });
+                if (pred?.ok && pred.latex) {
+                  results[jobIdx] = [pred.latex];
+                  pdfResolved.add(jobIdx);
+                }
+              } catch (error) {
+                if (
+                  !formulaPdfOnly &&
+                  (error?.code === "download_failed" || error?.code === "integrity_failed")
+                ) {
+                  pdfFormulaUnavailable = true;
+                  console.warn("RapidFormula-PDF unavailable, falling back to visual model", error.message);
+                  break;
+                }
+                if (formulaPdfOnly) {
+                  if (error?.code !== "runtime_error") throw error;
+                  console.warn("RapidFormula-PDF failed", jobs[jobIdx].order, error.message);
+                  break;
+                }
+                console.warn("RapidFormula-PDF inference failed", jobs[jobIdx].order, error?.message ?? error);
+              }
+            }
+          }
+        }
+        for (let j = 0; j < jobs.length; j++) {
+          if (pdfResolved.has(j)) continue;
+          const job = jobs[j];
+          if (job.kind === "formula" && formulaPdfOnly) {
+            results[j] = [""];
+            continue;
+          }
           const crop = assets.get(job.id);
           try {
             if (job.kind === "ocr") {
-              results.push((await read(crop)).content_list_json);
+              results[j] = (await read(crop)).content_list_json;
             } else {
               analyzer ??= (await import("../index.js")).createImageAnalyzer({ webgpu });
-              results.push(await analyzer.analyzeImage(crop, job.kind, {
+              results[j] = await analyzer.analyzeImage(crop, job.kind, {
                 modelBaseUrl: base, tableTokens: job.tokens,
                 onProgress: (progress) => postMessage({ progress }),
-              }));
+              });
             }
           } catch (error) {
             if (error.code !== "runtime_error") throw error;
             console.warn("Region inference failed", job.order, error.message);
-            results.push(null);
+            results[j] = null;
           }
         }
         return results;
       }
       let completed;
       const result = await doc.parsePage(
-        request, regions ?? { table: true },
+        request, effectiveRegions ?? { table: true },
         async () => (await read()).content_list_json,
         async (input, plan) => {
-          completed ??= regions
+          completed ??= effectiveRegions
             ? await model.recognizeRegions(png, request, input, plan, execute)
             : { region_results: plan.html };
           return model.exportPage(png, { ...request, ...input, ...completed });

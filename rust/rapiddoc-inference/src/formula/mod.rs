@@ -10,6 +10,7 @@ use std::{
 use tokenizers::{AddedToken, Tokenizer};
 
 mod speckle;
+pub mod pdf_formula;
 pub mod rapidformula;
 pub use speckle::repetitive as has_repetitive_output;
 

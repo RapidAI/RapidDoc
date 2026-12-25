@@ -19,7 +19,7 @@ Python 和 Rust 绑定都用 `engine(files)`。单个输入返回一个结果，
 - Python 串行准备 PDF 页面，渲染仍可使用已有子进程池。可能改变行内公式框的重试先于 OCR 完成。Rust 在单个窗口包含多个公式分组时，可在识别下一组公式时检测上一组文字。
 - 文件流、自定义写入器或可能冲突的导出名会触发串行处理。Python 主包使用自定义模型时也会串行。导出时请使用不同文件主名，串行仍可能覆盖同名文件。
 
-`pipeline_parallel="auto"` 在设备配置为 CUDA 且批次允许时自动重叠公式识别和 OCR 检测。要确保启用 CUDA 调度，可设置 `RAPID_DOC_DEVICE_MODE=cuda`。设备配置本身为 `auto` 时，调度保持串行。传入 `True` 可以在其他设备上试用，`False` 关闭。保留原有公式和 OCR 批次、页码及跨页合并。DirectML 下 RapidFormula-M 整体使用 CPU，其他模型沿用各自的设备配置。
+`pipeline_parallel="auto"` 在设备配置为 CUDA 且批次允许时自动重叠公式识别和 OCR 检测。要确保启用 CUDA 调度，可设置 `RAPID_DOC_DEVICE_MODE=cuda`。设备配置本身为 `auto` 时，调度保持串行。传入 `True` 可以在其他设备上试用，`False` 关闭。保留原有公式和 OCR 批次、页码及跨页合并。DirectML 下 RapidFormula-M 与 RapidFormula-PDF 整体使用 CPU，其他模型沿用各自的设备配置。
 
 ## 关闭表格或公式识别（Python 主包及 Rust 绑定）
 
@@ -34,7 +34,7 @@ engine = RapidDoc(
 )
 ```
 
-`table_config` 和 `formula_config` 的 `disabled_mode` 独立生效，仅用于关闭对应模型后检测到的表格和行间公式。行内公式随正文处理。
+`table_config` 和 `formula_config` 的 `disabled_mode` 独立生效，用于关闭对应模型后检测到的表格和行间公式（行内公式随正文处理）。在 `formula_config={"model_type": "rapid_formula_pdf"}`（纯电子版轻量模式，不加载视觉公式模型）下，扫描页或 `RapidFormula-PDF` 未命中的正文行间公式同样按 `formula_config["disabled_mode"]` 自动回退（表格内未命中的公式直接由表格自身的原生文本/OCR 处理）。
 
 | 模式 | 默认 Markdown 和图片输出 |
 | --- | --- |
@@ -206,7 +206,7 @@ os.environ['PADDLEOCRVL_VL_VL_REC_SERVER_URL'] = "http://localhost:8118/v1"
 示例：
 
 ```python
-from rapid_doc.model.layout.rapid_layout_self import ModelType as LayoutModelType
+from rapid_doc import LayoutModelType  # 兼容旧写法: from rapid_doc.model.layout.rapid_layout_self import ModelType as LayoutModelType
 
 layout_config = {
     "model_type": LayoutModelType.PP_DOCLAYOUT_L,
@@ -242,25 +242,43 @@ ocr_config = {
 
 #### 4、formula_config 公式识别参数说明如下：
 
+默认对电子版 PDF 开启 `RapidFormula-PDF` 矢量快路径（`pdf_fastpath=True`）：电子版 PDF 优先走基于 PDFium 底层字形与矢量线的 `RapidFormula-PDF`（支持中英文、LaTeX 与 Word 公式），扫描页、双层隐藏 OCR 页、旋转页、图片型公式或低置信度结果自动回退到 `model_type` 指定的视觉模型（默认 `RapidFormula-M`）。DirectML 与 WebGPU 下 `RapidFormula-PDF` 固定使用 CPU，CUDA / NPU / OpenVINO / CoreML 沿用设备配置。传入 `custom_model` 时自动停用 `pdf_fastpath`。
+
 |        参数名        |   说明    |         默认值          |                备注                 |
 |:-----------------:|:-------:|:--------------------:|:---------------------------------:|
-|   custom_model    |  自定义模型  |  |                                   |
-|    model_type     |   模型    | RAPID_FORMULA_M |                                   |
+|   custom_model    |  自定义模型  | None | 传入后自动关闭 `pdf_fastpath` |
+|    model_type     |   模型    | RAPID_FORMULA_M | 可选 `RAPID_FORMULA_M`、`RAPID_FORMULA_PDF`（纯电子版轻量模式，不加载视觉模型）、`PP_FORMULANET_PLUS_S/M/L` |
 |    engine_type    |  推理引擎   | ONNXRUNTIME |                                   |
+|   pdf_fastpath    | 电子版 PDF 公式矢量快路径 | True | 电子版优先走 `RapidFormula-PDF`，未命中或扫描件自动回退视觉模型；设为 `False` 关闭 |
+| pdf_model_dir_or_path | `RapidFormula-PDF` 模型路径 | None | 不设置自动下载 `rapid_formula_pdf.onnx` 并校验 SHA256 |
+|   disabled_mode   | 关闭公式模型或纯 `RAPID_FORMULA_PDF` 未命中时的回退方式 | text | 可选 `text`（原生文本/OCR，空则截图）、`image`（仅截图）、`both`（图文均保留）；仅作用于正文行间公式（表格内公式由表格自身文本/OCR 处理） |
 |   formula_level   | 公式识别等级  |          0           | 公式识别等级，默认为0，全识别。1:仅识别行间公式，行内公式不识别 |
 |     batch_num     |  公式批处理大小  | RapidFormula-M 原生 CUDA 默认 8，其他默认 1 | 同时控制 [CUDA 解码并行数](rapidformula.md)，最多 32 路，优先于环境变量 `RAPIDDOC_FORMULA_CUDA_BATCH` |
 | model_dir_or_path |  模型路径   |         None         |              不设置自动下载              |
 示例：
 
 ```python
-from rapid_doc.model.formula.rapid_formula_self import ModelType as FormulaModelType
+from rapid_doc import FormulaModelType  # 兼容旧写法: from rapid_doc.model.formula.rapid_formula_self import ModelType as FormulaModelType
 
+# 1. 默认开启电子版快路径 + RapidFormula-M 视觉兜底，通常无需配置；按需覆盖：
 formula_config = {
-    "model_type": FormulaModelType.PP_FORMULANET_PLUS_M,
-    "formula_level": 1,  # 公式识别等级，默认为0，全识别。1:仅识别行间公式，行内公式不识别
+    "pdf_fastpath": True,  # 设为 False 关闭电子版快路径，全部走视觉模型
+    # "pdf_model_dir_or_path": r"C:\models\rapid_formula_pdf.onnx",
+    "formula_level": 0,    # 0: 全识别（默认）；1: 仅识别行间公式
     "batch_num": 1,
-    "model_dir_or_path": r"C:\ocr\models\ppmodel\formula\PP-FormulaNet_plus-S\pp_formulanet_plus_s.onnx",
 }
+
+# 2. 纯电子版轻量模式（仅加载 RapidFormula-PDF，不加载视觉模型；扫描页/未命中公式按 disabled_mode 回退）：
+# formula_config = {
+#     "model_type": FormulaModelType.RAPID_FORMULA_PDF,
+#     # "disabled_mode": "text",  # 可选 "text"（默认） / "image" / "both"
+# }
+
+# 3. 纯视觉模式 / 切换视觉模型（显式关闭电子版快路径，便于与默认模式对比效果）：
+# formula_config = {
+#     "model_type": FormulaModelType.PP_FORMULANET_PLUS_M,
+#     "pdf_fastpath": False,
+# }
 ```
 
 #### 5、table_config 表格识别参数说明如下：
@@ -268,6 +286,7 @@ formula_config = {
 |                     参数名                      |            说明             |              默认值               |                              备注                               |
 |:--------------------------------------------:|:-------------------------:|:------------------------------:|:-------------------------------------------------------------:|
 |                 custom_model                 |           自定义模型           |                                |                                                               |
+|                disabled_mode                 |        关闭表格识别时的回退方式        |             text               | 可选 `text`（原生文本/OCR，空则截图）、`image`（仅截图）、`both`（图文均保留）；仅在 `table_enable=False` 时生效 |
 |                  force_ocr                   |       表格文字是否强制使用ocr       |             False              |            根据 parse_method 来判断是否需要ocr还是从pdf中直接提取文本            |
 |              skip_text_in_image              |       是否跳过表格里图片中的文字       |              True              |                  如表格单元格中嵌入的图片、图标、扫描底图等，里面的文字                  |
 |              rule_table_engine              | 内置规则表格引擎 | docvortex | docvortex：迁入的原生表格；pdfium：原有 PDFium 规则实现 |
@@ -293,7 +312,7 @@ formula_config = {
 示例：
 
 ```python
-from rapid_doc.model.table.rapid_table_self import ModelType as TableModelType, EngineType as TableEngineType
+from rapid_doc import TableModelType, EngineType as TableEngineType  # 兼容旧写法: from rapid_doc.model.table.rapid_table_self import ModelType as TableModelType, EngineType as TableEngineType
 
 table_config = {
     # "force_ocr": False, # 表格文字，是否强制使用ocr，默认 False 根据 parse_method 来判断是否需要ocr还是从pdf中直接提取文本

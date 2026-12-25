@@ -1,6 +1,6 @@
 use wasm_bindgen::prelude::*;
 use serde_json::json;
-use rapiddoc_pdf::{character_primitives, image_infos, parsed_document};
+use rapiddoc_pdf::{character_primitives, formula_primitives, image_infos, parsed_document};
 use rapiddoc_core::{Error, Limits};
 use std::path::Path;
 use rapiddoc::pdf_source::{PdfSource, DEFAULT_DPI};
@@ -84,6 +84,63 @@ impl PdfDocument {
 
     pub fn scale(&self) -> f64 {
         self.scale.get()
+    }
+
+    /// Extract born-digital PDF formula glyph primitives and 24x24 ink bitmaps
+    /// for pixel-space formula bboxes on one page.
+    pub fn formula_regions(
+        &self,
+        index: usize,
+        pixel_bboxes_json: &str,
+        img_w: f64,
+        img_h: f64,
+        allow_fallback: bool,
+    ) -> Result<JsValue, JsValue> {
+        use js_sys::{Object, Reflect, Uint8Array, JSON};
+        self.method(index).map_err(|e| JsValue::from_str(&e))?;
+        let pixel_bboxes: Vec<[f64; 4]> = serde_json::from_str(pixel_bboxes_json)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        let extracted = pdf_result(|| {
+            formula_primitives::extract_page_regions_from_pixels(
+                Path::new(""),
+                self.data.bytes(),
+                index,
+                &pixel_bboxes,
+                img_w,
+                img_h,
+                self.scale.get(),
+                allow_fallback,
+                1.5,
+                24,
+                None,
+                &Limits::pdf_host(),
+            )
+        })
+        .map_err(|e| JsValue::from_str(&e))?;
+
+        let mut all_bmps = Vec::new();
+        let mut region_meta = Vec::with_capacity(extracted.regions.len());
+        for region in extracted.regions {
+            let bmp_offset = all_bmps.len();
+            let bmp_len = region.bmps.len();
+            all_bmps.extend_from_slice(&region.bmps);
+            region_meta.push(json!({
+                "nodes": region.nodes,
+                "bmp_offset": bmp_offset,
+                "bmp_len": bmp_len,
+                "bmp_size": region.bmp_size,
+                "skip_reason": region.skip_reason,
+            }));
+        }
+        let meta = json!({
+            "born_digital": extracted.born_digital,
+            "gate_reason": extracted.gate_reason,
+            "regions": region_meta,
+        });
+        let out = Object::new();
+        Reflect::set(&out, &"meta".into(), &JSON::parse(&meta.to_string())?)?;
+        Reflect::set(&out, &"bmps".into(), &Uint8Array::from(all_bmps.as_slice()))?;
+        Ok(out.into())
     }
 
     pub fn indices(&self, lane: usize, lanes: usize) -> Result<Vec<u32>, String> {

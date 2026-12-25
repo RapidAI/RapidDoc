@@ -153,6 +153,7 @@ pub struct Model {
     ctc_alphabet: Option<std::sync::Arc<Vec<String>>>,
     formula_decoder: Option<formula::Decoder>,
     rapidformula: Option<formula::rapidformula::Native>,
+    pdf_formula: Option<formula::pdf_formula::PdfFormulaMeta>,
     graph_decoder: Option<Session>,
     // Fields drop in declaration order: Session must release its allocations
     // before the final arena lease unregisters the environment allocator.
@@ -771,6 +772,7 @@ impl Model {
             ctc_alphabet: None,
             formula_decoder: None,
             rapidformula,
+            pdf_formula: None,
             graph_decoder,
             _shared_arena_lease: shared_arena_lease,
         })

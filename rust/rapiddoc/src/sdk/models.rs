@@ -118,7 +118,7 @@ impl ModelPlan {
         let allowed=[
             "model_type model_dir_or_path docvortex_mode docvortex_layout_diagnostics docvortex_min_text_coverage layout_shape_mode conf_thresh markdown_ignore_labels engine_type engine_cfg iou_thresh",
             "engine_type engine_cfg Det.engine_type Rec.engine_type Det.model_path Rec.model_path use_det_mode seal_enable onnx_ops custom_model crop_sampling EngineConfig.onnxruntime.intra_op_num_threads EngineConfig.onnxruntime.inter_op_num_threads EngineConfig.onnxruntime.use_cuda EngineConfig.onnxruntime.cuda_ep_cfg.device_id EngineConfig.onnxruntime.gpu_id Det.limit_side_len Det.limit_type Det.thresh Det.box_thresh Det.unclip_ratio Det.use_dilation Det.mean Det.std",
-            "model_type model_dir_or_path engine_type engine_cfg batch_num disabled_mode",
+            "model_type model_dir_or_path engine_type engine_cfg batch_num disabled_mode pdf_fastpath pdf_model_dir_or_path",
             "model_type model_dir_or_path engine_type engine_cfg unet.model_dir_or_path slanet_plus.model_dir_or_path table_transformer.model_dir_or_path cls.model_dir_or_path cls.model_type use_compare_table cls_conf_threshold enable_blank_cell_rec force_ocr lynxtsr_ocr_refine use_rule_table rule_table_engine rule_table_score_threshold fallback_model_type fallback_model_dir_or_path fallback_text_loss_threshold fallback_to_text use_word_box disabled_mode",
         ];
         for (config, keys) in [l, o, f, t].iter().zip(allowed) {
@@ -180,11 +180,15 @@ impl ModelPlan {
         ) {
             return Err(unsupported(format!("Unsupported layout model: {layout}")));
         }
+        bool_option(f, "pdf_fastpath", Some(true))?;
         let formula = text(f, "model_type", "rapid_formula_m");
         if !matches!(
             formula,
-            "pp_formulanet_plus_s" | "pp_formulanet_plus_m" | "pp_formulanet_plus_l"
+            "pp_formulanet_plus_s"
+                | "pp_formulanet_plus_m"
+                | "pp_formulanet_plus_l"
                 | "rapid_formula_m"
+                | "rapid_formula_pdf"
         ) {
             return Err(unsupported(format!("Unsupported formula model: {formula}")));
         }
@@ -251,6 +255,7 @@ impl ModelPlan {
             ("seal_detector", "seal_det", o),
             ("seal_recognizer", "rec", o),
             ("formula_model", "formula", f),
+            ("formula_pdf_model", "formula_pdf", f),
             ("orientation", "orientation", t),
             (
                 "table_model",
@@ -278,10 +283,28 @@ impl ModelPlan {
             if formula == "rapid_formula_m" && m.device == "dml" {
                 m.device = "cpu".into();
             }
-            m.path = option_path(f, "model_dir_or_path");
-            if f.get("model_type").is_some_and(Value::is_string) {
-                m.model_id = formula.into();
+            if formula == "rapid_formula_pdf" {
+                m.model_id = "rapid_formula_m".into();
+                m.path = None;
+            } else {
+                m.path = option_path(f, "model_dir_or_path");
+                if f.get("model_type").is_some_and(Value::is_string) {
+                    m.model_id = formula.into();
+                }
             }
+            let mp = models.get_mut("formula_pdf_model").unwrap();
+            mp.model_id = "rapid_formula_pdf".into();
+            mp.optimize = false;
+            if matches!(mp.device.as_str(), "dml" | "webgpu") {
+                mp.device = "cpu".into();
+            }
+            mp.path = option_path(f, "pdf_model_dir_or_path").or_else(|| {
+                if formula == "rapid_formula_pdf" {
+                    option_path(f, "model_dir_or_path")
+                } else {
+                    None
+                }
+            });
             models.get_mut("detector").unwrap().path = option_path(o, "Det.model_path");
             models.get_mut("recognizer").unwrap().path = option_path(o, "Rec.model_path");
             models.get_mut("classifier").unwrap().path = option_path(t, "cls.model_dir_or_path");
@@ -370,7 +393,12 @@ impl ModelPlan {
             roles.push("layout_model");
         }
         if r.formula_enabled {
-            roles.push("formula_model");
+            if !r.formula_pdf_only {
+                roles.push("formula_model");
+            }
+            if r.formula_pdf_fastpath {
+                roles.push("formula_pdf_model");
+            }
         }
         if r.table_enabled {
             roles.push("orientation");
@@ -413,7 +441,9 @@ fn selection(c: &Config, config: &Value, name: &str, role: &str) -> Result<Model
         name,
         "detector" | "recognizer" | "seal_detector" | "seal_recognizer"
     );
-    let default_threads = if name == "layout_model" || name == "formula_model" || ocr {
+    let default_threads = if matches!(name, "layout_model" | "formula_model" | "formula_pdf_model")
+        || ocr
+    {
         -1
     } else {
         4

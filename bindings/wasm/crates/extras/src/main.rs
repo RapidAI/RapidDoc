@@ -67,6 +67,9 @@ struct Page {
     first: Vec<f32>,
     second: Vec<f32>,
     ids: Vec<i64>,
+    pdf_nodes: Vec<pdf_formula::PdfFormulaNode>,
+    pdf_n_slots: usize,
+    pdf_seq_len: usize,
     json: Vec<u8>,
 }
 thread_local! {static PAGE:RefCell<Page>=RefCell::default();}
@@ -98,6 +101,60 @@ fn reply(f: impl FnOnce(&mut Page) -> Result<Value, Error>) -> usize {
 #[no_mangle]
 pub extern "C" fn prepare(kind: u32) -> usize {
     reply(|p| {
+        if kind == 4 {
+            let meta_str =
+                std::str::from_utf8(&p.keys).map_err(|e| error(ErrorCode::InvalidInput, e))?;
+            let req: Value =
+                serde_json::from_str(meta_str).map_err(|e| error(ErrorCode::InvalidInput, e))?;
+            let nodes: Vec<pdf_formula::PdfFormulaNode> =
+                serde_json::from_value(req["nodes"].clone())
+                    .map_err(|e| error(ErrorCode::InvalidInput, e))?;
+            if nodes.is_empty()
+                || !nodes.iter().any(|nd| !nd.is_rule)
+                || nodes.len() > pdf_formula::DEFAULT_MAX_NODES
+            {
+                let reason = if nodes.is_empty() {
+                    "no_glyphs"
+                } else if !nodes.iter().any(|nd| !nd.is_rule) {
+                    "rules_only"
+                } else {
+                    "too_long"
+                };
+                return Ok(json!({"skip": true, "reason": reason}));
+            }
+            let config_str = req["config_json"]
+                .as_str()
+                .ok_or_else(|| error(ErrorCode::InvalidInput, "Missing config_json"))?;
+            let vocab_str = req["vocab_json"]
+                .as_str()
+                .ok_or_else(|| error(ErrorCode::InvalidInput, "Missing vocab_json"))?;
+            let meta = pdf_formula::PdfFormulaMeta::from_json_strings(config_str, vocab_str)?;
+            let feats = pdf_formula::build_sequence_tensors(
+                &nodes,
+                &p.png,
+                &meta.vocab,
+                meta.n_slots,
+                meta.n_char_vocab,
+                meta.bmp_size,
+            );
+            p.pdf_nodes = nodes;
+            p.pdf_n_slots = meta.n_slots;
+            p.pdf_seq_len = feats.seq_len;
+            p.ids = feats.char_ids;
+            p.input = feats.node_feats;
+            p.first = feats.glyph_bmps;
+            p.second = feats.pair_feats;
+            return Ok(json!({
+                "skip": false,
+                "seq_len": feats.seq_len,
+                "n_slots": meta.n_slots,
+                "bmp_size": feats.bmp_size,
+                "char_ids": {"address": p.ids.as_ptr() as usize, "size": p.ids.len()},
+                "node_feats": {"address": p.input.as_ptr() as usize, "size": p.input.len()},
+                "glyph_bmps": {"address": p.first.as_ptr() as usize, "size": p.first.len()},
+                "pair_feats": {"address": p.second.as_ptr() as usize, "size": p.second.len()},
+            }));
+        }
         let (shape, values) = if kind == 3 {
             let v = formula_preprocess::from_png(&p.png, 384, 384)?;
             (v.shape, v.values)
@@ -140,6 +197,59 @@ pub extern "C" fn decode(kind: u32, a: usize, b: usize) -> usize {
             0 => json!(orientation_output(dict, tensor(vec![1, 4], first))?),
             1 => return p.table.decode(&first, &p.second, dict),
             2 => json!(seal::polygons(&first, a, b, w, h)?),
+            4 => {
+                let info: Value =
+                    serde_json::from_str(dict).map_err(|e| error(ErrorCode::InvalidInput, e))?;
+                let slice = |name: &str| -> Result<(&[f32], usize), Error> {
+                    let entry = &info[name];
+                    let off = entry["offset"].as_u64().ok_or_else(|| {
+                        error(ErrorCode::InvalidInput, format!("Missing offset for {name}"))
+                    })? as usize;
+                    let len = entry["len"].as_u64().ok_or_else(|| {
+                        error(ErrorCode::InvalidInput, format!("Missing len for {name}"))
+                    })? as usize;
+                    let last = entry["last"].as_u64().ok_or_else(|| {
+                        error(ErrorCode::InvalidInput, format!("Missing last for {name}"))
+                    })? as usize;
+                    let end = off.checked_add(len).ok_or_else(|| {
+                        error(ErrorCode::InvalidInput, "Logit offset overflow")
+                    })?;
+                    if end > first.len() {
+                        return Err(error(ErrorCode::InvalidInput, "Logit slice out of bounds"));
+                    }
+                    Ok((&first[off..end], last))
+                };
+                let (arc_l, _) = slice("arc_logits")?;
+                let (rel_l, n_rels) = slice("rel_logits")?;
+                let (kind_l, n_kinds) = slice("kind_logits")?;
+                let (fcmd_l, n_fcmds) = slice("font_cmd_logits")?;
+                let (env_l, n_envs) = slice("env_logits")?;
+                let (sym_l, n_syms) = slice("sym_logits")?;
+                let (slot_l, n_slot_cls) = slice("slot_use_logits")?;
+                let min_conf = info["min_conf"]
+                    .as_f64()
+                    .unwrap_or(pdf_formula::DEFAULT_MIN_CONF);
+                let pred = pdf_formula::decode_pdf_formula_logits(
+                    &p.pdf_nodes,
+                    p.pdf_n_slots,
+                    p.pdf_seq_len,
+                    arc_l,
+                    rel_l,
+                    n_rels,
+                    kind_l,
+                    n_kinds,
+                    fcmd_l,
+                    n_fcmds,
+                    env_l,
+                    n_envs,
+                    sym_l,
+                    n_syms,
+                    slot_l,
+                    n_slot_cls,
+                    min_conf,
+                );
+                json!(pred)
+            }
             _ => {
                 let ids = p
                     .ids

@@ -370,7 +370,9 @@ fn device_selection_is_shared_across_model_roles() {
         let config = RapidDocConfig { device: requested.into(), ..Default::default() };
         let plan = config.model_plan().unwrap();
         for model in plan.models.values() {
-            let device = if model.role == "formula" && expected == "dml" {
+            let device = if (model.role == "formula" && expected == "dml")
+                || (model.role == "formula_pdf" && matches!(expected, "dml" | "webgpu"))
+            {
                 "cpu"
             } else {
                 expected
@@ -432,4 +434,187 @@ fn stage_scheduling_and_dml_are_model_specific() {
     assert!(!cfg.request(&opts, &plan).unwrap().pipeline_parallel);
     cfg.max_workers = 0;
     assert!(cfg.model_plan().is_err());
+}
+
+#[test]
+fn rapid_formula_pdf_fastpath_and_pure_mode_plan() {
+    use std::path::Path;
+
+    let opts = ParseOptions::default();
+
+    // 1. Default hybrid mode: both formula_model and formula_pdf_model enabled.
+    let cfg = RapidDocConfig::default();
+    let plan = cfg.model_plan().unwrap();
+    let req = cfg.request(&opts, &plan).unwrap();
+    assert!(req.formula_pdf_fastpath);
+    assert!(!req.formula_pdf_only);
+    assert_eq!(plan.models["formula_pdf_model"].model_id, "rapid_formula_pdf");
+    assert_eq!(plan.models["formula_model"].model_id, "formula");
+    let roles = plan.warmup_roles(&req);
+    assert!(roles.contains(&"formula_model"));
+    assert!(roles.contains(&"formula_pdf_model"));
+
+    // 2. Pure visual mode (pdf_fastpath = false): skips formula_pdf_model.
+    let mut vis = RapidDocConfig::default().formula_model("pp_formulanet_plus_m");
+    vis.formula_config["pdf_fastpath"] = json!(false);
+    let plan = vis.model_plan().unwrap();
+    let req = vis.request(&opts, &plan).unwrap();
+    assert!(!req.formula_pdf_fastpath);
+    assert!(!req.formula_pdf_only);
+    let roles = plan.warmup_roles(&req);
+    assert!(roles.contains(&"formula_model"));
+    assert!(!roles.contains(&"formula_pdf_model"));
+
+    // 3. Pure RapidFormula-PDF lightweight mode: skips visual formula_model.
+    let mut pure = RapidDocConfig { device: "dml".into(), ..Default::default() }
+        .formula_model("rapid_formula_pdf");
+    pure.formula_config["model_dir_or_path"] = json!("custom/rapid_formula_pdf.onnx");
+    let plan = pure.model_plan().unwrap();
+    let req = pure.request(&opts, &plan).unwrap();
+    assert!(req.formula_pdf_fastpath);
+    assert!(req.formula_pdf_only);
+    assert_eq!(plan.models["formula_pdf_model"].device, "cpu");
+    assert_eq!(
+        plan.models["formula_pdf_model"].path.as_deref(),
+        Some(Path::new("custom/rapid_formula_pdf.onnx"))
+    );
+    let roles = plan.warmup_roles(&req);
+    assert!(roles.contains(&"formula_pdf_model"));
+    assert!(!roles.contains(&"formula_model"));
+
+    // 4. Custom pdf_model_dir_or_path override in hybrid mode.
+    let mut custom = RapidDocConfig::default();
+    custom.formula_config["pdf_model_dir_or_path"] = json!("alt/pdf.onnx");
+    let plan = custom.model_plan().unwrap();
+    assert_eq!(
+        plan.models["formula_pdf_model"].path.as_deref(),
+        Some(Path::new("alt/pdf.onnx"))
+    );
+    assert!(plan.models["formula_model"].path.is_none());
+}
+
+#[test]
+#[ignore = "Requires local rapid_formula_pdf.onnx, PDFium, and ORT runtimes"]
+fn rapid_formula_pdf_real_pdfs_parity() {
+    use rapiddoc_core::Limits;
+    use rapiddoc_inference::formula::pdf_formula::{
+        PdfFormulaNode, DEFAULT_MAX_NODES, DEFAULT_MIN_CONF, DEFAULT_PAD_PT,
+    };
+    use rapiddoc_inference::model_store::Catalog;
+    use rapiddoc_inference::{Device, Model};
+    use rapiddoc_pdf::formula_primitives::extract_page_regions;
+    use std::path::PathBuf;
+
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let pdfium = PathBuf::from(
+        std::env::var("RAPIDDOC_PDFIUM_LIBRARY").expect("RAPIDDOC_PDFIUM_LIBRARY"),
+    );
+    let ort = PathBuf::from(
+        std::env::var("RAPIDDOC_ORT_LIBRARY").expect("RAPIDDOC_ORT_LIBRARY"),
+    );
+    let model_path = PathBuf::from(
+        std::env::var("RAPID_FORMULA_PDF_MODEL").expect("RAPID_FORMULA_PDF_MODEL"),
+    );
+    let catalog = Catalog::bundled().unwrap();
+    let (_, entry) = catalog.model("rapid_formula_pdf").unwrap();
+    let mut model = Model::load(
+        &ort,
+        &model_path,
+        &entry.sha256,
+        Device::Cpu,
+        4,
+        isize::MAX as usize / 4,
+    )
+    .unwrap();
+
+    // 1. Dual-layer OCR / scan gate on demo/pdfs/05.pdf (page 0)
+    let scan_bytes = std::fs::read(root.join("demo/pdfs/05.pdf")).unwrap();
+    let scan_res = extract_page_regions(
+        &pdfium,
+        &scan_bytes,
+        0,
+        &[[0.0, 0.0, 400.0, 400.0]],
+        true,
+        DEFAULT_PAD_PT,
+        24,
+        None,
+        &Limits::default(),
+    )
+    .unwrap();
+    println!("05.pdf gate: born_digital={} reason={}", scan_res.born_digital, scan_res.gate_reason);
+    assert!(!scan_res.born_digital);
+
+    // 2. Real formula regions across 示例1-论文模板.pdf (p5 MathType), demo1.pdf (p2), and demo2.pdf (p1)
+    let cases: &[(&str, usize, &[[f64; 4]])] = &[
+        (
+            "demo/pdfs/示例1-论文模板.pdf",
+            5,
+            &[
+                // MathType eq (2.1): sum_{i=1}^{+\infty} 1/n^2 = pi^2/6
+                [255.0, 392.0, 345.0, 445.0],
+                // MathType eq (2.2): 1/sqrt(2pi) \int_R e^{-x^2/2} = 1
+                [245.0, 470.0, 360.0, 525.0],
+            ],
+        ),
+        (
+            "demo/pdfs/demo1.pdf",
+            2,
+            &[
+                // Q_% = a + b(\Delta P) + Y / (1 + exp((T - T_half) / S))
+                [270.0, 405.0, 460.0, 455.0],
+            ],
+        ),
+        (
+            "demo/pdfs/demo2.pdf",
+            1,
+            &[
+                // IEEE paper eq (1)
+                [360.0, 385.0, 560.0, 420.0],
+            ],
+        ),
+    ];
+
+    for &(rel_path, page_idx, bboxes) in cases {
+        let bytes = std::fs::read(root.join(rel_path)).unwrap();
+        let extracted = extract_page_regions(
+            &pdfium,
+            &bytes,
+            page_idx,
+            bboxes,
+            false,
+            DEFAULT_PAD_PT,
+            24,
+            None,
+            &Limits::default(),
+        )
+        .unwrap();
+        assert!(extracted.born_digital, "{rel_path} p{page_idx} must be born-digital");
+        for (i, region) in extracted.regions.iter().enumerate() {
+            assert!(
+                region.skip_reason.is_none(),
+                "{rel_path} p{page_idx} r{i} skipped: {:?}",
+                region.skip_reason
+            );
+            let nodes: Vec<PdfFormulaNode> = region
+                .nodes
+                .iter()
+                .map(|nd| PdfFormulaNode {
+                    ch: nd.ch.clone(),
+                    font: nd.font.clone(),
+                    size: nd.size,
+                    flags: nd.flags,
+                    bbox: nd.bbox,
+                    is_rule: nd.is_rule,
+                })
+                .collect();
+            let pred = model
+                .recognize_pdf_formula(&nodes, &region.bmps, region.bmp_size, DEFAULT_MIN_CONF, DEFAULT_MAX_NODES)
+                .unwrap();
+            println!(
+                "RUST_PARITY|{}|p{}|r{}|nodes={}|ok={}|min={:.4}|latex={}",
+                rel_path, page_idx, i, nodes.len(), pred.ok, pred.min_conf, pred.latex
+            );
+            assert!(pred.ok, "{rel_path} p{page_idx} r{i} failed: {:?}", pred);
+        }
+    }
 }

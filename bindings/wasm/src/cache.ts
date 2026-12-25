@@ -1,4 +1,4 @@
-export type ImageTask = "orientation" | "table" | "seal" | "formula";
+export type ImageTask = "orientation" | "table" | "seal" | "formula" | "formula_pdf";
 export type Role = "det" | "rec";
 export type Progress = {
   provider?: "wasm" | "webgpu" | "webgpu+wasm";

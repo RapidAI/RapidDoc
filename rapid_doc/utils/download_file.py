@@ -28,6 +28,7 @@ class DownloadFileInput:
 SHARED_MODELS = [
     *(Path(entry["model_dir_or_path"]).name for entry in defaults().values()),
     "rapid_formula_m.onnx",
+    "rapid_formula_pdf.onnx",
     "lynxtsr/lynxtsr_eyes_splitter.onnx",
     "lynxtsr/lynxtsr_head.onnx",
 ]

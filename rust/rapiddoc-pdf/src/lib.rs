@@ -61,6 +61,7 @@ pub mod drawing;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fonts;
 pub mod form_structure;
+pub mod formula_primitives;
 pub mod image_infos;
 pub mod legacy_chars;
 mod unicode_fallback;

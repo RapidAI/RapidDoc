@@ -15,6 +15,7 @@ from ...utils.pdf_image_tools import load_images_from_pdf, get_ori_image
 from ...utils.model_utils import get_vram, clean_batch_memory
 from ...utils.pdf_text_tool import PdfGlyphResolver, get_page
 from ...model.docvortex_adapter import analyze_docvortex_layout, get_docvortex_mode, use_docvortex_table_rules
+from ...model.formula.rapid_formula_pdf import use_pdf_formula_fastpath
 from ...utils import PyPDFium2Parser
 from ...utils.pdfium_guard import close_pdfium_child, close_pdfium_document
 
@@ -93,7 +94,7 @@ def custom_model_init(
 
 @synchronized(pdf_preparation)
 def _prepare_pages(pdf_bytes_list_all, lang_list, parse_method, layout_config, table_config,
-                   start_page_id, end_page_id, pdf_pages_batch):
+                   start_page_id, end_page_id, pdf_pages_batch, formula_config=None, formula_enable=True):
     """Materialize one window before allowing another document to enter PDFium."""
     file_end_list = []
     if pdf_pages_batch:
@@ -132,6 +133,7 @@ def _prepare_pages(pdf_bytes_list_all, lang_list, parse_method, layout_config, t
     ocr_enabled_list = []
     use_docvortex_layout = get_docvortex_mode(layout_config) != "off"
     use_docvortex_table = use_docvortex_table_rules(table_config)
+    use_pdf_formula = bool(formula_enable) and use_pdf_formula_fastpath(formula_config)
     for pdf_idx, pdf_bytes in enumerate(pdf_bytes_list):
         strategies = page_strategies_list[pdf_idx] if page_strategies_list else None
         _ocr_enable = False
@@ -198,7 +200,7 @@ def _prepare_pages(pdf_bytes_list_all, lang_list, parse_method, layout_config, t
                         page_dict['_docvortex_layout'] = native_blocks
                         page_dict['_docvortex_ocr'] = use_ocr
                         page_dict['_source_page_index'] = page_index
-                    if use_docvortex_table and not use_ocr and page_dict['blocks']:
+                    if (use_docvortex_table or use_pdf_formula) and not use_ocr and page_dict['blocks']:
                         page_dict['_source_pdf_bytes'] = pdf_bytes
                         page_dict.setdefault('_source_page_index', page_index)
                     if not use_ocr and page_dict['blocks'] and (
@@ -258,6 +260,7 @@ def doc_analyze(
      ocr_enabled_list, file_end_list) = _prepare_pages(
         pdf_bytes_list_all, lang_list, parse_method, layout_config, table_config,
         start_page_id, end_page_id, pdf_pages_batch,
+        formula_config=formula_config, formula_enable=formula_enable,
     )
     batch_size = int(os.environ.get("MINERU_MIN_BATCH_INFERENCE_SIZE", 384))
     total = len(images_with_extra_info)

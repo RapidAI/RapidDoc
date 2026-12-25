@@ -176,12 +176,19 @@ impl Config {
             });
         }
         let formula_enabled = options.formula_enable.unwrap_or(self.formula_enable);
+        let formula_model_type = f["model_type"].as_str().unwrap_or("rapid_formula_m");
+        let formula_pdf_only = formula_model_type == "rapid_formula_pdf";
+        let formula_pdf_fastpath = formula_pdf_only
+            || f.get("pdf_fastpath").and_then(Value::as_bool).unwrap_or(true);
         let formula_batch = if let Some(n) = f.get("batch_num") {
             n.clone()
-        } else if formula_enabled && plan.models.get("formula_model").is_some_and(|m| {
-            matches!(m.model_id.as_str(), "formula" | "rapid_formula_m")
-                && (m.device == "cuda" || (cfg!(feature = "cuda") && m.device == "auto"))
-        }) {
+        } else if formula_enabled
+            && !formula_pdf_only
+            && plan.models.get("formula_model").is_some_and(|m| {
+                matches!(m.model_id.as_str(), "formula" | "rapid_formula_m")
+                    && (m.device == "cuda" || (cfg!(feature = "cuda") && m.device == "auto"))
+            })
+        {
             json!(rapiddoc_inference::formula::rapidformula::cuda_batch_width()?)
         } else {
             json!(1)
@@ -220,6 +227,8 @@ impl Config {
         // A single serde boundary validates numeric and boolean fields for every
         // host. No host-specific default table or model alias implementation.
         request["dpi"] = json!(crate::pdf_source::DEFAULT_DPI);
+        request["formula_pdf_fastpath"] = json!(formula_pdf_fastpath);
+        request["formula_pdf_only"] = json!(formula_pdf_only);
         serde_json::from_value(request).map_err(|e| invalid(e.to_string()))
     }
 }

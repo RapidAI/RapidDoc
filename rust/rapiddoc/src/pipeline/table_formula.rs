@@ -154,6 +154,7 @@ impl Engine {
             let label = &probe.1;
             if matches!(label.as_str(), "90" | "270") {
                 for source in sources {
+                    page.formula_rotated.insert(source.clone());
                     if let Some((_, original)) = page.formula_numbers.get_mut(&source) {
                         let rotated = rotate_pixels(
                             Rgb {

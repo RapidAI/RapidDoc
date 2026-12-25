@@ -24,6 +24,7 @@ from .model_list import AtomicModel
 from ..utils.utils import remove_layout_in_ori_images, filter_overlap_boxes, _expand_formula_crop_res
 from ..._vendor.docvortex_core.foundation._text import build_tagged_formula_content
 from ...model.custom import CustomBaseModel
+from ...model.formula.rapid_formula_pdf import use_pdf_formula_fastpath
 from ...model.formula.rapid_formula_self.model_handler.pp_formulanet_plus.main import _has_repetitive_output
 from ...model.layout.rapid_layout_self import ModelType
 from ...model.table.rapid_table_self.utils.typings import ModelType as TableModelType
@@ -202,7 +203,7 @@ class BatchAnalyze:
         # 5. 表格识别
         if self.table_enable:
             self._run_table_recognition(atom_model_manager, table_res_all_page, pdf_dict_list, scale_list)
-        if not self.table_enable or not self.formula_enable:
+        if not self.table_enable or not self.formula_enable or self._is_pdf_only_formula():
             self._recover_disabled_regions(ocr_res_all_page, pdf_dict_list, scale_list, atom_model_manager)
         scanned_pages, image_ocr = recover_layout_text(
             ocr_res_all_page, pdf_dict_list, scale_list, atom_model_manager, self.ocr_config,
@@ -289,7 +290,7 @@ class BatchAnalyze:
         )
         
         for index, np_img in enumerate(np_images):
-            _, _, ocr_enable, _lang, pdf_page = images_with_extra_info[index]
+            _, page_scale, ocr_enable, _lang, pdf_page = images_with_extra_info[index]
             layout_res = images_layout_res[index]
             
             ocr_res_list, table_res_list, formula_res_list = get_res_list_from_layout_res(layout_res, np_img)
@@ -355,6 +356,11 @@ class BatchAnalyze:
             if (not ocr_enable
                     and any(f.get('native_display_formula') for f in formula_res_list)):
                 numbers = native_formula_numbers(pdf_page, np_img.shape)
+            use_pdf_formula = use_pdf_formula_fastpath(self.formula_config)
+            page_rotated = bool(
+                pdf_page.get('rotate_label') in ("90", "180", "270")
+                or pdf_page.get('_layout_quarter_turns')
+            )
             for formula_res in formula_res_list:
                 formula_crop_res = _expand_formula_crop_res(
                     formula_res, layout_res, np_img.shape, self.formula_bbox_expand_px
@@ -367,6 +373,14 @@ class BatchAnalyze:
                     'formula_img': formula_img,
                     'page_idx': index,
                 }
+                if use_pdf_formula:
+                    entry.update(
+                        pdf_page=pdf_page,
+                        scale=page_scale,
+                        page_image_shape=np_img.shape[:2],
+                        ocr_enable=ocr_enable,
+                        rotated=page_rotated,
+                    )
                 if (formula_res['category_id'] == CategoryId.InlineEquation
                         and self.model.layout_model.model_type == ModelType.PP_DOCLAYOUTV4):
                     entry['inline_retry_context'] = (np_img, layout_res)
@@ -381,11 +395,36 @@ class BatchAnalyze:
 
         return ocr_res_all_page, table_res_all_page, formula_res_all_page
 
+    def _is_pdf_only_formula(self) -> bool:
+        return (
+            self.formula_enable
+            and getattr(self.model.formula_model, "pdf_engine", None) is not None
+            and getattr(self.model.formula_model, "latex_engine", None) is None
+        )
+
+    def _strip_unresolved_pdf_only_inline_formulas(self, pages):
+        """Drop unresolved inline formulas in pure RapidFormula-PDF mode so body text/OCR reads them."""
+        for page in pages:
+            layout = page.get("layout_res") or []
+            unresolved = {
+                id(item)
+                for item in layout
+                if item.get("category_id") == CategoryId.InlineEquation
+                and not (item.get("latex") or "").strip()
+            }
+            if not unresolved:
+                continue
+            page["layout_res"][:] = [item for item in layout if id(item) not in unresolved]
+            mf = page.get("single_page_mfdetrec_res")
+            if isinstance(mf, list):
+                mf[:] = [item for item in mf if id(item) not in unresolved]
+
     def _recover_disabled_regions(self, pages, pdfs, scales, manager):
         modes = {}
+        pdf_only = self._is_pdf_only_formula()
         if not self.table_enable:
             modes[CategoryId.TableBody] = self.table_config.get("disabled_mode", "text")
-        if not self.formula_enable:
+        if not self.formula_enable or pdf_only:
             for category in (CategoryId.InterlineEquation_Layout, CategoryId.InterlineEquation_YOLO):
                 modes[category] = self.formula_config.get("disabled_mode", "text")
 
@@ -393,7 +432,15 @@ class BatchAnalyze:
         pending = []
         for page, pdf, scale in zip(pages, pdfs, scales):
             native = not page["ocr_enable"] and self.use_det_mode != "ocr"
-            for region in disabled_region_text(page["layout_res"], modes, pdf, scale, native):
+            for region in disabled_region_text(
+                page["layout_res"],
+                modes,
+                pdf,
+                scale,
+                native,
+                skip_recognized=pdf_only,
+                skip_inside_tables=pdf_only and self.table_enable,
+            ):
                 pending.append(dict(page, ocr_enable=True, ocr_res_list=[region], layout_res=[],
                                     single_page_mfdetrec_res=[], checkbox_res=[]))
         if not pending:
@@ -415,6 +462,7 @@ class BatchAnalyze:
         # Inline retries can change a mask used by OCR. Only overlap independent
         # batches and join before table recognition reads the resulting LaTeX.
         if (parallel and self.formula_enable and formulas and len(pages) > 1
+                and not self._is_pdf_only_formula()
                 and not custom and not isinstance(self.model.formula_model, CustomBaseModel)
                 and not any("inline_retry_context" in item for item in formulas)):
             from concurrent.futures import ThreadPoolExecutor
@@ -427,6 +475,8 @@ class BatchAnalyze:
 
         if self.formula_enable:
             self._run_formula_recognition(formulas)
+            if self._is_pdf_only_formula():
+                self._strip_unresolved_pdf_only_inline_formulas(pages)
         if custom:
             self._run_custom_ocr(pages)
         else:
@@ -435,6 +485,28 @@ class BatchAnalyze:
     @synchronized(RLock())
     def _run_formula_recognition(self, formula_res_all_page: List[Dict]):
         """执行公式识别"""
+        if not formula_res_all_page:
+            return
+        if getattr(self.model.formula_model, "pdf_engine", None) is not None:
+            pdf_results = self.model.formula_model.predict_pdf_entries(formula_res_all_page)
+            remaining = []
+            handled = 0
+            for d, (latex, ok, _reason) in zip(formula_res_all_page, pdf_results):
+                if ok and latex:
+                    tag = d.get('formula_tag')
+                    if tag and r'\tag' not in latex:
+                        latex = build_tagged_formula_content(latex, tag) or latex
+                    d['formula_res']['latex'] = latex
+                    handled += 1
+                else:
+                    remaining.append(d)
+            logger.info(
+                f"RapidFormula-PDF handled {handled}/{len(formula_res_all_page)} formulas "
+                f"(visual fallback: {len(remaining)})"
+            )
+            if not remaining or getattr(self.model.formula_model, "latex_engine", None) is None:
+                return
+            formula_res_all_page = remaining
         formula_imgs = [d['formula_img'] for d in formula_res_all_page]
         if not formula_imgs:
             return

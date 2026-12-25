@@ -53,6 +53,7 @@
     "test:pages": "node tests/pages.mjs",
     "test:gpu-regions": "node tests/gpu-regions.mjs",
     "test:extras":"node tests/extras.mjs",
+    "test:formula-pdf": "node tests/formula-pdf.mjs",
     "test:layout": "node tests/layout.mjs",
     "test:export": "node tests/export.mjs",
     "build:release": "python build/browser.py --release && tsc --outDir target/release-site/dist",

@@ -879,11 +879,41 @@ fn disabled_region_fallback_preserves_order_and_escapes_text() {
 
 #[cfg(not(target_os = "emscripten"))]
 fn disabled_regions(dets: &mut [Value], request: &super::Request) -> Vec<(usize, Bounds)> {
+    let table_boxes: Vec<Bounds> = if request.formula_pdf_only && request.table_enabled {
+        dets.iter()
+            .filter(|d| d["category_id"].as_i64() == Some(5))
+            .filter_map(|d| region(d).map(|(b, ..)| b))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let inside_table = |det: &Value| {
+        if table_boxes.is_empty() {
+            return false;
+        }
+        let Some((b, ..)) = region(det) else {
+            return false;
+        };
+        let (cx, cy) = ((b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5);
+        table_boxes
+            .iter()
+            .any(|tb| tb[0] <= cx && cx <= tb[2] && tb[1] <= cy && cy <= tb[3])
+    };
+
     let mut targets = Vec::new();
     for (i, det) in dets.iter_mut().enumerate() {
+        let has_latex = det["latex"].as_str().is_some_and(|s| !s.trim().is_empty());
         let mode = match det["category_id"].as_i64() {
             Some(5) if !request.table_enabled => request.table_disabled_mode,
-            Some(8 | 14) if !request.formula_enabled => request.formula_disabled_mode,
+            Some(8 | 14)
+                if !request.formula_enabled
+                    || (request.formula_pdf_only && !has_latex && !inside_table(det)) =>
+            {
+                request.formula_disabled_mode
+            }
+            Some(13) if request.formula_pdf_only && !has_latex && !inside_table(det) => {
+                request.formula_disabled_mode
+            }
             _ => continue,
         };
         let fields = det.as_object_mut().unwrap();
@@ -926,6 +956,13 @@ fn store_region_text(det: &mut Value, lines: Vec<(Bounds, String)>) {
             det["text_fallback"] = json!(true);
         }
         Some(8 | 14) => det["fallback_text"] = json!(format_figure_text(lines)),
+        Some(13) => {
+            det["category_id"] = json!(15);
+            det["text"] = json!(format_figure_text(lines));
+            if let Some(fields) = det.as_object_mut() {
+                fields.remove("disabled_mode");
+            }
+        }
         _ => det["image_text"] = json!(format_figure_text(lines)),
     }
 }
@@ -944,6 +981,9 @@ impl super::Engine {
         let dets = page.plan["model"]["layout_dets"].as_array_mut().unwrap();
         let mut targets = disabled_regions(dets, request);
         if !body_ocr && !request.image_ocr && targets.is_empty() {
+            if request.formula_pdf_only {
+                dets.retain(|d| !(d["category_id"] == 13 && d["disabled_mode"].is_string()));
+            }
             return Ok(());
         }
         let width = page.image.width as f64;
@@ -1091,6 +1131,47 @@ impl super::Engine {
                 store_region_text(&mut dets[i], lines);
             }
         });
+        if request.formula_pdf_only {
+            dets.retain(|d| !(d["category_id"] == 13 && d["disabled_mode"].is_string()));
+        }
         Ok(())
     }
+}
+
+#[cfg(all(test, not(target_os = "emscripten")))]
+#[test]
+fn pdf_only_formula_disabled_mode_skips_recognized_and_table_formulas() {
+    use super::{DisabledMode, Request};
+    let rect = |x0: f64, y0: f64, x1: f64, y1: f64| json!([x0, y0, x1, y0, x1, y1, x0, y1]);
+    let mut dets = vec![
+        // 0: recognized display formula -> must NOT be touched
+        json!({"category_id": 14, "poly": rect(0., 0., 100., 40.), "latex": "x^{2}"}),
+        // 1: unresolved display formula -> must get disabled_mode and target
+        json!({"category_id": 14, "poly": rect(0., 50., 100., 90.)}),
+        // 2: table body containing formula 3
+        json!({"category_id": 5, "poly": rect(0., 100., 200., 200.)}),
+        // 3: unresolved display formula INSIDE enabled table -> must be skipped
+        json!({"category_id": 14, "poly": rect(20., 120., 120., 150.)}),
+        // 4: unresolved inline formula outside table -> recovered into text (cat 15)
+        json!({"category_id": 13, "poly": rect(0., 210., 60., 230.)}),
+    ];
+    let request = Request {
+        formula_enabled: true,
+        formula_pdf_only: true,
+        formula_disabled_mode: DisabledMode::Both,
+        table_enabled: true,
+        ..Request::default()
+    };
+    let targets = disabled_regions(&mut dets, &request);
+    assert_eq!(targets.len(), 2);
+    assert_eq!(targets[0].0, 1);
+    assert_eq!(targets[1].0, 4);
+    assert_eq!(dets[0]["latex"], "x^{2}");
+    assert!(dets[0]["disabled_mode"].is_null());
+    assert_eq!(dets[1]["disabled_mode"], "both");
+    assert!(dets[3]["disabled_mode"].is_null());
+    store_region_text(&mut dets[4], vec![([0., 210., 60., 230.], "E=mc2".into())]);
+    assert_eq!(dets[4]["category_id"], 15);
+    assert_eq!(dets[4]["text"], "E=mc2");
+    assert!(dets[4]["disabled_mode"].is_null());
 }
