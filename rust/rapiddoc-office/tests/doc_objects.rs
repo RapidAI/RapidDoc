@@ -124,10 +124,5 @@ fn real_visual_order_and_object_content_match_python() {
             .unwrap(),
     )
     .unwrap();
-    std::fs::write(
-        root().join("build/doc-objects-raw.json"),
-        serde_json::to_vec(&raw).unwrap(),
-    )
-    .unwrap();
     assert_eq!(serde_json::json!(actual), expected);
 }

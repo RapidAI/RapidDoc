@@ -57,8 +57,20 @@ fn original_xls_resource_binding_and_complete_page_order() {
             }
         } else {
             let delay = c["delay_hex"].as_str().map(bytes);
-            let actual =
-                officeart::bstore(&data, delay.as_deref(), &mut budget, &mut vec![]).unwrap();
+            let mut diagnostics = vec![];
+            let mut actual =
+                officeart::bstore(&data, delay.as_deref(), &mut budget, &mut diagnostics).unwrap();
+            if c["name"] == "declared 134217729" {
+                // The legacy fixture omitted the oversized BSE. Rust keeps its slot
+                // with a JPEG placeholder so the next image still has index 2.
+                let image = actual.remove(&1).expect("oversized BSE placeholder");
+                let source = rapiddoc_office::image::image_limit_placeholder().unwrap();
+                let jpeg = base64::decode(source.split_once(',').unwrap().1).unwrap();
+                assert_eq!(image.data.as_ref(), jpeg.as_slice());
+                assert_eq!((image.extension, image.content_type), ("jpg", "image/jpeg"));
+                assert!(image.render_size_emu.is_none());
+                assert!(diagnostics.iter().any(|d| d.starts_with("OFFICE_IMAGE_LIMIT:")));
+            }
             let actual=actual.iter().map(|(i,p)|(i.to_string(),json!({"data_hex":p.data.iter().map(|b|format!("{b:02x}")).collect::<String>(),"extension":p.extension,"content_type":p.content_type,"render_size_emu":p.render_size_emu}))).collect::<serde_json::Map<_,_>>();
             assert_eq!(json!(actual), c["images"], "{}", c["name"]);
         }

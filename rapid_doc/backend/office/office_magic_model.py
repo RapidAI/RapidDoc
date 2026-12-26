@@ -163,9 +163,15 @@ class MagicModel:
             else:
                 continue
 
-        self.image_blocks, not_include_image_blocks = fix_two_layer_blocks(self.image_blocks, BlockType.IMAGE)
-        self.table_blocks, not_include_table_blocks = fix_two_layer_blocks(self.table_blocks, BlockType.TABLE)
-        self.chart_blocks, not_include_chart_blocks = fix_two_layer_blocks(self.chart_blocks, BlockType.CHART)
+        self.image_blocks, not_include_image_blocks = fix_two_layer_blocks(
+            self.image_blocks, BlockType.IMAGE, ordered_blocks=blocks
+        )
+        self.table_blocks, not_include_table_blocks = fix_two_layer_blocks(
+            self.table_blocks, BlockType.TABLE, ordered_blocks=blocks
+        )
+        self.chart_blocks, not_include_chart_blocks = fix_two_layer_blocks(
+            self.chart_blocks, BlockType.CHART, ordered_blocks=blocks
+        )
 
         for block in not_include_image_blocks + not_include_table_blocks + not_include_chart_blocks:
             block["type"] = BlockType.TEXT
@@ -477,7 +483,7 @@ def code_content_clean(content):
     return ""
 
 
-def __tie_up_category_by_index(blocks, subject_block_type, object_block_type):
+def __tie_up_category_by_index(blocks, subject_block_type, object_block_type, *, ordered_blocks=None):
     """基于index的主客体关联包装函数"""
     # 定义获取主体和客体对象的函数
     def get_subjects():
@@ -506,12 +512,16 @@ def __tie_up_category_by_index(blocks, subject_block_type, object_block_type):
     return tie_up_category_by_index(
         get_subjects,
         get_objects,
+        object_block_type=object_block_type,
         include_bbox=False,
+        ordered_blocks=ordered_blocks,
     )
 
 
-def get_type_blocks(blocks, block_type: Literal["image", "table", "chart"]):
-    with_captions = __tie_up_category_by_index(blocks, f"{block_type}_body", f"{block_type}_caption")
+def get_type_blocks(blocks, block_type: Literal["image", "table", "chart"], *, ordered_blocks=None):
+    with_captions = __tie_up_category_by_index(
+        blocks, f"{block_type}_body", f"{block_type}_caption", ordered_blocks=ordered_blocks
+    )
     ret = []
     for v in with_captions:
         record = {
@@ -522,8 +532,8 @@ def get_type_blocks(blocks, block_type: Literal["image", "table", "chart"]):
     return ret
 
 
-def fix_two_layer_blocks(blocks, fix_type: Literal["image", "table", "chart"]):
-    need_fix_blocks = get_type_blocks(blocks, fix_type)
+def fix_two_layer_blocks(blocks, fix_type: Literal["image", "table", "chart"], *, ordered_blocks=None):
+    need_fix_blocks = get_type_blocks(blocks, fix_type, ordered_blocks=ordered_blocks)
     fixed_blocks = []
     not_include_blocks = []
     processed_indices = set()
@@ -591,121 +601,204 @@ def fix_two_layer_blocks(blocks, fix_type: Literal["image", "table", "chart"]):
     return fixed_blocks, not_include_blocks
 
 
+_ENGLISH_TABLE_CAPTION_PREFIX = re.compile(
+    r"^(?i:table|tab\.?)(?:\s*(?P<colon>[:：])|\s+(?:\d+[A-Z]?(?:[.\-]\d+[A-Z]?)*|"
+    r"[IVXLCDM]+(?:[.\-]\d+[A-Z]?)*|"
+    r"[A-Z](?:[.\-]?\d+[A-Z]?(?:[.\-]\d+[A-Z]?)*)?)(?=$|[\s:：.\-—]))"
+)
+
+
+def _is_table_caption_prefix(text: str) -> bool:
+    """识别带编号或分隔符的中英文表题，排除“表明”等正文开头。"""
+    text = text.strip()
+    return (
+        re.match(r"^表(?:\s*[\d一二三四五六七八九十百千IVXLCDM]+|\s+\S|[:：])", text) is not None
+        or _ENGLISH_TABLE_CAPTION_PREFIX.match(text) is not None
+    )
+
+
+def _is_likely_footnote_text(text: str) -> bool:
+    """识别注释、来源和常见脚注编号，避免将其当作表题或单位行。"""
+    return (
+        re.match(
+            r"^(?:(?:注|备注|附注|说明|资料来源|数据来源|信息来源|来源|notes?|(?:data\s+)?sources?)"
+            r"\s*[\d一二三四五六七八九十①-⑩]?\s*[:：.、)]"
+            r"|[*†‡※]|\(\d+\)|（\d+）|[①-⑩]|\d+[.、)])",
+            text.strip(),
+            re.IGNORECASE,
+        )
+        is not None
+    )
+
+
+def _is_table_unit_line(text: str) -> bool:
+    """仅将简短独立的单位说明作为表题附行。"""
+    text = text.strip()
+    return (
+        0 < len(text) <= 40
+        and "\n" not in text
+        and not text.endswith("。")
+        and not _is_likely_footnote_text(text)
+        and re.search(r"(?:(?:金额|货币|数量)?单位|units?)\s*[:：]", text, re.IGNORECASE) is not None
+    )
+
+
+def _is_no_bbox_table_title_text(text: str) -> bool:
+    """从无坐标的普通文本中排除表格引用、引导句和多句正文。"""
+    text = text.strip()
+    if not _is_table_caption_prefix(text) or "\n" in text or text.endswith((":", "：")) or "。" in text:
+        return False
+    prefix = _ENGLISH_TABLE_CAPTION_PREFIX.match(text)
+    if not prefix:
+        return True
+    rest = text[prefix.end():].lstrip()
+    if rest.startswith((":", "：", ".", "-", "—")):
+        rest = rest[1:].lstrip()
+    elif not prefix.group("colon") and re.match(r"[a-z]", rest):
+        return False
+    return re.search(r"[.!?]\s+[A-Z]", rest) is None
+
+
+def _office_block_plain_text(block: dict) -> str:
+    content = block.get("content", "")
+    if isinstance(content, list):
+        return inline_span_plain_text(content)
+    return content if isinstance(content, str) else ""
+
+
+def _is_no_bbox_table_title(block: dict) -> bool:
+    block_type = block.get("type")
+    return block_type in {"caption", "table_caption"} or (
+        block_type == "text" and _is_no_bbox_table_title_text(_office_block_plain_text(block))
+    )
+
+
+def _table_title_start_above(blocks: list[dict], table_pos: int) -> int | None:
+    """查找紧贴表格上方的标题起点，允许标题与表格之间有一行单位。"""
+    if table_pos == 0:
+        return None
+    above = blocks[table_pos - 1]
+    if _is_no_bbox_table_title(above):
+        title_pos = table_pos - 1
+    elif (
+        table_pos >= 2
+        and above.get("type") == "text"
+        and _is_table_unit_line(_office_block_plain_text(above))
+        and _is_no_bbox_table_title(blocks[table_pos - 2])
+    ):
+        title_pos = table_pos - 2
+    else:
+        return None
+    if (
+        blocks[title_pos].get("type") == "caption"
+        and title_pos > 0
+        and blocks[title_pos - 1].get("type") in {"image", "chart"}
+        and not _is_no_bbox_table_title_text(_office_block_plain_text(blocks[title_pos]))
+    ):
+        return None
+    return title_pos
+
+
+def _has_table_title_below(blocks: list[dict], table_pos: int) -> bool:
+    return table_pos + 1 < len(blocks) and _is_no_bbox_table_title(blocks[table_pos + 1])
+
+
+def _fallback_no_bbox_table_captions(blocks: list[dict]) -> None:
+    """按连续表格两端的标题和表前单位行确定整组表题方向并提升文本行。"""
+    table_positions = [pos for pos, block in enumerate(blocks) if block.get("type") == "table"]
+    if not table_positions:
+        return
+    starts = [_table_title_start_above(blocks, pos) for pos in table_positions]
+    first = 0
+    for last, table_pos in enumerate(table_positions):
+        if last + 1 < len(table_positions) and starts[last + 1] == table_pos + 1:
+            continue
+        has_unit = any(starts[i] == table_positions[i] - 2 for i in range(first, last + 1))
+        caption_below = starts[first] is None and not has_unit and _has_table_title_below(blocks, table_pos)
+        for i in range(first, last + 1):
+            pos = table_positions[i]
+            if caption_below:
+                target_range = range(pos + 1, min(pos + 2, len(blocks)))
+            elif starts[i] is not None:
+                target_range = range(starts[i], pos)
+            else:
+                continue
+            for idx in target_range:
+                if blocks[idx].get("type") in {"text", "caption"}:
+                    updated = blocks[idx].copy()
+                    updated["type"] = "table_caption"
+                    blocks[idx] = updated
+        first = last + 1
+
+
 def classify_caption_blocks(page_blocks: list) -> list:
     """
     对page_blocks中的caption块进行分类，将其分类为image_caption、table_caption或chart_caption。
-
-    规则：
-    1. 只有与type为table、image或chart相邻的caption可以作为caption
-    2. caption块与table、image或chart中相隔的块全部是caption的情况视为该caption块与母块相邻
-    3. caption的类型与他前置位相邻的母块type一致，如果没有前置位母块则检查是否有后置位母块
-    4. 没有相邻母块的caption需要变更type为text
-    5. 当一个block的type是table、image或chart时，其后续的第一个text块如果以特定前缀开头，则将其设置为相应的caption类型
-       - table后的text块以["表", "table"]开头（不区分大小写）-> table_caption
-       - image后的text块以["图", "fig"]开头（不区分大小写）-> image_caption
-       - chart后的text块以["图", "fig", "chart"]开头（不区分大小写）-> chart_caption
+    结合 DocVortex #5909 规则处理连续表格的上下表题方向与表前单位行提升。
     """
     if not page_blocks:
         return page_blocks
 
-    available_types = ["table", "image", "chart"]
+    blocks = list(page_blocks)
+    available_types = ("table", "image", "chart")
+    image_caption_prefixes = ("图", "fig")
+    chart_caption_prefixes = ("图", "fig", "chart")
+    n = len(blocks)
 
-    # 定义caption前缀匹配规则
-    table_caption_prefixes = ["表", "table"]
-    image_caption_prefixes = ["图", "fig"]
-    chart_caption_prefixes = ["图", "fig", "chart"]
-
-    # 第一步：处理table/image/chart后续的text块，将符合条件的text块标记为caption
-    preprocessed_blocks = []
-    n = len(page_blocks)
-
-    for i, block in enumerate(page_blocks):
+    # 第一步：连续表格推断表题在上/在下并提升表题和单位行；图片/图表按原有前缀规则处理后置文本。
+    _fallback_no_bbox_table_captions(blocks)
+    for i, block in enumerate(blocks):
         block_type = block.get("type")
-
-        # 检查是否是table或image块
-        if block_type in available_types:
-            preprocessed_blocks.append(block)
-
-            # 查找后续的第一个text块
-            if i + 1 < n:
-                next_block = page_blocks[i + 1]
-                next_block_type = next_block.get("type")
-
-                if next_block_type == "text":
-                    content = inline_span_plain_text(next_block.get("content", [])).strip().lower()
-
-                    # 根据当前块类型检查是否匹配caption前缀
-                    if block_type == "table":
-                        if any(content.startswith(prefix.lower()) for prefix in table_caption_prefixes):
-                            # 将text块标记为caption，后续会被处理为table_caption
-                            next_block = next_block.copy()
-                            next_block["type"] = "caption"
-                            page_blocks[i + 1] = next_block
-                    elif block_type == "image":
-                        if any(content.startswith(prefix.lower()) for prefix in image_caption_prefixes):
-                            # 将text块标记为caption，后续会被处理为image_caption
-                            next_block = next_block.copy()
-                            next_block["type"] = "caption"
-                            page_blocks[i + 1] = next_block
-                    elif block_type == "chart":
-                        if any(content.startswith(prefix.lower()) for prefix in chart_caption_prefixes):
-                            # 将text块标记为caption，后续会被处理为chart_caption
-                            next_block = next_block.copy()
-                            next_block["type"] = "caption"
-                            page_blocks[i + 1] = next_block
-        else:
-            preprocessed_blocks.append(block)
+        if block_type not in ("image", "chart") or i + 1 >= n:
+            continue
+        next_block = blocks[i + 1]
+        if next_block.get("type") != "text":
+            continue
+        content = _office_block_plain_text(next_block).strip().lower()
+        prefixes = image_caption_prefixes if block_type == "image" else chart_caption_prefixes
+        if any(content.startswith(prefix) for prefix in prefixes):
+            updated = next_block.copy()
+            updated["type"] = "caption"
+            blocks[i + 1] = updated
 
     # 第二步：处理caption块的分类
     result_blocks = []
 
-    for i, block in enumerate(page_blocks):
+    for i, block in enumerate(blocks):
         if block.get("type") != "caption":
             result_blocks.append(block)
             continue
 
-        # 查找前置位相邻的母块（table、image或chart）
-        # 向前查找，跳过连续的caption块
         prev_parent_type = None
         j = i - 1
         while j >= 0:
-            prev_block_type = page_blocks[j].get("type")
+            prev_block_type = blocks[j].get("type")
             if prev_block_type in available_types:
                 prev_parent_type = prev_block_type
                 break
             elif prev_block_type == "caption":
-                # 继续向前查找
                 j -= 1
             else:
-                # 遇到非caption且非table/image/chart的块，停止查找
                 break
 
-        # 查找后置位相邻的母块（table、image或chart）
-        # 向后查找，跳过连续的caption块
         next_parent_type = None
         k = i + 1
         while k < n:
-            next_block_type = page_blocks[k].get("type")
+            next_block_type = blocks[k].get("type")
             if next_block_type in available_types:
                 next_parent_type = next_block_type
                 break
             elif next_block_type == "caption":
-                # 继续向后查找
                 k += 1
             else:
-                # 遇到非caption且非table/image/chart的块，停止查找
                 break
 
-        # 根据规则确定caption类型
         new_block = block.copy()
         if prev_parent_type:
-            # 优先使用前置位母块的类型
             new_block["type"] = f"{prev_parent_type}_caption"
         elif next_parent_type:
-            # 没有前置位母块，使用后置位母块的类型
             new_block["type"] = f"{next_parent_type}_caption"
         else:
-            # 没有相邻母块，变更为text
             new_block["type"] = "text"
 
         result_blocks.append(new_block)

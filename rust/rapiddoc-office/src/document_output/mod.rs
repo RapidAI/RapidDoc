@@ -171,19 +171,181 @@ fn kind(k: Kind) -> &'static str {
         Kind::Chart => "chart",
     }
 }
+fn is_english_table_caption_prefix(text: &str) -> Option<(usize, bool)> {
+    use regex::Regex;
+    use std::sync::LazyLock;
+    static PREFIX_RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"^(?i:table|tab\.?)(?:\s*(?P<colon>[:：])|\s+(?:\d+[A-Z]?(?:[.\-]\d+[A-Z]?)*|[IVXLCDM]+(?:[.\-]\d+[A-Z]?)*|[A-Z](?:[.\-]?\d+[A-Z]?(?:[.\-]\d+[A-Z]?)*)?))",
+        )
+        .unwrap()
+    });
+    let caps = PREFIX_RE.captures(text)?;
+    let end = caps.get(0)?.end();
+    let has_colon = caps.name("colon").is_some();
+    if !has_colon {
+        if let Some(next_ch) = text[end..].chars().next() {
+            if !(next_ch.is_whitespace() || matches!(next_ch, ':' | '：' | '.' | '-' | '—')) {
+                return None;
+            }
+        }
+    }
+    Some((end, has_colon))
+}
+
+fn is_table_caption_prefix(text: &str) -> bool {
+    use regex::Regex;
+    use std::sync::LazyLock;
+    static ZH_RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^表(?:\s*[\d一二三四五六七八九十百千IVXLCDM]+|\s+\S|[:：])").unwrap()
+    });
+    let trimmed = text.trim();
+    ZH_RE.is_match(trimmed) || is_english_table_caption_prefix(trimmed).is_some()
+}
+
+fn is_likely_footnote_text(text: &str) -> bool {
+    use regex::Regex;
+    use std::sync::LazyLock;
+    static FOOTNOTE_RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)^(?:(?:注|备注|附注|说明|资料来源|数据来源|信息来源|来源|notes?|(?:data\s+)?sources?)\s*[\d一二三四五六七八九十①-⑩]?\s*[:：.、)]|[*†‡※]|\(\d+\)|（\d+）|[①-⑩]|\d+[.、)])",
+        )
+        .unwrap()
+    });
+    FOOTNOTE_RE.is_match(text.trim())
+}
+
+fn is_table_unit_line(text: &str) -> bool {
+    use regex::Regex;
+    use std::sync::LazyLock;
+    static UNIT_RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)(?:(?:金额|货币|数量)?单位|units?)\s*[:：]").unwrap());
+    let trimmed = text.trim();
+    let char_len = trimmed.chars().count();
+    char_len > 0
+        && char_len <= 40
+        && !trimmed.contains('\n')
+        && !trimmed.ends_with('。')
+        && !is_likely_footnote_text(trimmed)
+        && UNIT_RE.is_match(trimmed)
+}
+
+fn is_no_bbox_table_title_text(text: &str) -> bool {
+    use regex::Regex;
+    use std::sync::LazyLock;
+    static MULTI_SENTENCE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"[.!?]\s+[A-Z]").unwrap());
+    let trimmed = text.trim();
+    if !is_table_caption_prefix(trimmed)
+        || trimmed.contains('\n')
+        || trimmed.ends_with(':')
+        || trimmed.ends_with('：')
+        || trimmed.contains('。')
+    {
+        return false;
+    }
+    let Some((end, has_colon)) = is_english_table_caption_prefix(trimmed) else {
+        return true;
+    };
+    let mut rest = trimmed[end..].trim_start();
+    if let Some(first) = rest.chars().next() {
+        if matches!(first, ':' | '：' | '.' | '-' | '—') {
+            rest = rest[first.len_utf8()..].trim_start();
+        } else if !has_colon && first.is_ascii_lowercase() {
+            return false;
+        }
+    }
+    !MULTI_SENTENCE.is_match(rest)
+}
+
+fn is_no_bbox_table_title(kinds: &[String], source: &[body::Block], pos: usize) -> bool {
+    matches!(kinds[pos].as_str(), "caption" | "table_caption")
+        || (kinds[pos] == "text" && is_no_bbox_table_title_text(&plain(&source[pos].content)))
+}
+
+fn table_title_start_above(
+    kinds: &[String],
+    source: &[body::Block],
+    table_pos: usize,
+) -> Option<usize> {
+    if table_pos == 0 {
+        return None;
+    }
+    let title_pos = if is_no_bbox_table_title(kinds, source, table_pos - 1) {
+        table_pos - 1
+    } else if table_pos >= 2
+        && kinds[table_pos - 1] == "text"
+        && is_table_unit_line(&plain(&source[table_pos - 1].content))
+        && is_no_bbox_table_title(kinds, source, table_pos - 2)
+    {
+        table_pos - 2
+    } else {
+        return None;
+    };
+    if kinds[title_pos] == "caption"
+        && title_pos > 0
+        && matches!(kinds[title_pos - 1].as_str(), "image" | "chart")
+        && !is_no_bbox_table_title_text(&plain(&source[title_pos].content))
+    {
+        return None;
+    }
+    Some(title_pos)
+}
+
+fn has_table_title_below(kinds: &[String], source: &[body::Block], table_pos: usize) -> bool {
+    table_pos + 1 < source.len() && is_no_bbox_table_title(kinds, source, table_pos + 1)
+}
+
 fn types(source: &[body::Block]) -> Vec<String> {
     let mut kinds = source
         .iter()
         .map(|b| kind(b.kind).to_owned())
         .collect::<Vec<_>>();
+    let table_positions: Vec<usize> = kinds
+        .iter()
+        .enumerate()
+        .filter_map(|(i, k)| (k == "table").then_some(i))
+        .collect();
+    if !table_positions.is_empty() {
+        let starts: Vec<Option<usize>> = table_positions
+            .iter()
+            .map(|&pos| table_title_start_above(&kinds, source, pos))
+            .collect();
+        let mut first = 0usize;
+        for (last, &table_pos) in table_positions.iter().enumerate() {
+            if last + 1 < table_positions.len() && starts[last + 1] == Some(table_pos + 1) {
+                continue;
+            }
+            let has_unit = (first..=last)
+                .any(|i| starts[i].is_some_and(|s| s + 2 == table_positions[i]));
+            let caption_below = starts[first].is_none()
+                && !has_unit
+                && has_table_title_below(&kinds, source, table_pos);
+            for i in first..=last {
+                let pos = table_positions[i];
+                let range = if caption_below {
+                    (pos + 1)..(pos + 2).min(source.len())
+                } else if let Some(start) = starts[i] {
+                    start..pos
+                } else {
+                    continue;
+                };
+                for idx in range {
+                    if matches!(kinds[idx].as_str(), "text" | "caption") {
+                        kinds[idx] = "table_caption".into();
+                    }
+                }
+            }
+            first = last + 1;
+        }
+    }
     for i in 0..source.len() {
-        if matches!(kinds[i].as_str(), "image" | "table" | "chart")
+        if matches!(kinds[i].as_str(), "image" | "chart")
             && i + 1 < source.len()
             && kinds[i + 1] == "text"
         {
             let text = plain(&source[i + 1].content).trim().to_lowercase();
             let prefixes: &[&str] = match kinds[i].as_str() {
-                "table" => &["表", "table"],
                 "image" => &["图", "fig"],
                 _ => &["图", "fig", "chart"],
             };
@@ -304,7 +466,40 @@ fn convert(b: body::Block, k: &str) -> Result<Option<Block>> {
     }
     Ok(Some(block))
 }
-fn group(mut blocks: Vec<Block>, media: &str) -> (Vec<Block>, Vec<Block>) {
+fn table_chain_has_caption_at_end(page_kinds: &[(usize, String)], mut pos: usize, step: isize) -> bool {
+    let len = page_kinds.len() as isize;
+    loop {
+        let mut cursor = pos as isize + step;
+        while cursor >= 0 && cursor < len {
+            let k = page_kinds[cursor as usize].1.as_str();
+            if !matches!(k, "caption" | "table_caption") {
+                break;
+            }
+            cursor += step;
+        }
+        if cursor == pos as isize + step {
+            return false;
+        }
+        if cursor < 0 || cursor >= len {
+            return true;
+        }
+        let k = page_kinds[cursor as usize].1.as_str();
+        if k != "table_body" && k != "table" {
+            if step < 0 && matches!(k, "image_body" | "chart_body" | "image" | "chart") {
+                let first_cap = (cursor - step) as usize;
+                return page_kinds[first_cap].1 == "table_caption";
+            }
+            return true;
+        }
+        pos = cursor as usize;
+    }
+}
+
+fn group(
+    mut blocks: Vec<Block>,
+    media: &str,
+    page_kinds: &[(usize, String)],
+) -> (Vec<Block>, Vec<Block>) {
     let body = format!("{media}_body");
     let caption = format!("{media}_caption");
     let indices = blocks
@@ -321,13 +516,54 @@ fn group(mut blocks: Vec<Block>, media: &str) -> (Vec<Block>, Vec<Block>) {
     let mut assigned = BTreeMap::<usize, Vec<usize>>::new();
     for (i, b) in blocks.iter().enumerate().filter(|(_, b)| b.kind == caption) {
         let at = b.index.unwrap();
-        let best = indices.iter().min_by_key(|i| {
-            let other = blocks[**i].index.unwrap();
+        let mut min_diff = usize::MAX;
+        let mut best_candidates = Vec::new();
+        for &sub in &indices {
+            let other = blocks[sub].index.unwrap();
             let (a, z) = (at.min(other), at.max(other));
-            (z - a).saturating_sub(caps.range(a + 1..z).count())
-        });
+            let diff = (z - a).saturating_sub(caps.range(a + 1..z).count());
+            if diff < min_diff {
+                min_diff = diff;
+                best_candidates.clear();
+                best_candidates.push(sub);
+            } else if diff == min_diff {
+                best_candidates.push(sub);
+            }
+        }
+        let best = match best_candidates.len() {
+            0 => None,
+            1 => Some(best_candidates[0]),
+            _ if media == "table" => {
+                let first = *best_candidates
+                    .iter()
+                    .min_by_key(|&&s| blocks[s].index.unwrap())
+                    .unwrap();
+                let last = *best_candidates
+                    .iter()
+                    .max_by_key(|&&s| blocks[s].index.unwrap())
+                    .unwrap();
+                let first_pos = page_kinds
+                    .iter()
+                    .position(|(idx, _)| *idx == blocks[first].index.unwrap());
+                let last_pos = page_kinds
+                    .iter()
+                    .position(|(idx, _)| *idx == blocks[last].index.unwrap());
+                if let (Some(fp), Some(lp)) = (first_pos, last_pos) {
+                    let first_has_above = table_chain_has_caption_at_end(page_kinds, fp, -1);
+                    let last_has_below = table_chain_has_caption_at_end(page_kinds, lp, 1);
+                    Some(if first_has_above || !last_has_below {
+                        last
+                    } else {
+                        first
+                    })
+                } else {
+                    Some(last)
+                }
+            }
+            _ => Some(best_candidates[0]),
+        };
         if let Some(best) = best {
-            assigned.entry(*best).or_default().push(i);
+            assigned.entry(best).or_default().push(i);
         }
     }
     let mut used = BTreeSet::new();
@@ -384,9 +620,11 @@ pub fn middle(pages: Vec<Vec<body::Block>>, version: &str) -> Result<Output> {
         let mut regular = vec![];
         let mut discarded = vec![];
         let mut media = BTreeMap::<&str, Vec<Block>>::new();
+        let mut page_kinds = Vec::new();
         for (index, (source, k)) in source.into_iter().zip(kinds).enumerate() {
             if let Some(mut b) = convert(source, &k)? {
                 b.index = Some(index);
+                page_kinds.push((index, b.kind.clone()));
                 match b.kind.as_str() {
                     "image_body" | "image_caption" => media.entry("image").or_default().push(b),
                     "table_body" | "table_caption" => media.entry("table").or_default().push(b),
@@ -397,7 +635,8 @@ pub fn middle(pages: Vec<Vec<body::Block>>, version: &str) -> Result<Output> {
             }
         }
         for k in ["image", "chart", "table"] {
-            let (mut grouped, mut rest) = group(media.remove(k).unwrap_or_default(), k);
+            let (mut grouped, mut rest) =
+                group(media.remove(k).unwrap_or_default(), k, &page_kinds);
             regular.append(&mut grouped);
             regular.append(&mut rest);
         }
@@ -502,4 +741,129 @@ pub fn middle(pages: Vec<Vec<body::Block>>, version: &str) -> Result<Output> {
         }
     }
     Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::docx::body::{Block as BodyBlock, Content, Kind};
+    use crate::docx::spans::Span as InlineSpan;
+
+    fn text_block(s: &str) -> BodyBlock {
+        BodyBlock::new(
+            Kind::Text,
+            Content::Spans(vec![InlineSpan::Text {
+                content: s.to_owned(),
+                styles: vec![],
+            }]),
+        )
+    }
+
+    fn table_block(html: &str) -> BodyBlock {
+        BodyBlock::new(Kind::Table, Content::Text(html.to_owned()))
+    }
+
+    #[test]
+    fn table_title_and_unit_after_a_figure_belong_to_the_table() {
+        for kind in [Kind::Image, Kind::Chart] {
+            for title in [Kind::Text, Kind::Caption] {
+                let page = vec![
+                    BodyBlock::new(kind, Content::None),
+                    BodyBlock { kind: title, ..text_block("表1 销售数据") },
+                    text_block("单位：万元"),
+                    table_block("<table><tr><td>1</td></tr></table>"),
+                ];
+                let out = middle(vec![page], "test").unwrap();
+                let table = out.middle.pdf_info[0]
+                    .para_blocks
+                    .iter()
+                    .find(|b| b.kind == "table")
+                    .unwrap();
+                let captions = table.blocks.iter().flatten()
+                    .filter(|b| b.kind == "table_caption")
+                    .count();
+                assert_eq!(captions, 2);
+            }
+        }
+    }
+
+    #[test]
+    fn consecutive_tables_promote_title_and_unit_lines_to_following_table() {
+        let page = vec![
+            text_block("表1 收入情况"),
+            text_block("单位：万元"),
+            table_block("<table><tr><td>1</td></tr></table>"),
+            text_block("表2 支出情况"),
+            text_block("单位：万元"),
+            table_block("<table><tr><td>2</td></tr></table>"),
+        ];
+        let out = middle(vec![page], "test").unwrap();
+        let tables: Vec<_> = out.middle.pdf_info[0]
+            .para_blocks
+            .iter()
+            .filter(|b| b.kind == "table")
+            .collect();
+        assert_eq!(tables.len(), 2);
+        let caps = |t: &Block| -> Vec<String> {
+            t.blocks
+                .iter()
+                .flatten()
+                .filter(|b| b.kind == "table_caption")
+                .map(|b| {
+                    b.lines
+                        .iter()
+                        .flatten()
+                        .flat_map(|l| &l.spans)
+                        .filter_map(|s| s.content.as_deref())
+                        .collect::<String>()
+                })
+                .collect()
+        };
+        assert_eq!(caps(tables[0]), vec!["表1 收入情况", "单位：万元"]);
+        assert_eq!(caps(tables[1]), vec!["表2 支出情况", "单位：万元"]);
+    }
+
+    #[test]
+    fn consecutive_tables_infer_caption_below_and_skip_prose() {
+        let page = vec![
+            table_block("<table><tr><td>1</td></tr></table>"),
+            text_block("Table 1 Revenue"),
+            table_block("<table><tr><td>2</td></tr></table>"),
+            text_block("Table 2 Cost"),
+        ];
+        let out = middle(vec![page], "test").unwrap();
+        let tables: Vec<_> = out.middle.pdf_info[0]
+            .para_blocks
+            .iter()
+            .filter(|b| b.kind == "table")
+            .collect();
+        assert_eq!(tables.len(), 2);
+        assert_eq!(
+            tables[0]
+                .blocks
+                .iter()
+                .flatten()
+                .filter(|b| b.kind == "table_caption")
+                .count(),
+            1
+        );
+        assert_eq!(
+            tables[1]
+                .blocks
+                .iter()
+                .flatten()
+                .filter(|b| b.kind == "table_caption")
+                .count(),
+            1
+        );
+
+        let prose_page = vec![
+            table_block("<table><tr><td>1</td></tr></table>"),
+            text_block("表明公司盈利能力持续增强。"),
+            text_block("Table 1 shows the breakdown of expenses."),
+        ];
+        let kinds = types(&prose_page);
+        assert_eq!(kinds[1], "text");
+        assert_eq!(kinds[2], "text");
+    }
 }

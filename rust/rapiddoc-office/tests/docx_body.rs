@@ -10,7 +10,16 @@ fn original_complete_docx_body_outputs() {
     .read_to_end(&mut raw)
     .unwrap();
     let f: Value = serde_json::from_slice(&raw).unwrap();
+    // These five documents now paginate using Word's saved page count.
+    let pagination: Value = serde_json::from_reader(flate2::read::GzDecoder::new(
+        &include_bytes!(
+            "../../../tests/fixtures/office_rust_reference_068/docx_pagination.json.gz"
+        )[..],
+    ))
+    .unwrap();
     for c in f["cases"].as_array().unwrap() {
+        let reference = pagination.get(c["name"].as_str().unwrap()).unwrap_or(c);
+        let expected = &reference["pages"];
         let bytes = c["package_hex"]
             .as_str()
             .unwrap()
@@ -30,7 +39,7 @@ fn original_complete_docx_body_outputs() {
             .captures_iter(&serialized)
             .map(|c| c[1].to_string())
             .collect::<Vec<_>>();
-        let mut expected_starts = c["starts"]
+        let mut expected_starts = reference["starts"]
             .as_array()
             .unwrap()
             .iter()
@@ -41,7 +50,7 @@ fn original_complete_docx_body_outputs() {
         assert_eq!(starts, expected_starts, "{} exact starts", c["name"]);
         let mut json = serde_json::to_value(actual.pages).unwrap();
         normalize_images(&mut json);
-        if json != c["pages"] {
+        if &json != expected {
             let build = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build");
             std::fs::create_dir_all(&build).unwrap();
             std::fs::write(
@@ -51,7 +60,7 @@ fn original_complete_docx_body_outputs() {
             .unwrap();
             std::fs::write(
                 build.join("docx-body-expected.json"),
-                serde_json::to_vec_pretty(&c["pages"]).unwrap(),
+                serde_json::to_vec_pretty(expected).unwrap(),
             )
             .unwrap();
             panic!(

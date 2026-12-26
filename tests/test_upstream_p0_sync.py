@@ -7,6 +7,8 @@ from string import ascii_letters
 
 import pytest
 
+from rapid_doc.backend.office.office_magic_model import MagicModel as OfficeMagicModel
+from rapid_doc.backend.office.office_magic_model import classify_caption_blocks
 from rapid_doc.backend.pipeline.pipeline_magic_model import MagicModel as PdfMagicModel
 from rapid_doc.model.formula import fix_utils
 from rapid_doc.model.formula.rapid_formula_self.model_handler.pp_formulanet_plus.post_process import (
@@ -251,6 +253,99 @@ def test_formula_upright_latin_letters() -> None:
     for letter in ascii_letters:
         assert fix_utils.fix_pp_formulanet_latex(rf"\up{letter}") == rf"\mathrm{{{letter}}}"
 
+
+# ---------------------------------------------------------------------------
+# P0-4: Consecutive table caption & footnote association (DocVortex 1c7593c)
+# ---------------------------------------------------------------------------
+
+def _office_text(text: str, block_type: str = "text") -> dict:
+    return {"type": block_type, "content": [{"type": "text", "content": text}]}
+
+
+def _office_table(html: str) -> dict:
+    return {"type": "table", "content": html}
+
+
+@pytest.mark.parametrize("figure", ["image", "chart"])
+@pytest.mark.parametrize("title_type", ["text", "caption"])
+def test_office_explicit_table_title_after_figure(figure, title_type):
+    blocks = [
+        {"type": figure, "content": "chart", "image_base64": "example"},
+        _office_text("表1 销售数据", title_type),
+        _office_text("单位：万元"),
+        _office_table("<table><tr><td>1</td></tr></table>"),
+    ]
+    table, = OfficeMagicModel(blocks).get_table_blocks()
+    assert [
+        s["content"] for b in table["blocks"] if b["type"] == BlockType.TABLE_CAPTION
+        for line in b["lines"] for s in line["spans"]
+    ] == ["表1 销售数据", "单位：万元"]
+
+    blocks[1:3] = [_office_text("图1 销售数据", "caption")]
+    assert classify_caption_blocks(blocks)[1]["type"] == f"{figure}_caption"
+
+
+def test_office_consecutive_tables_promote_title_unit_and_attach_to_following_table() -> None:
+    blocks = [
+        _office_text("表1 收入情况"),
+        _office_text("单位：万元"),
+        _office_table("<table><tr><td>1</td></tr></table>"),
+        _office_text("表2 支出情况"),
+        _office_text("单位：万元"),
+        _office_table("<table><tr><td>2</td></tr></table>"),
+    ]
+    model = OfficeMagicModel(blocks)
+    tables = model.get_table_blocks()
+    assert len(tables) == 2
+
+    t1_caps = [
+        "".join(s["content"] for line in b["lines"] for s in line["spans"])
+        for b in tables[0]["blocks"]
+        if b["type"] == BlockType.TABLE_CAPTION
+    ]
+    t2_caps = [
+        "".join(s["content"] for line in b["lines"] for s in line["spans"])
+        for b in tables[1]["blocks"]
+        if b["type"] == BlockType.TABLE_CAPTION
+    ]
+    assert t1_caps == ["表1 收入情况", "单位：万元"]
+    assert t2_caps == ["表2 支出情况", "单位：万元"]
+
+
+def test_office_consecutive_tables_infer_caption_below_when_chain_is_below() -> None:
+    blocks = [
+        _office_table("<table><tr><td>1</td></tr></table>"),
+        _office_text("Table 1 Revenue"),
+        _office_table("<table><tr><td>2</td></tr></table>"),
+        _office_text("Table 2 Cost"),
+    ]
+    model = OfficeMagicModel(blocks)
+    tables = model.get_table_blocks()
+    assert len(tables) == 2
+
+    t1_caps = [
+        "".join(s["content"] for line in b["lines"] for s in line["spans"])
+        for b in tables[0]["blocks"]
+        if b["type"] == BlockType.TABLE_CAPTION
+    ]
+    t2_caps = [
+        "".join(s["content"] for line in b["lines"] for s in line["spans"])
+        for b in tables[1]["blocks"]
+        if b["type"] == BlockType.TABLE_CAPTION
+    ]
+    assert t1_caps == ["Table 1 Revenue"]
+    assert t2_caps == ["Table 2 Cost"]
+
+
+def test_office_does_not_promote_prose_table_reference_as_caption() -> None:
+    blocks = [
+        _office_table("<table><tr><td>1</td></tr></table>"),
+        _office_text("表明公司盈利能力持续增强。"),
+        _office_text("Table 1 shows the breakdown of expenses."),
+    ]
+    classified = classify_caption_blocks(blocks)
+    assert classified[1]["type"] == "text"
+    assert classified[2]["type"] == "text"
 
 
 def test_pdf_stacked_table_caption_cluster_stays_with_following_table() -> None:

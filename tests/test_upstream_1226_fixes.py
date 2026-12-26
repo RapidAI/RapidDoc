@@ -20,6 +20,9 @@ from rapid_doc.model.layout.rapid_layout_self.model_handler.pp_doclayout.rectify
 )
 from rapid_doc.utils.enum_class import CategoryId
 from rapid_doc.utils.model_utils import get_res_list_from_layout_res
+from rapid_doc._vendor.docvortex_core.analyzers.native.office.docx.package_normalizer import (
+    normalize_docx_package,
+)
 
 
 def _rect_quad(x0: float, y0: float, x1: float, y1: float) -> list[list[float]]:
@@ -130,3 +133,36 @@ def test_table_seal_mask_whitens_light_red_stamp_and_respects_competing_red():
     page_with_red = page_rgb.copy()
     page_with_red[15:20, 15:20] = (220, 30, 30)
     assert table_seal_mask(page_with_red[10:110, 10:110], (10, 10, 110, 110), (10, 10, 110, 110), stamps) is None
+
+
+def _make_docx_zip(members: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for name, data in members.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def test_docx_ruby_base_runs_unwrapped_for_relocated_and_utf16_parts():
+    xml_body = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:body><w:p>"
+        "<w:r><w:rPr><w:b/></w:rPr><w:t>前</w:t>"
+        "<w:ruby><w:rt><w:r><w:t>hàn</w:t></w:r></w:rt>"
+        "<w:rubyBase><w:r><w:t>汉</w:t></w:r></w:rubyBase></w:ruby>"
+        "<w:t>后</w:t></w:r>"
+        "</w:p></w:body></w:document>"
+    )
+    raw = _make_docx_zip({
+        "[Content_Types].xml": b'<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>',
+        "custom/body.xml": xml_body.encode("utf-16"),  # UTF-16 with BOM + outside word/
+    })
+    normalized = normalize_docx_package(raw)
+    with zipfile.ZipFile(io.BytesIO(normalized), "r") as zf:
+        out_xml = zf.read("custom/body.xml").decode("utf-8")
+    assert "rubyBase" not in out_xml
+    assert "hàn" not in out_xml
+    assert "<w:t>前</w:t>" in out_xml
+    assert "<w:t>汉</w:t>" in out_xml
+    assert "<w:t>后</w:t>" in out_xml

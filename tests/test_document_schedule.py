@@ -169,3 +169,45 @@ def test_table_text_ties_keep_original_ordering():
 
     assert order_text([{"bbox": [0, 0, 12, 10], "text": "V"},
                        {"bbox": [0, 1, 10, 11], "text": "00"}]) == "00 V"
+
+
+def test_pdf_windows_open_and_create_under_shared_lock(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from io import BytesIO
+    from threading import Barrier
+
+    from reportlab.pdfgen.canvas import Canvas
+    from rapid_doc.cli import common
+
+    inputs = []
+    for name in ("a", "b"):
+        buf = BytesIO()
+        pdf = Canvas(buf)
+        pdf.drawString(30, 30, name)
+        pdf.save()
+        inputs.append(buf.getvalue())
+
+    lock = common.PyPDFium2Parser.lock
+    document = common.pdfium.PdfDocument
+    calls = []
+
+    def guarded(fn):
+        def call(*args, **kwargs):
+            assert getattr(lock._local, "depth", 0) > 0
+            calls.append(fn)
+            return fn(*args, **kwargs)
+        return call
+
+    tracked = guarded(document)
+    tracked.new = guarded(document.new)
+    monkeypatch.setattr(common, "pdfium", SimpleNamespace(PdfDocument=tracked))
+    ready = Barrier(2)
+
+    def extract(data):
+        ready.wait(timeout=10)
+        return common.convert_pdf_to_bytes_by_pypdfium2(data)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outputs = list(pool.map(extract, inputs))
+    assert calls == [document, document.new] * 2
+    assert all(data.startswith(b"%PDF") and done for data, done in outputs)

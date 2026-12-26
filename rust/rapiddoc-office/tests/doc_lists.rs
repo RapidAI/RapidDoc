@@ -56,7 +56,7 @@ fn inspect_real_doc_structure() {
         count(&raw, "table"),
         body.pages.len()
     );
-    assert_eq!(body.pages.len(), 3);
+    assert_eq!(body.pages.len(), 15);
     fn tree(b: &serde_json::Value) -> serde_json::Value {
         serde_json::json!({"attribute":b["attribute"],"ilevel":b["ilevel"],"start":b["start"],"children":b["content"].as_array().unwrap().iter().map(|v|if v["type"]=="list"{tree(v)}else{serde_json::json!("text")}).collect::<Vec<_>>()})
     }
@@ -79,9 +79,4 @@ fn inspect_real_doc_structure() {
     )
     .unwrap();
     assert_eq!(serde_json::json!(actual), expected);
-    std::fs::write(
-        root.join("build/doc-refactor-raw.json"),
-        serde_json::to_vec_pretty(&raw).unwrap(),
-    )
-    .unwrap();
 }

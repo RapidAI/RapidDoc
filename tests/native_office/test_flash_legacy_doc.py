@@ -25,11 +25,11 @@ from rapid_doc._vendor.docvortex_core.analyzers.native.office.legacy.officeart i
 from rapid_doc._vendor.docvortex_core.schema import BlockType
 
 
-def test_doc_image_store_distinguishes_render_size_without_double_accounting() -> None:
+def test_doc_image_store_distinguishes_render_size_without_double_accounting(monkeypatch) -> None:
     """验证相同图片的不同 ptSize 独立缓存，但原始 bytes 只计费和解码一次。"""
-    decoder = Mock()
-    decoder.decode.return_value = None
-    store = ImageStore(equation_decoder=decoder)
+    store = ImageStore()
+    decoder = store.equation_decoder
+    monkeypatch.setattr(type(decoder), "decode", Mock(return_value=None))
     data = b"same-standard-wmf"
 
     landscape = store.add(OfficeImagePayload(data, "wmf", "image/wmf", (914_400, 457_200)))

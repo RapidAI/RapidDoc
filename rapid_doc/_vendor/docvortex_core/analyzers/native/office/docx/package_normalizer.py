@@ -1,5 +1,7 @@
 import posixpath
 import zlib
+from codecs import BOM_UTF16_BE, BOM_UTF16_LE
+from copy import deepcopy
 from io import BytesIO
 from .....foundation.ooxml_zip import OoxmlZipFile
 from typing import Iterator
@@ -24,6 +26,10 @@ PACKAGE_RELATIONSHIPS_NS = "http://schemas.openxmlformats.org/package/2006/relat
 RELATIONSHIP_TAG = f"{{{PACKAGE_RELATIONSHIPS_NS}}}Relationship"
 ZIP_MEMBER_READ_ERRORS = (BadZipFile, RuntimeError, NotImplementedError, zlib.error)
 DOCX_EMBEDDED_OFFICE_PREFIX = "word/embeddings/"
+WORD_RUN_TAG = f"{{{WORDPROCESSINGML_NS}}}r"
+WORD_RUN_PROPERTIES_TAG = f"{{{WORDPROCESSINGML_NS}}}rPr"
+WORD_RUBY_TAG = f"{{{WORDPROCESSINGML_NS}}}ruby"
+WORD_RUBY_BASE_TAG = f"{{{WORDPROCESSINGML_NS}}}rubyBase"
 
 STRICT_DOCX_REPLACEMENTS = STRICT_OOXML_COMMON_REPLACEMENTS + (
     (
@@ -77,6 +83,12 @@ def normalize_docx_package(file_bytes: bytes) -> bytes:
                 normalized_data = translate_strict_ooxml_uris(normalized_data, STRICT_DOCX_REPLACEMENTS)
                 if normalized_data != member_data:
                     changed = True
+            # 正文位置由包关系指定，可能位于 word/ 目录之外。
+            if info.filename.endswith(".xml"):
+                unwrapped_data = _unwrap_ruby_base_runs(normalized_data)
+                if unwrapped_data != normalized_data:
+                    normalized_data = unwrapped_data
+                    changed = True
             if info.filename.endswith(".rels"):
                 normalized_data = _remove_missing_internal_relationships(
                     info.filename,
@@ -103,6 +115,52 @@ def normalize_docx_package(file_bytes: bytes) -> bytes:
         return file_bytes
 
     return write_zip_package(rewritten_members)
+
+
+def _unwrap_ruby_base_runs(part_xml: bytes) -> bytes:
+    """把拼音指南（w:ruby）的原文 run 提升为普通 run，并舍弃注音。
+
+    python-docx 与 mammoth 都不读取 w:ruby，不展开时被注音的原文会从正文和表格中丢失。
+    """
+    # UTF-16 中标签名的字节不连续，交给 XML 解析器按字节序读取。
+    if b"rubyBase" not in part_xml and not part_xml.startswith((BOM_UTF16_LE, BOM_UTF16_BE)):
+        return part_xml
+    try:
+        parser = etree.XMLParser(resolve_entities=False, remove_blank_text=False)
+        root = etree.fromstring(part_xml, parser)
+    except etree.XMLSyntaxError:
+        return part_xml
+
+    ruby_runs = [run for run in root.iter(WORD_RUN_TAG) if run.find(WORD_RUBY_TAG) is not None]
+    if not ruby_runs:
+        return part_xml
+    for run in ruby_runs:
+        _replace_ruby_run(run)
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone="yes")
+
+
+def _replace_ruby_run(run: etree._Element) -> None:
+    """按文档顺序用原文 run 替换 ruby，ruby 前后的内容仍留在带原格式的 run 中。"""
+    properties = run.find(WORD_RUN_PROPERTIES_TAG)
+    replacements: list[etree._Element] = []
+    current: etree._Element | None = None
+    for child in list(run):
+        if child is properties:
+            continue
+        if child.tag == WORD_RUBY_TAG:
+            replacements.extend(base_run for base in child.findall(WORD_RUBY_BASE_TAG) for base_run in list(base))
+            current = None
+            continue
+        if current is None:
+            current = etree.Element(run.tag, run.attrib, nsmap=run.nsmap)
+            if properties is not None:
+                current.append(deepcopy(properties))
+            replacements.append(current)
+        current.append(child)
+
+    parent = run.getparent()
+    position = parent.index(run)
+    parent[position : position + 1] = replacements
 
 
 def _collect_relationship_reachable_members(

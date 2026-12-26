@@ -27,9 +27,15 @@ def test_large_stream_draws_without_changing_process_limit(draw, tmp_path, monke
             "spans": [{"type": "text", "bbox": [10, 10, 100, 50]}],
         }]}],
     }]
-    monkeypatch.setattr(pypdf.filters, "MAX_DECLARED_STREAM_LENGTH", 100)
+    # Older supported pypdf releases do not impose this limit.
+    has_limit = hasattr(pypdf.filters, "MAX_DECLARED_STREAM_LENGTH")
+    if has_limit:
+        monkeypatch.setattr(pypdf.filters, "MAX_DECLARED_STREAM_LENGTH", 100)
     draw(info, pdf.getvalue(), tmp_path, "result.pdf")
-    assert pypdf.filters.MAX_DECLARED_STREAM_LENGTH == 100
+    if has_limit:
+        assert pypdf.filters.MAX_DECLARED_STREAM_LENGTH == 100
+    else:
+        assert not hasattr(pypdf.filters, "MAX_DECLARED_STREAM_LENGTH")
     monkeypatch.undo()
     page = PdfReader(tmp_path / "result.pdf").pages[0]
     assert "original document content" in page.extract_text()

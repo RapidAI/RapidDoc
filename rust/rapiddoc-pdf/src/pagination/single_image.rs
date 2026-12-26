@@ -7,6 +7,155 @@ use std::io::Read;
 use turbojpeg::{Colorspace, Decompressor, PixelFormat};
 
 const MAX_IMAGE_PIXELS: usize = 64_000_000;
+pub const MAX_SOURCE_JPEG_PIXELS: usize = 256_000_000;
+
+/// 沿 JPEG 标记段跳过变长元数据，仅接受首个图像帧为基线顺序 DCT（SOF0）。
+pub fn is_baseline_jpeg(data: &[u8]) -> bool {
+    if data.len() < 4 || !data.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return false;
+    }
+    let mut offset = 2usize;
+    while offset + 4 <= data.len() && data[offset] == 0xFF {
+        let marker = data[offset + 1];
+        if marker == 0xFF {
+            offset += 1;
+            continue;
+        }
+        if marker == 0xC0 {
+            return true;
+        }
+        let is_metadata = matches!(marker, 0xC4 | 0xDB | 0xDD | 0xFE) || (0xE0..=0xEF).contains(&marker);
+        if !is_metadata {
+            return false;
+        }
+        let length = u16::from_be_bytes([data[offset + 2], data[offset + 3]]) as usize;
+        if length < 2 {
+            return false;
+        }
+        offset = match offset.checked_add(2 + length) {
+            Some(next) => next,
+            None => return false,
+        };
+    }
+    false
+}
+
+/// 核验 64 KiB 头部是否为有效 JPEG（用于文件类型兜底识别）。
+pub fn has_jpeg_header(header: &[u8]) -> bool {
+    let probe = &header[..header.len().min(65_536)];
+    if !probe.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return false;
+    }
+    Decompressor::new()
+        .ok()
+        .and_then(|mut dec| dec.read_header(probe).ok())
+        .is_some_and(|info| info.width > 0 && info.height > 0)
+}
+
+/// 为超大基线 JPEG 选择预算内最高解码比例（1/2、1/4、1/8），返回 `(divisor, original_size)`。
+pub fn jpeg_draft_divisor(
+    data: &[u8],
+    max_pixels: usize,
+    max_source_pixels: usize,
+) -> Result<(usize, Option<(usize, usize)>), Error> {
+    if !is_baseline_jpeg(data) {
+        return Ok((1, None));
+    }
+    let Ok(mut decoder) = Decompressor::new() else {
+        return Ok((1, None));
+    };
+    let Ok(info) = decoder.read_header(data) else {
+        return Ok((1, None));
+    };
+    let (w, h) = (info.width, info.height);
+    let pixels = w
+        .checked_mul(h)
+        .ok_or_else(|| error(ErrorCode::ResourceLimit, "image_pixel_budget"))?;
+    if pixels > max_source_pixels {
+        return Err(error(ErrorCode::ResourceLimit, "image_pixel_budget"));
+    }
+    if pixels <= max_pixels {
+        return Ok((1, None));
+    }
+    for divisor in [2usize, 4, 8] {
+        if w.min(h) < divisor {
+            break;
+        }
+        let sw = w.div_ceil(divisor);
+        let sh = h.div_ceil(divisor);
+        if sw.checked_mul(sh).is_some_and(|p| p <= max_pixels) {
+            return Ok((divisor, Some((w, h))));
+        }
+    }
+    Ok((1, None))
+}
+
+/// 使用 TurboJPEG 缩放因子在像素预算内解码超大基线 JPEG 为 RGB 像素。
+pub fn decode_jpeg_rgb_within_budget(
+    data: &[u8],
+    max_pixels: usize,
+    max_source_pixels: usize,
+) -> Result<Option<(RgbImage, (usize, usize), usize)>, Error> {
+    let (divisor, orig) = jpeg_draft_divisor(data, max_pixels, max_source_pixels)?;
+    let mut decoder = Decompressor::new()
+        .map_err(|e| error(ErrorCode::CorruptDocument, &e.to_string()))?;
+    let info = decoder
+        .read_header(data)
+        .map_err(|e| error(ErrorCode::CorruptDocument, &e.to_string()))?;
+    if divisor == 1 {
+        let pixels = info
+            .width
+            .checked_mul(info.height)
+            .filter(|&p| p <= max_pixels)
+            .ok_or_else(|| error(ErrorCode::ResourceLimit, "image_pixel_budget"))?;
+        let mut buf = vec![0u8; pixels * 3];
+        decoder
+            .decompress(
+                data,
+                turbojpeg::Image {
+                    pixels: buf.as_mut_slice(),
+                    width: info.width,
+                    height: info.height,
+                    pitch: info.width * 3,
+                    format: PixelFormat::RGB,
+                },
+            )
+            .map_err(|e| error(ErrorCode::CorruptDocument, &e.to_string()))?;
+        return Ok(RgbImage::from_raw(info.width as u32, info.height as u32, buf)
+            .map(|img| (img, (info.width, info.height), 1)));
+    }
+    let scale = match divisor {
+        2 => turbojpeg::ScalingFactor::ONE_HALF,
+        4 => turbojpeg::ScalingFactor::ONE_QUARTER,
+        8 => turbojpeg::ScalingFactor::ONE_EIGHTH,
+        _ => unreachable!(),
+    };
+    decoder
+        .set_scaling_factor(scale)
+        .map_err(|e| error(ErrorCode::CorruptDocument, &e.to_string()))?;
+    let scaled = info.scaled(scale);
+    let pixels = scaled
+        .width
+        .checked_mul(scaled.height)
+        .filter(|&p| p <= max_pixels)
+        .ok_or_else(|| error(ErrorCode::ResourceLimit, "image_pixel_budget"))?;
+    let mut buf = vec![0u8; pixels * 3];
+    decoder
+        .decompress(
+            data,
+            turbojpeg::Image {
+                pixels: buf.as_mut_slice(),
+                width: scaled.width,
+                height: scaled.height,
+                pitch: scaled.width * 3,
+                format: PixelFormat::RGB,
+            },
+        )
+        .map_err(|e| error(ErrorCode::CorruptDocument, &e.to_string()))?;
+    let orig_size = orig.unwrap_or((info.width, info.height));
+    Ok(RgbImage::from_raw(scaled.width as u32, scaled.height as u32, buf)
+        .map(|img| (img, orig_size, divisor)))
+}
 
 pub(super) fn prepare(
     doc: &Document,

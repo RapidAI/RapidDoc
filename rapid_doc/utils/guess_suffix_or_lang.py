@@ -49,6 +49,19 @@ def guess_language_by_text(code: str) -> str:
     return label if label != "unknown" else DEFAULT_LANG
 
 
+def _has_jpeg_header(header: bytes) -> bool:
+    """Magika 低置信度时用 Pillow 校验 64 KiB 头部的 JPEG 结构，像素解码仍交由图片入口负责。"""
+    if not header.startswith(b"\xff\xd8\xff"):
+        return False
+    from PIL.JpegImagePlugin import jpeg_factory
+
+    try:
+        with jpeg_factory(BytesIO(header)) as image:
+            return image.format == "JPEG"
+    except (OSError, SyntaxError, ValueError):
+        return False
+
+
 def guess_suffix_by_bytes(file_bytes: bytes, file_path=None) -> str:
     if file_bytes.startswith(PDF_SIG_BYTES):
         return "pdf"
@@ -56,18 +69,24 @@ def guess_suffix_by_bytes(file_bytes: bytes, file_path=None) -> str:
     office = _guess_ooxml_suffix_by_bytes(file_bytes) or _guess_ole2_suffix_by_bytes(file_bytes)
     if office:
         return office
-    return _get_magika().identify_bytes(file_bytes).prediction.output.label
+    suffix = _get_magika().identify_bytes(file_bytes).prediction.output.label
+    if suffix == "unknown" and _has_jpeg_header(file_bytes[:65536]):
+        return "jpeg"
+    return suffix
 
 
 def guess_suffix_by_path(file_path) -> str:
     path = Path(file_path)
     with path.open("rb") as stream:
-        if stream.read(4) == PDF_SIG_BYTES:
-            return "pdf"
+        header = stream.read(65536)
+    if header.startswith(PDF_SIG_BYTES):
+        return "pdf"
     office = _guess_ooxml_suffix_by_path(path) or _guess_ole2_suffix_by_path(path)
     if office:
         return office
-    with path.open("rb") as stream:
-        if stream.read(8) == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
-            reject_encrypted_ooxml(path.read_bytes())
-    return _get_magika().identify_path(path).prediction.output.label
+    if header.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+        reject_encrypted_ooxml(path.read_bytes())
+    suffix = _get_magika().identify_path(path).prediction.output.label
+    if suffix == "unknown" and _has_jpeg_header(header):
+        return "jpeg"
+    return suffix

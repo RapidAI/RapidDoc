@@ -69,11 +69,6 @@ fn real_navigation_and_table_content_match_python() {
     .unwrap();
     let body = body::convert(&mut ole).unwrap();
     let raw = serde_json::to_value(&body).unwrap();
-    std::fs::write(
-        root().join("build/doc-navigation-raw.json"),
-        serde_json::to_vec(&raw).unwrap(),
-    )
-    .unwrap();
     let pages: Vec<Vec<_>> = raw["pages"]
         .as_array()
         .unwrap()

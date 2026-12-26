@@ -1,6 +1,7 @@
 """Lossless image slices and conservative extraction of full-page PDF images."""
 
 import base64
+from contextlib import closing, suppress
 from io import BytesIO
 import math
 import zlib
@@ -14,23 +15,95 @@ from pypdf.generic import (
 from ._vendor.docvortex_core.document.pdf.long_page_vector import PaginationLimitError, _inflate
 
 _MAX_PIXELS = 64_000_000
+_MAX_SOURCE_PIXELS = 256_000_000
 _MAX_PROFILE_BYTES = 4 * 1024 * 1024
 
 
-def _check_pixels(width, height):
+def _check_pixels(width, height, max_pixels=_MAX_PIXELS):
     if not all(isinstance(value, int) and value > 0 for value in (width, height)):
         raise ValueError("Invalid image dimensions")
-    if width * height > _MAX_PIXELS:
+    if width * height > max_pixels:
         raise PaginationLimitError("image_pixel_budget")
 
 
-def normalized_image(data):
-    with Image.open(BytesIO(data)) as source:
-        _check_pixels(*source.size)
+def is_baseline_jpeg(data: bytes) -> bool:
+    """沿 JPEG 标记段跳过变长元数据，仅接受首个帧为基线顺序 DCT（SOF0）。"""
+    if not data.startswith(b"\xff\xd8\xff"):
+        return False
+    offset = 2
+    while offset + 4 <= len(data) and data[offset] == 0xFF:
+        marker = data[offset + 1]
+        if marker == 0xFF:
+            offset += 1
+            continue
+        if marker == 0xC0:
+            return True
+        if marker not in {0xC4, 0xDB, 0xDD, 0xFE} and not 0xE0 <= marker <= 0xEF:
+            return False
+        length = int.from_bytes(data[offset + 2 : offset + 4], "big")
+        if length < 2:
+            return False
+        offset += 2 + length
+    return False
+
+
+def jpeg_draft_divisor(
+    data: bytes,
+    max_pixels: int = _MAX_PIXELS,
+    max_source_pixels: int = _MAX_SOURCE_PIXELS,
+) -> tuple[int, tuple[int, int] | None]:
+    """为超大基线 JPEG 选择预算内最高解码分辨率（1/2、1/4、1/8），保留原始宽高用于比例判断。"""
+    if not is_baseline_jpeg(data):
+        return 1, None
+    from PIL.JpegImagePlugin import jpeg_factory
+
+    with suppress(SyntaxError), closing(jpeg_factory(BytesIO(data))) as source:
+        w, h = source.size
+        if w * h > max_source_pixels:
+            raise PaginationLimitError("image_pixel_budget")
+        if source.format != "JPEG" or w * h <= max_pixels:
+            return 1, None
+        for divisor in (2, 4, 8):
+            if min(w, h) < divisor:
+                break
+            if math.ceil(w / divisor) * math.ceil(h / divisor) <= max_pixels:
+                return divisor, (w, h)
+    return 1, None
+
+
+def normalized_image_with_meta(
+    data,
+    *,
+    max_pixels: int = _MAX_PIXELS,
+    max_source_pixels: int = _MAX_SOURCE_PIXELS,
+    allow_jpeg_draft: bool = True,
+):
+    """转正并合成白底 RGB 图像；超大基线 JPEG 在首次解码前启用 IDCT draft() 降采样。"""
+    jpeg_divisor = 1
+    original_size = None
+    if allow_jpeg_draft and isinstance(data, bytes):
+        jpeg_divisor, original_size = jpeg_draft_divisor(
+            data, max_pixels=max_pixels, max_source_pixels=max_source_pixels
+        )
+
+    if jpeg_divisor != 1:
+        from PIL.JpegImagePlugin import jpeg_factory
+
+        opened = jpeg_factory(BytesIO(data))
+    else:
+        opened = Image.open(BytesIO(data))
+
+    with closing(opened) as source:
+        if jpeg_divisor != 1:
+            source.draft(None, (source.width // jpeg_divisor, source.height // jpeg_divisor))
+        _check_pixels(*source.size, max_pixels=max_pixels)
         if getattr(source, "n_frames", 1) != 1:
             raise ValueError("Select a single image before pagination")
+        orientation = int(source.getexif().get(274, 1) or 1)
         source_profile = source.info.get("icc_profile")
         image = ImageOps.exif_transpose(source)
+    if original_size is not None and orientation in {5, 6, 7, 8}:
+        original_size = original_size[::-1]
     with image:
         if source_profile:
             if len(source_profile) > _MAX_PROFILE_BYTES:
@@ -44,6 +117,11 @@ def normalized_image(data):
                 rgb.paste(rgba, mask=rgba.getchannel("A"))
         else:
             rgb = image.convert("RGB")
+    return rgb, source_profile, (original_size or rgb.size), jpeg_divisor
+
+
+def normalized_image(data):
+    rgb, source_profile, _, _ = normalized_image_with_meta(data)
     return rgb, source_profile
 
 
@@ -141,10 +219,20 @@ def image_color_space(writer, profile=None):
     return ArrayObject([NameObject("/ICCBased"), writer._add_object(icc.flate_encode())])
 
 
+_FOLD_PAGE_KEY = "/DocVortexFoldPanel"
+
+
 def write_image_page(writer, image, start, end, width_pt, height_pt, color_space):
     with image.crop((0, start, image.width, end)) as part:
         payload = zlib.compress(part.tobytes(), level=1)
     write_encoded_image_page(writer, payload, image.width, end - start, width_pt, height_pt, color_space)
+
+
+def write_image_x_page(writer, image, start_x, end_x, width_pt, height_pt, color_space):
+    with image.crop((start_x, 0, end_x, image.height)) as part:
+        payload = zlib.compress(part.tobytes(), level=1)
+    write_encoded_image_page(writer, payload, end_x - start_x, image.height, width_pt, height_pt, color_space)
+    writer.pages[-1][NameObject(_FOLD_PAGE_KEY)] = NumberObject(1)
 
 
 def write_encoded_image_page(writer, payload, width_px, height_px, width_pt, height_pt, color_space):

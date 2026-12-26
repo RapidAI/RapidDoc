@@ -15,9 +15,11 @@ from pypdf.generic import ArrayObject, DictionaryObject, FloatObject, NameObject
 
 from . import _pagination_png
 from ._pagination_image import (
-    extract_full_page_image, image_color_space, normalized_image, occupied_rows,
-    write_encoded_image_page, write_image_page,
+    _FOLD_PAGE_KEY, extract_full_page_image, image_color_space, normalized_image,
+    normalized_image_with_meta, occupied_rows, write_encoded_image_page, write_image_page,
+    write_image_x_page,
 )
+from ._pagination_wide_folds import find_wide_folds
 from ._pagination_raster import MAX_RASTER_PIXELS, RasterPage
 from ._vendor.docvortex_core.document.pdf import PDFDocument
 from ._vendor.docvortex_core.document.pdf.long_page_vector import (
@@ -55,12 +57,15 @@ class PreparedLongPagePdf:
 
 @dataclass(frozen=True)
 class PreparedImagePdf:
-    """A PDF containing exact normalized RGB slices and their half-open source row intervals."""
+    """A PDF containing exact normalized RGB slices and their half-open source intervals."""
 
     pdf_bytes: bytes
     source_size_px: tuple[int, int]
     source_y_ranges_px: tuple[tuple[int, int], ...]
     reason: str | None = None
+    axis: Literal["y", "x"] = "y"
+    source_x_ranges_px: tuple[tuple[int, int], ...] = ()
+    jpeg_draft_divisor: int = 1
 
     @property
     def prepared(self) -> bool:
@@ -207,8 +212,8 @@ def _image_cuts(image, target_aspect_ratio, max_pages, link_rows=()):
 
 
 def prepare_image_pdf(image_bytes: bytes, *, dpi: float = 200, target_aspect_ratio: float = math.sqrt(2),
-                      max_pages: int = 128) -> PreparedImagePdf:
-    """Convert one image to a PDF, splitting only across full-width near-white gaps."""
+                      max_pages: int = 128, allow_folds: bool = True) -> PreparedImagePdf:
+    """Convert one image to a PDF, splitting tall pages vertically or wide foldouts horizontally."""
     if not isinstance(image_bytes, bytes):
         raise ValueError("Expected image bytes")
     if len(image_bytes) > _MAX_BYTES:
@@ -219,29 +224,50 @@ def prepare_image_pdf(image_bytes: bytes, *, dpi: float = 200, target_aspect_rat
     info = _pagination_png.probe(image_bytes, target_aspect_ratio)
     if info:
         return _prepare_banded_png(image_bytes, info, target_aspect_ratio, max_pages, dpi)
-    image, profile = normalized_image(image_bytes)
+    image, profile, original_size, jpeg_divisor = normalized_image_with_meta(image_bytes)
+    orig_w, orig_h = original_size
     with image, PdfWriter() as writer, BytesIO() as output:
         reason = None
+        axis: Literal["y", "x"] = "y"
         cuts = (0, image.height)
-        if image.height > 1.5 * image.width * target_aspect_ratio:
+        x_mapping: tuple[tuple[int, int], ...] = ()
+        if orig_h > 1.5 * orig_w * target_aspect_ratio:
             try:
                 cuts = _image_cuts(image, target_aspect_ratio, max_pages)
             except VectorUnsupported as exc:
                 reason = str(exc)
+        elif allow_folds and orig_w >= 1.8 * orig_h and image.height >= 300:
+            folds = find_wide_folds(image.tobytes(), image.width, image.height, max_pages=max_pages)
+            if folds is not None:
+                axis = "x"
+                x_mapping = tuple(zip(folds, folds[1:]))
+            else:
+                reason = "not_long"
         else:
             reason = "not_long"
-        mapping = tuple(zip(cuts, cuts[1:]))
         color = image_color_space(writer, profile)
         points_per_pixel = 72 / dpi
         if not (0 < points_per_pixel < math.inf and math.isfinite(points_per_pixel * max(image.size))):
             raise ValueError("Invalid physical page size for the requested dpi")
-        for start, end in mapping:
-            write_image_page(writer, image, start, end,
-                             image.width * points_per_pixel, (end - start) * points_per_pixel, color)
+        if axis == "x":
+            y_mapping = tuple((0, image.height) for _ in x_mapping)
+            for start_x, end_x in x_mapping:
+                write_image_x_page(
+                    writer, image, start_x, end_x,
+                    (end_x - start_x) * points_per_pixel, image.height * points_per_pixel, color,
+                )
+        else:
+            y_mapping = tuple(zip(cuts, cuts[1:]))
+            for start, end in y_mapping:
+                write_image_page(writer, image, start, end,
+                                 image.width * points_per_pixel, (end - start) * points_per_pixel, color)
         writer.write(output)
         if output.tell() > _MAX_BYTES:
             raise PaginationLimitError("output_byte_budget")
-        return PreparedImagePdf(output.getvalue(), image.size, mapping, reason)
+        return PreparedImagePdf(
+            output.getvalue(), image.size, y_mapping, reason,
+            axis=axis, source_x_ranges_px=x_mapping, jpeg_draft_divisor=jpeg_divisor,
+        )
 
 
 def _prepare_banded_png(data, info, ratio, max_pages, dpi):
@@ -353,7 +379,10 @@ def prepare_long_page_pdf(pdf_bytes: bytes, *, target_aspect_ratio: float = math
                 raise error from native_error
             return PreparedLongPagePdf(pdf_bytes, reason="unreadable_pdf_structure")
         mappings = tuple(PagePaginationMapping(i, i, (0., h), "passthrough") for i, (_, h) in enumerate(sizes))
-        long_pages = {i for i, (w, h) in enumerate(sizes) if h > 1.5 * w * target_aspect_ratio}
+        long_pages = {
+            i for i, (w, h) in enumerate(sizes)
+            if h > 1.5 * w * target_aspect_ratio and reader.pages[i].get(_FOLD_PAGE_KEY) != 1
+        }
         if not long_pages:
             return PreparedLongPagePdf(pdf_bytes, mappings, "not_long")
         if any(key in catalog for key in ("/AcroForm", "/OCProperties", "/StructTreeRoot", "/Outlines", "/Names",

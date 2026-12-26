@@ -121,6 +121,7 @@ fn original_pptx_title_promotions_and_first_visible_slide() {
                     ilevel: None,
                     attribute: None,
                     start: None,
+                    section_number: None,
                 },
                 font_size_pt: b["_effective_font_size_pt"].as_f64(),
                 all_bold: b["_effective_all_bold"].as_bool().unwrap(),

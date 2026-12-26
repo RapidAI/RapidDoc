@@ -9,6 +9,13 @@ use serde::Serialize;
 use std::{borrow::Cow, collections::HashSet, io::Write, path::Path};
 mod vector;
 mod single_image;
+pub mod wide_folds;
+
+pub use single_image::{
+    decode_jpeg_rgb_within_budget, has_jpeg_header, is_baseline_jpeg, jpeg_draft_divisor,
+    MAX_SOURCE_JPEG_PIXELS,
+};
+pub use wide_folds::find_wide_folds;
 
 const MAX_WIDTH: f64 = 1440.;
 const MAX_PIXELS: usize = 100_000_000;
@@ -371,7 +378,15 @@ fn prepare<'a>(
         .enumerate()
         .map(|(i, page)| mapping(i, i, [0., page.height], PaginationStrategy::Passthrough))
         .collect();
-    let is_long = |page: &SourcePage| page.height > 1.5 * page.width * options.target_aspect_ratio;
+    let is_long = |page: &SourcePage| {
+        page.height > 1.5 * page.width * options.target_aspect_ratio
+            && page
+                .dictionary
+                .get(b"DocVortexFoldPanel")
+                .and_then(Object::as_i64)
+                .ok()
+                != Some(1)
+    };
     if !sources.iter().any(is_long) {
         return Err(Skip("not_long"));
     }

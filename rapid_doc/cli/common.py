@@ -118,9 +118,9 @@ def convert_pdf_to_bytes_by_pypdfium2(
     output_pdf = None
     file_end = False
     try:
-        pdf = pdfium.PdfDocument(pdf_bytes)
-        output_pdf = pdfium.PdfDocument.new()
         with PyPDFium2Parser.lock:
+            pdf = pdfium.PdfDocument(pdf_bytes)
+            output_pdf = pdfium.PdfDocument.new()
             total_pages = len(pdf)
             if strategies is not None and len(strategies) != total_pages:
                 raise ValueError("Pagination mapping count differs from the PDF page count")

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from rapid_doc.version import __version__
 from rapid_doc._vendor.docvortex_core.analyzers.native.office.doc.fib import parse_fib
 from rapid_doc._vendor.docvortex_core.analyzers.native.office.doc.parser import parse_doc_document
 from rapid_doc._vendor.docvortex_core.analyzers.native.office.doc.doc_converter import DocConverter
@@ -19,7 +20,7 @@ def test_binary_extensions_full_contract(case):
     pages=DocConverter._document_pages(parse_doc_document(word,table,b'',parse_fib(word)))
     assert pages==case['pages']
     middle=result_to_middle_json(pages,None)
-    assert middle==case['middle']
+    assert middle == {**case["middle"], "_version_name": __version__}
     for mode,expected in case['exports'].items():
         assert union_make(middle['pdf_info'],mode,'images')==expected
     if case['name']=='code-literal':
