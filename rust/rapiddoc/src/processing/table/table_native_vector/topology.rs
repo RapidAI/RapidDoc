@@ -385,17 +385,29 @@ pub fn build(v: &Value) -> Result<Value, Error> {
     build_with_work(v, &mut Work(0))
 }
 pub(super) fn build_with_work(v: &Value, work: &mut Work) -> Result<Value, Error> {
-    let t: Tracks = serde::Deserialize::deserialize(&v["tracks"]).map_err(|_| invalid())?;
-    t.validate()?;
     let text = validate_text(&v["text"])?;
     let label = v["evidence_label"]
         .as_str()
         .filter(|s| ["line_grid", "rect_grid"].contains(s))
         .ok_or_else(invalid)?;
-    let mut d = match v.get("diagnostics") {
+    let d = match v.get("diagnostics") {
         None => Map::new(),
         Some(d) => d.as_object().cloned().ok_or_else(invalid)?,
     };
+    build_parts_with_work(&v["tracks"], &text, label, d, work)
+}
+pub(super) fn build_parts_with_work(
+    tracks_val: &Value,
+    text: &Text,
+    label: &str,
+    mut d: Map<String, Value>,
+    work: &mut Work,
+) -> Result<Value, Error> {
+    let t: Tracks = serde::Deserialize::deserialize(tracks_val).map_err(|_| invalid())?;
+    t.validate()?;
+    if !["line_grid", "rect_grid"].contains(&label) {
+        return Err(invalid());
+    }
     let mut edges = Vec::new();
     let mut decisions = Vec::new();
     let mut ambiguous = 0;
@@ -613,8 +625,10 @@ pub(super) fn build_with_work(v: &Value, work: &mut Work) -> Result<Value, Error
     ];
     // 两个旧阶段共用工作预算的保守上界；下游实际落格/分组仍独立校验。
     work.charge(text.glyphs.len() * specs.len() * 3 + text.glyphs.len() * text.glyphs.len() * 2)?;
-    let result = table_native_candidate::build(
-        &json!({"source":"vector_grid","rows":t.rows,"cols":t.cols,"specs":specs,"text":v["text"],"structure_support":structure,"row_stability":row_stability,"column_stability":column_stability,"issues":issues,"allow_single_row":t.is_single_row_shape,"allow_single_column":t.is_single_column_shape,"use_grid_index":true,"diagnostics":d}),
+    let result = table_native_candidate::build_with_text(
+        &json!({"source":"vector_grid","rows":t.rows,"cols":t.cols,"specs":specs,"structure_support":structure,"row_stability":row_stability,"column_stability":column_stability,"issues":issues,"allow_single_row":t.is_single_row_shape,"allow_single_column":t.is_single_column_shape,"use_grid_index":true,"diagnostics":d}),
+        text,
+        &mut Work(0),
     )?;
     d = result["diagnostics"]
         .as_object()

@@ -9,13 +9,8 @@ pub const DEFAULT_THRESHOLD: f64 = 0.9;
 
 /// Apply the same direction, DocVortex recovery and confidence policy to a planned region.
 pub fn recover(g: &Value, bbox: &Value, table: &Value, threshold: f64) -> Result<Value, Error> {
-    let angle = super::native_adapter::direction(&json!({"chars":g["chars"],"table_bbox":bbox}))?;
-    let recovered = super::native_adapter::recover_table_region_owned(json!({
-        "table_input":{"page_size":g["page_size"],"chars":g["chars"],
-            "drawing_lines":g["drawing_lines"],"rectangles":g["rectangles"],
-            "table_bbox":bbox,"angle":angle},
-        "tight_bboxes":g["tight_bboxes"],"origins":g["origins"]
-    }))?;
+    let angle = super::native_adapter::direction_parts(&g["chars"], bbox)?;
+    let recovered = super::native_adapter::recover_table_region_borrowed(g, bbox, angle)?;
     if !recovered["recovery_error"].is_null() {
         return Err(invalid());
     }
@@ -199,6 +194,14 @@ pub fn select(v: &Value) -> Result<Value, Error> {
         .as_array()
         .filter(|a| a.len() <= rapiddoc_core::resources::limit(1000))
         .ok_or_else(invalid)?;
+    let remove = flag(v, "remove_undercounted", true)?;
+    select_slice(array, remove)
+}
+
+pub(crate) fn select_slice(array: &[Value], remove: bool) -> Result<Value, Error> {
+    if array.len() > rapiddoc_core::resources::limit(1000) {
+        return Err(invalid());
+    }
     let mut candidates = Vec::new();
     let mut count = 0;
     let mut work = Work(0);
@@ -253,7 +256,6 @@ pub fn select(v: &Value) -> Result<Value, Error> {
             topology,
         });
     }
-    let remove = flag(v, "remove_undercounted", true)?;
     let kept: Vec<_> = candidates
         .iter()
         .filter(|c| {

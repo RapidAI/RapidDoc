@@ -405,14 +405,12 @@ fn horizontal_rails(
 }
 
 pub(super) fn recover(
-    request: &Value,
+    input: &Value,
+    text: &text::Text,
     allow_interleaved: bool,
     work: &mut Work,
 ) -> Result<Option<Value>, Error> {
-    let input = &request["table_input"];
     let (width, height, _) = sparse::dimensions(input)?;
-    let text: text::Text = serde_json::from_value(request["text"].clone())
-        .map_err(|_| crate::legacy_page::invalid())?;
     let em = text.median_glyph_height;
     let tolerance = 0.6f64.max(0.12 * em);
     let rules = sparse::local_rules(input, width, height)?;
@@ -440,14 +438,14 @@ pub(super) fn recover(
         .into_iter()
         .map(|(x, _)| x)
         .collect::<Vec<_>>();
-        if let Some(candidate) = paired(&text, &rails, &physical, request, width, height, work)? {
+        if let Some(candidate) = paired(text, &rails, &physical, width, height, work)? {
             return Ok(Some(candidate));
         }
     }
     if !allow_interleaved || !vertical.is_empty() {
         return Ok(None);
     }
-    let Some((edges, first_body, clipped)) = interleaved_edges(&text, &rails, height) else {
+    let Some((edges, first_body, clipped)) = interleaved_edges(text, &rails, height) else {
         return Ok(None);
     };
     let mut bands = vec![Vec::new(); edges.len() - 1];
@@ -490,7 +488,7 @@ pub(super) fn recover(
             return Ok(None);
         }
     }
-    let cuts = corridors(&text, width, body, work)?
+    let cuts = corridors(text, width, body, work)?
         .into_iter()
         .map(|[left, right]| (left + right) / 2.)
         .collect::<Vec<_>>();
@@ -531,13 +529,12 @@ pub(super) fn recover(
         return Ok(None);
     }
     for band in body {
-        if !connected(&text, band, &occupied, work)? {
+        if !connected(text, band, &occupied, work)? {
             return Ok(None);
         }
     }
     build(
-        request,
-        &text,
+        text,
         &edges,
         &cuts,
         width,
@@ -547,7 +544,6 @@ pub(super) fn recover(
 }
 
 fn build(
-    request: &Value,
     text: &text::Text,
     edges: &[f64],
     cuts: &[f64],
@@ -570,12 +566,13 @@ fn build(
         })
         })
         .collect();
-    let output = table_native_candidate::build_with_work(
+    let output = table_native_candidate::build_with_text(
         &json!({
             "source":"sparse_multiline","rows":edges.len()-1,"cols":cols,"specs":specs,
-            "text":request["text"],"structure_support":1.,"row_stability":1.,"column_stability":1.,
+            "structure_support":1.,"row_stability":1.,"column_stability":1.,
             "issues":[format!("evidence={evidence}"),format!("corridors={}",cuts.len())],"use_grid_index":true
         }),
+        text,
         work,
     )?;
     let candidate = &output["candidate"];
@@ -610,7 +607,6 @@ fn paired(
     text: &text::Text,
     rails: &[f64],
     physical: &[f64],
-    request: &Value,
     width: f64,
     height: f64,
     work: &mut Work,
@@ -694,7 +690,6 @@ fn paired(
     }
     edges.push(height);
     build(
-        request,
         text,
         &edges,
         &cuts,

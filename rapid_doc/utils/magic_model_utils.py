@@ -47,6 +47,92 @@ def _column_owner(subjects, bbox):
     return owner
 
 
+def _horizontally_near_table(bbox, table_bbox) -> bool:
+    table_width = max(table_bbox[2] - table_bbox[0], 1.0)
+    tolerance = max(12.0, table_width * 0.03)
+    return not (bbox[2] < table_bbox[0] - tolerance or bbox[0] > table_bbox[2] + tolerance)
+
+
+def _same_caption_line(first, second) -> bool:
+    first_h = max(first[3] - first[1], 1.0)
+    second_h = max(second[3] - second[1], 1.0)
+    overlap = min(first[3], second[3]) - max(first[1], second[1])
+    center_diff = abs((first[1] + first[3]) / 2.0 - (second[1] + second[3]) / 2.0)
+    return overlap / min(first_h, second_h) >= 0.6 or center_diff <= max(first_h, second_h) * 0.5
+
+
+def _stacked_table_caption_cluster_bbox(obj_idx: int, objects: list[dict], subjects: list[dict]) -> list[float]:
+    """合并同一对候选表之间的堆叠表题簇，按整簇外框计算到上下表的距离。"""
+    base = objects[obj_idx]["bbox"]
+    left, top, right, bottom = float(base[0]), float(base[1]), float(base[2]), float(base[3])
+    shared_tables = [s for s in subjects if _horizontally_near_table(base, s["bbox"])]
+    if not shared_tables:
+        return [left, top, right, bottom]
+
+    # 按 y0 排序后，向两侧吸收紧邻的同栏表题（不跨过任何表格主体）。
+    ordered = sorted(range(len(objects)), key=lambda i: (objects[i]["bbox"][1], objects[i]["bbox"][0]))
+    pos = ordered.index(obj_idx)
+
+    def has_table_between(upper_box, lower_box) -> bool:
+        for t in shared_tables:
+            tb = t["bbox"]
+            if upper_box[3] <= tb[1] + 2.0 and tb[3] <= lower_box[1] + 2.0:
+                return True
+        return False
+
+    for step in (-1, 1):
+        cur = pos
+        while 0 <= cur + step < len(ordered):
+            nxt_idx = ordered[cur + step]
+            cur_box = objects[ordered[cur]]["bbox"]
+            nxt_box = objects[nxt_idx]["bbox"]
+            next_tables = [t for t in shared_tables if _horizontally_near_table(nxt_box, t["bbox"])]
+            if not next_tables:
+                break
+            upper, lower = (nxt_box, cur_box) if step < 0 else (cur_box, nxt_box)
+            if has_table_between(upper, lower):
+                break
+            upper_h = max(upper[3] - upper[1], 1.0)
+            lower_h = max(lower[3] - lower[1], 1.0)
+            max_overlap = max(2.0, upper_h * 0.3)
+            max_gap = max(12.0, max(upper_h, lower_h) * 1.5)
+            gap = lower[1] - upper[3]
+            if not (_same_caption_line(upper, lower) or (
+                upper[1] + upper[3] < lower[1] + lower[3] and -max_overlap <= gap <= max_gap
+            )):
+                break
+            shared_tables = next_tables
+            left = min(left, float(nxt_box[0]))
+            top = min(top, float(nxt_box[1]))
+            right = max(right, float(nxt_box[2]))
+            bottom = max(bottom, float(nxt_box[3]))
+            cur += step
+    return [left, top, right, bottom]
+
+
+def _prefer_vertical_table_owner(
+    obj_bbox, subjects: list[dict], *, object_kind: str
+) -> int | None:
+    """当表题/表注位于两张纵向相邻表之间时，按整簇外框距离与表题向后/表注向前规则决胜。"""
+    if len(subjects) < 2:
+        return None
+    aligned = [i for i, s in enumerate(subjects) if _horizontally_near_table(obj_bbox, s["bbox"])]
+    if len(aligned) < 2:
+        return None
+    distances = [(i, bbox_distance(obj_bbox, subjects[i]["bbox"])) for i in aligned]
+    min_dist = min(d for _, d in distances)
+    close = [i for i, d in distances if d - min_dist <= 2.0]
+    if len(close) == 1:
+        return close[0]
+    if object_kind == "table_caption":
+        # 表格 caption 位于两表之间且距离接近时，优先归属下方的表（后一表）。
+        return max(close, key=lambda i: (subjects[i]["bbox"][1], subjects[i]["bbox"][0]))
+    if object_kind == "table_footnote":
+        # 表格 footnote 位于两表之间且距离接近时，优先归属上方的表（前一表）。
+        return min(close, key=lambda i: (subjects[i]["bbox"][1], subjects[i]["bbox"][0]))
+    return None
+
+
 def tie_up_category_by_distance_v3(
         get_subjects_func: Callable,
         get_objects_func: Callable,
@@ -54,6 +140,7 @@ def tie_up_category_by_distance_v3(
         extract_object_func: Callable = None,
         *,
         prefer_same_column: bool = True,
+        object_kind: str | None = None,
 ):
     """
     通用的类别关联方法，用于将主体对象与客体对象进行关联
@@ -84,6 +171,16 @@ def tie_up_category_by_distance_v3(
         [_column_owner(subjects, obj["bbox"]) for obj in objects]
         if prefer_same_column else [None] * M
     )
+    if object_kind in ("table_caption", "table_footnote") and N >= 2:
+        for i in range(M):
+            if owners[i] is not None:
+                continue
+            eval_bbox = (
+                _stacked_table_caption_cluster_bbox(i, objects, subjects)
+                if object_kind == "table_caption"
+                else objects[i]["bbox"]
+            )
+            owners[i] = _prefer_vertical_table_owner(eval_bbox, subjects, object_kind=object_kind)
 
     OBJ_IDX_OFFSET = 10000
     SUB_BIT_KIND, OBJ_BIT_KIND = 0, 1
@@ -197,6 +294,28 @@ def tie_up_category_by_distance_v3(
     return ret
 
 
+def _table_chain_has_caption_at_end(ordered_blocks: list[dict], pos: int, step: int) -> bool:
+    """从表格向一侧跨过仅由表题连接的相邻表，判断最外侧是否有表题。"""
+    visual_bodies = {"table_body", "image_body", "chart_body", "table", "image", "chart"}
+    while True:
+        cursor = pos + step
+        while 0 <= cursor < len(ordered_blocks):
+            kind = ordered_blocks[cursor].get("type")
+            if kind not in ("caption", "table_caption"):
+                break
+            cursor += step
+        if cursor == pos + step:
+            return False
+        if not 0 <= cursor < len(ordered_blocks):
+            return True
+        kind = ordered_blocks[cursor].get("type")
+        if kind not in ("table_body", "table"):
+            if step < 0 and kind in visual_bodies:
+                return ordered_blocks[cursor - step].get("type") == "table_caption"
+            return True
+        pos = cursor
+
+
 def tie_up_category_by_index(
         get_subjects_func: Callable,
         get_objects_func: Callable,
@@ -204,6 +323,7 @@ def tie_up_category_by_index(
         extract_object_func: Callable = None,
         object_block_type: str = "object",
         include_bbox: bool = True,
+        ordered_blocks: list[dict] | None = None,
 ):
     """
     基于index的类别关联方法，用于将主体对象与客体对象进行关联
@@ -317,7 +437,23 @@ def tie_up_category_by_index(
                         logger.debug(f"Obj index: {obj_index}, Sub index: {subjects[idx]['index']}, Center distance: {center_dist}")
                     best_subject_idx = min(center_distances, key=lambda x: x[1])[0]
             else:
-                best_subject_idx = best_subject_indices[0]
+                if object_block_type == "table_caption":
+                    if ordered_blocks:
+                        pos_by_index = {b["index"]: p for p, b in enumerate(ordered_blocks) if "index" in b}
+                        first_idx = min(best_subject_indices, key=lambda idx: subjects[idx]["index"])
+                        last_idx = max(best_subject_indices, key=lambda idx: subjects[idx]["index"])
+                        first_pos = pos_by_index.get(subjects[first_idx]["index"])
+                        last_pos = pos_by_index.get(subjects[last_idx]["index"])
+                        if first_pos is not None and last_pos is not None:
+                            first_has_above = _table_chain_has_caption_at_end(ordered_blocks, first_pos, -1)
+                            last_has_below = _table_chain_has_caption_at_end(ordered_blocks, last_pos, 1)
+                            best_subject_idx = last_idx if (first_has_above or not last_has_below) else first_idx
+                        else:
+                            best_subject_idx = last_idx
+                    else:
+                        best_subject_idx = max(best_subject_indices, key=lambda idx: subjects[idx]["index"])
+                else:
+                    best_subject_idx = best_subject_indices[0]
         else:
             raise ValueError("More than two subjects have the same minimal index difference, which is unexpected.")
 

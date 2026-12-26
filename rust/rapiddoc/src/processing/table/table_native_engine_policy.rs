@@ -58,6 +58,19 @@ pub fn inspect(v: &Value) -> Result<Value, Error> {
     validate_tree(v)?;
     let mut work = Work(0);
     let input = &v["table_input"];
+    let attempts = records(v, "vector_attempts", 1000)?;
+    let candidates = records(v, "candidates", 1000)?;
+    let text = validate_text(&v["text"])?;
+    inspect_parts(input, text.rows.len(), attempts, candidates, &mut work)
+}
+
+pub(super) fn inspect_parts(
+    input: &Value,
+    text_rows: usize,
+    attempts: &[Value],
+    candidates: &[Value],
+    work: &mut Work,
+) -> Result<Value, Error> {
     let box_ = normalized(&input["table_bbox"])?;
     let page = input["page_size"]
         .as_array()
@@ -89,11 +102,8 @@ pub fn inspect(v: &Value) -> Result<Value, Error> {
     } else {
         None
     };
-    let attempts = records(v, "vector_attempts", 1000)?;
-    let candidates = records(v, "candidates", 1000)?;
-    let text = validate_text(&v["text"])?;
-    // 复用现有候选schema/资源验证；这里不把select结果当成完整引擎决策。
-    table_native_rule::select(&json!({"candidates":candidates,"remove_undercounted":false}))?;
+    // 复用现有候选schema/资源验证；直接借用切片避免克隆与二次validate_tree。
+    table_native_rule::select_slice(candidates, false)?;
     for c in candidates {
         number(&c["text_capture"])?;
         number(&c["order_consistency"])?;
@@ -163,7 +173,7 @@ pub fn inspect(v: &Value) -> Result<Value, Error> {
                         .is_some_and(|r| r < rows)
             });
         if matches
-            && rows == text.rows.len() as u64
+            && rows == text_rows as u64
             && number(&c["text_capture"])? >= 1.
             && number(&c["order_consistency"])? >= 1.
         {

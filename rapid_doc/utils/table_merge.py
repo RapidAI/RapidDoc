@@ -5,6 +5,7 @@ from typing import Any
 
 from bs4 import BeautifulSoup, NavigableString, Tag
 
+from rapid_doc.utils.boxbase import calculate_overlap_area_2_minbox_area_ratio
 from rapid_doc.utils.cell_boundary import continues_cell
 from rapid_doc.utils.char_utils import full_to_half
 from rapid_doc.utils.enum_class import BlockType, SplitFlag
@@ -1078,6 +1079,76 @@ def perform_table_merge(
     previous_state.dirty = True
 
 
+def _normalize_bbox(bbox: Any) -> tuple[float, float, float, float] | None:
+    if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
+        return None
+    try:
+        x0, y0, x1, y1 = (float(v) for v in bbox)
+    except (TypeError, ValueError):
+        return None
+    if x1 <= x0 or y1 <= y0:
+        return None
+    return (x0, y0, x1, y1)
+
+
+def _is_seal_block(block: Any) -> bool:
+    """判断 para_block 是否为印章图像块。"""
+    if not isinstance(block, dict) or block.get("type") != BlockType.IMAGE:
+        return False
+    if block.get("sub_type") == "seal" or block.get("original_label") == "seal":
+        return True
+    for child in block.get("blocks", ()):
+        if not isinstance(child, dict) or child.get("type") != BlockType.IMAGE_BODY:
+            continue
+        if child.get("original_label") == "seal":
+            return True
+        for line in child.get("lines", ()):
+            for span in line.get("spans", ()) if isinstance(line, dict) else ():
+                if isinstance(span, dict) and span.get("original_label") == "seal":
+                    return True
+    return False
+
+
+def _block_geometry(block: dict[str, Any]) -> tuple[float, float, float, float] | None:
+    bbox = _normalize_bbox(block.get("bbox"))
+    if bbox is not None:
+        return bbox
+    for child in block.get("blocks", ()):
+        if isinstance(child, dict) and child.get("type") in (BlockType.TABLE_BODY, BlockType.IMAGE_BODY):
+            bbox = _normalize_bbox(child.get("bbox"))
+            if bbox is not None:
+                return bbox
+    return None
+
+
+def _seal_overlaps_table(seal_block: dict[str, Any], table_block: dict[str, Any]) -> bool:
+    """题注归属和续表判断共用原始浮点框，缺框或仅贴边的印章不算压表。"""
+    seal_box = _block_geometry(seal_block)
+    table_box = _block_geometry(table_block)
+    return (
+        seal_box is not None
+        and table_box is not None
+        and calculate_overlap_area_2_minbox_area_ratio(seal_box, table_box) > 0
+    )
+
+
+def _find_boundary_table_index(para_blocks: list[Any], *, from_end: bool) -> int | None:
+    """从页边界找最近的表，沿途的印章必须都与这张表相交。"""
+    indices = range(len(para_blocks) - 1, -1, -1) if from_end else range(len(para_blocks))
+    seals: list[dict[str, Any]] = []
+    for idx in indices:
+        block = para_blocks[idx]
+        if not isinstance(block, dict):
+            return None
+        if _is_seal_block(block):
+            seals.append(block)
+            continue
+        if block.get("type") == BlockType.TABLE:
+            return idx if all(_seal_overlaps_table(seal, block) for seal in seals) else None
+        return None
+    return None
+
+
 def merge_table(page_info_list):
     """合并跨页表格."""
     state_cache: dict[int, TableMergeState] = {}
@@ -1089,17 +1160,13 @@ def merge_table(page_info_list):
         page_info = page_info_list[page_idx]
         previous_page_info = page_info_list[page_idx - 1]
 
-        if not (page_info["para_blocks"] and page_info["para_blocks"][0]["type"] == BlockType.TABLE):
+        current_idx = _find_boundary_table_index(page_info.get("para_blocks") or [], from_end=False)
+        previous_idx = _find_boundary_table_index(previous_page_info.get("para_blocks") or [], from_end=True)
+        if current_idx is None or previous_idx is None:
             continue
 
-        if not (
-            previous_page_info["para_blocks"]
-            and previous_page_info["para_blocks"][-1]["type"] == BlockType.TABLE
-        ):
-            continue
-
-        current_table_block = page_info["para_blocks"][0]
-        previous_table_block = previous_page_info["para_blocks"][-1]
+        current_table_block = page_info["para_blocks"][current_idx]
+        previous_table_block = previous_page_info["para_blocks"][previous_idx]
 
         current_state = _get_or_create_table_state(current_table_block, state_cache)
         previous_state = _get_or_create_table_state(previous_table_block, state_cache)

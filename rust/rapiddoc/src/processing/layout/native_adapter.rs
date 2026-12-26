@@ -43,6 +43,14 @@ pub(crate) fn recover_table_region_owned(v: Value) -> Result<Value, Error> {
     let _budget = crate::legacy_page::budget::host_page();
     super::table_text_styles::materialization::recover_owned(v)
 }
+pub(crate) fn recover_table_region_borrowed(
+    g: &Value,
+    bbox: &Value,
+    angle: Value,
+) -> Result<Value, Error> {
+    let _budget = crate::legacy_page::budget::host_page();
+    super::table_text_styles::materialization::recover_borrowed(g, bbox, angle)
+}
 use crate::legacy_page::{invalid, limit, validate_tree, Work};
 use rapiddoc_core::Error;
 use serde_json::{json, Value};
@@ -403,25 +411,42 @@ pub fn embedded_formula_diagnostics(blocks: &Value) -> Vec<Value> {
 
 pub fn direction(v: &Value) -> Result<Value, Error> {
     validate_tree(v)?;
-    let b = array(&v["table_bbox"], 4)?;
+    direction_parts(&v["chars"], &v["table_bbox"])
+}
+
+pub(crate) fn direction_parts(chars: &Value, table_bbox: &Value) -> Result<Value, Error> {
+    let b = array(table_bbox, 4)?;
     if b.len() != 4 {
         return Err(invalid());
     }
-    let b = b.iter().map(dimension).collect::<Result<Vec<_>, _>>()?;
+    let b = [
+        dimension(&b[0])?,
+        dimension(&b[1])?,
+        dimension(&b[2])?,
+        dimension(&b[3])?,
+    ];
     let mut counts = Vec::<(i64, usize)>::new();
-    for c in array(&v["chars"], 20000)? {
+    for c in array(chars, 20000)? {
         let Some(cb) = c["bbox"].as_array().filter(|b| b.len() == 4) else {
             continue;
         };
-        if scalar(c.get("char"), true)
-            .trim_matches(rapiddoc_native::text_boundary::python_space)
-            .is_empty()
-        {
+        let is_blank = match c.get("char") {
+            Some(Value::String(s)) => s
+                .trim_matches(rapiddoc_native::text_boundary::python_space)
+                .is_empty(),
+            other => scalar(other, true)
+                .trim_matches(rapiddoc_native::text_boundary::python_space)
+                .is_empty(),
+        };
+        if is_blank {
             continue;
         }
-        let cb = cb.iter().map(dimension).collect::<Result<Vec<_>, _>>()?;
-        let x = (cb[0] + cb[2]) / 2.;
-        let y = (cb[1] + cb[3]) / 2.;
+        let cb0 = dimension(&cb[0])?;
+        let cb1 = dimension(&cb[1])?;
+        let cb2 = dimension(&cb[2])?;
+        let cb3 = dimension(&cb[3])?;
+        let x = (cb0 + cb2) / 2.;
+        let y = (cb1 + cb3) / 2.;
         if !(b[0] <= x && x <= b[2] && b[1] <= y && y <= b[3]) {
             continue;
         }

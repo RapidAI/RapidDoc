@@ -364,6 +364,25 @@ pub(super) fn prepare_parts(
     tight: Option<&Value>,
     work: &mut Work,
 ) -> Result<Value, Error> {
+    prepare_parts_with_chars(input, &input["chars"], result, tight, None, true, work)
+}
+pub(super) fn prepare_parts_with_chars(
+    input: &Value,
+    chars_value: &Value,
+    result: &Value,
+    tight: Option<&Value>,
+    tight_index: Option<&HashMap<i64, &Value>>,
+    include_cell_chars: bool,
+    work: &mut Work,
+) -> Result<Value, Error> {
+    let owned_tight_index = if tight_index.is_none() {
+        tight.map(super::build_side_index)
+    } else {
+        None
+    };
+    let tight_idx = tight_index.or(owned_tight_index.as_ref());
+    let empty_obj = json!({});
+    let empty_idx = HashMap::new();
     let p = page(&input["page_size"])?;
     let a = angle(&input["angle"])?;
     let table = coordinates(&input["table_bbox"])?;
@@ -372,12 +391,12 @@ pub(super) fn prepare_parts(
     }
     let cells = array(&result["cells"], 2000)?;
     let rules = array(&input["drawing_lines"], 5000)?;
-    let chars = array(&input["chars"], 20000)?;
+    let chars = array(chars_value, 20000)?;
     let glyphs = array(&result["text"]["glyphs"], 3000)?;
     let height = numeric(result["text"].get("median_glyph_height"))
         .filter(|&n| n > 0. && n <= 1e9)
         .ok_or_else(invalid)?;
-    let mut by_source = BTreeMap::new();
+    let mut by_source = HashMap::with_capacity(chars.len());
     for (i, c) in chars.iter().enumerate() {
         if !c.is_object() {
             return Err(invalid());
@@ -387,7 +406,7 @@ pub(super) fn prepare_parts(
             by_source.entry(id).or_insert(c);
         }
     }
-    let mut glyph_by_source = BTreeMap::new();
+    let mut glyph_by_source = HashMap::with_capacity(glyphs.len());
     for g in glyphs {
         let id = g["source_index"].as_i64().ok_or_else(invalid)?;
         coordinates(&g["bbox"])?;
@@ -538,6 +557,7 @@ pub(super) fn prepare_parts(
             }
         }
         let line_angle = (a + direction.unwrap_or(0) as i64).rem_euclid(360);
+        let need_cell_chars = include_cell_chars || !kept.is_empty();
         let mut cell_chars = Vec::new();
         let mut groups = BTreeMap::<i64, Vec<&Value>>::new();
         for g in &selected {
@@ -556,7 +576,9 @@ pub(super) fn prepare_parts(
                 if clone_bytes > rapiddoc_core::resources::limit(8_000_000) {
                     return Err(limit());
                 }
-                cell_chars.push((*c).clone());
+                if need_cell_chars {
+                    cell_chars.push((*c).clone());
+                }
             }
         }
         for g in &reading {
@@ -596,11 +618,19 @@ pub(super) fn prepare_parts(
                     .extend(m.as_object().unwrap().clone());
             }
         }
-        work.charge(cell_chars.len().saturating_mul(kept.len()))?;
-        let members = rapiddoc_native::script_geometry::refine::fraction_members(
-            &json!({"chars":cell_chars,"tight_bboxes":super::cell_side_map(tight.unwrap_or(&json!({})),&cell_chars),"drawing_lines":kept,"page_size":p,"angle":a}),
-        )?;
-        output.push(json!({"row":row,"col":col,"glyphs":selected,"chars":cell_chars,"visual_lines":lines,"fraction_members":members}));
+        work.charge(selected.len().saturating_mul(kept.len()))?;
+        let members = if kept.is_empty() && crate::legacy_page::budget::current().host {
+            json!([])
+        } else {
+            rapiddoc_native::script_geometry::refine::fraction_members(
+                &json!({"chars":cell_chars,"tight_bboxes":super::cell_side_map_indexed(tight.unwrap_or(&empty_obj),tight_idx.unwrap_or(&empty_idx),&cell_chars),"drawing_lines":kept,"page_size":p,"angle":a}),
+            )?
+        };
+        if include_cell_chars {
+            output.push(json!({"row":row,"col":col,"glyphs":selected,"chars":cell_chars,"visual_lines":lines,"fraction_members":members}));
+        } else {
+            output.push(json!({"row":row,"col":col,"glyphs":selected,"visual_lines":lines,"fraction_members":members}));
+        }
     }
     Ok(json!({"fraction_rules":kept,"cells":output}))
 }

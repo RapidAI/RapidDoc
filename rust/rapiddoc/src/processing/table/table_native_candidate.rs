@@ -195,7 +195,7 @@ pub fn build(v: &Value) -> Result<Value, Error> {
 
 pub(super) fn build_with_work(v: &Value, work: &mut Work) -> Result<Value, Error> {
     let g = grid(v, work)?;
-    let mut diagnostics = match v.get("diagnostics") {
+    let diagnostics = match v.get("diagnostics") {
         None => Map::new(),
         Some(x) => x.as_object().cloned().ok_or_else(invalid)?,
     };
@@ -203,7 +203,29 @@ pub(super) fn build_with_work(v: &Value, work: &mut Work) -> Result<Value, Error
         return Ok(rejected(diagnostics, "grid_specs"));
     }
     let t = text(&v["text"])?;
-    let matched = assign(&g, &t, work)?;
+    build_validated(v, g, diagnostics, &t, work)
+}
+
+pub(super) fn build_with_text(v: &Value, t: &Text, work: &mut Work) -> Result<Value, Error> {
+    let g = grid(v, work)?;
+    let diagnostics = match v.get("diagnostics") {
+        None => Map::new(),
+        Some(x) => x.as_object().cloned().ok_or_else(invalid)?,
+    };
+    if !g.valid {
+        return Ok(rejected(diagnostics, "grid_specs"));
+    }
+    build_validated(v, g, diagnostics, t, work)
+}
+
+fn build_validated(
+    v: &Value,
+    g: Grid,
+    mut diagnostics: Map<String, Value>,
+    t: &Text,
+    work: &mut Work,
+) -> Result<Value, Error> {
+    let matched = assign(&g, t, work)?;
     let mut assignments = BTreeMap::new();
     let mut groups = vec![Vec::<Glyph>::new(); g.specs.len()];
     let mut ambiguous = 0usize;
@@ -251,24 +273,25 @@ pub(super) fn build_with_work(v: &Value, work: &mut Work) -> Result<Value, Error
     {
         return Ok(rejected(diagnostics, "cell_writing_direction"));
     }
-    let mut cells = Vec::new();
+    let mut cells = Vec::with_capacity(g.specs.len());
     let mut content_size = 0;
     for (i, (s, glyphs)) in g.specs.iter().zip(groups.iter_mut()).enumerate() {
-        let parts = table_native_text::cell_parts_with_work(
-            &json!({"glyphs":glyphs,"median_height":t.median_glyph_height,"cell_bbox":s.bbox}),
+        let cell_box = [
+            s.bbox[0].min(s.bbox[2]),
+            s.bbox[1].min(s.bbox[3]),
+            s.bbox[0].max(s.bbox[2]),
+            s.bbox[1].max(s.bbox[3]),
+        ];
+        let (content, indices) = table_native_text::cell_parts_native(
+            std::mem::take(glyphs),
+            t.median_glyph_height,
+            (cell_box[2] > cell_box[0] && cell_box[3] > cell_box[1]).then_some(cell_box),
             work,
         )?;
-        let content = parts["text"].as_str().ok_or_else(invalid)?;
         content_size += content.len();
         if content_size > rapiddoc_core::resources::limit(1_000_000) {
             return Err(limit());
         }
-        let indices: Vec<_> = parts["parts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|p| p[1].as_i64())
-            .collect();
         cells.push(
             json!({"row":s.row,"col":s.col,"rowspan":s.rowspan,"colspan":s.colspan,
             "bbox":v["specs"][i]["bbox"],"content":content,"source_char_indices":indices}),

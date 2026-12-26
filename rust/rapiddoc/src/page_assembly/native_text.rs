@@ -6,10 +6,12 @@ use rapiddoc_native::text_boundary::python_space;
 use std::collections::BTreeMap;
 
 pub(crate) const STOP: &[&str] = &[
-    ".", "!", "?", "。", "！", "？", ")", "）", "\"", "”", ":", "：", ";", "；", "]", "】", "}",
-    ">", "》", "、", ",", "，", "-", "—", "–",
+    ".", "!", "?", "。", "！", "？", ")", "）", "\"", "”", "'", "’", "`", ":", "：", ";", "；",
+    "]", "】", "}", ">", "》", "、", ",", "，", "-", "—", "–",
 ];
-pub(crate) const START: &[&str] = &["(", "（", "\"", "“", "【", "{", "《", "<", "「", "『", "["];
+pub(crate) const START: &[&str] = &[
+    "(", "（", "\"", "“", "‘", "【", "{", "《", "<", "「", "『", "[",
+];
 
 fn difference(a: &Value, b: &Value) -> Value {
     if let (Some(a), Some(b)) = (a.as_i64(), b.as_i64()) {

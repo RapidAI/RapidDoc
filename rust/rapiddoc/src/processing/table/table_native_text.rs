@@ -185,15 +185,15 @@ pub fn normalize(s: &str) -> String {
     }
     out
 }
-fn chars(v: &Value) -> Result<&Vec<Value>, Error> {
-    v["chars"]
-        .as_array()
+fn chars_array(v: &Value) -> Result<&Vec<Value>, Error> {
+    v.as_array()
         .filter(|a| a.len() <= crate::legacy_page::budget::records(20000))
         .ok_or_else(invalid)
 }
-fn select(v: &Value, t: Box4, a: i32) -> Result<Vec<Pending>, Error> {
+fn select(chars_val: &Value, t: Box4, a: i32) -> Result<Vec<Pending>, Error> {
+    let list = chars_array(chars_val)?;
     let mut selected = Vec::new();
-    for (i, c) in chars(v)?.iter().enumerate() {
+    for (i, c) in list.iter().enumerate() {
         let Some(b) = normalize_bbox(&c["bbox"])? else {
             continue;
         };
@@ -206,7 +206,7 @@ fn select(v: &Value, t: Box4, a: i32) -> Result<Vec<Pending>, Error> {
     let mut output = Vec::new();
     let (mut space, mut line_break) = (false, false);
     for (index, i, b) in selected {
-        let c = &v["chars"][i];
+        let c = &list[i];
         let raw = if c["char"].is_null() {
             ""
         } else {
@@ -258,7 +258,7 @@ pub fn pending(v: &Value) -> Result<Value, Error> {
     validate_tree(v)?;
     let out = match normalize_bbox(&v["table_bbox"])? {
         None => Vec::new(),
-        Some(t) => select(v, t, angle(&v["angle"])?)?,
+        Some(t) => select(&v["chars"], t, angle(&v["angle"])?)?,
     };
     serde_json::to_value(out).map_err(|_| invalid())
 }
@@ -562,7 +562,42 @@ pub(super) fn cell_parts_with_visual_lines(
     work: &mut Work,
     include_visual_lines: bool,
 ) -> Result<Value, Error> {
-    let glyphs: Vec<Glyph> = serde_json::from_value(v["glyphs"].clone()).map_err(|_| invalid())?;
+    let glyphs: Vec<Glyph> = serde::Deserialize::deserialize(&v["glyphs"]).map_err(|_| invalid())?;
+    let height = number(&v["median_height"])?
+        .filter(|h| *h > 0. && *h <= 1e9)
+        .ok_or_else(invalid)?;
+    let cell_bbox = match v.get("cell_bbox") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(normalize_bbox(value)?.ok_or_else(invalid)?),
+    };
+    let (parts, context, groups, line_starts) =
+        cell_parts_core(glyphs, height, cell_bbox, work, include_visual_lines)?;
+    let mut result = serde_json::json!({"parts":parts,"text":context,"groups":groups});
+    if include_visual_lines {
+        result["line_starts"] = serde_json::json!(line_starts);
+    }
+    Ok(result)
+}
+
+pub(super) fn cell_parts_native(
+    glyphs: Vec<Glyph>,
+    height: f64,
+    cell_bbox: Option<[f64; 4]>,
+    work: &mut Work,
+) -> Result<(String, Vec<i64>), Error> {
+    let (parts, context, _, _) = cell_parts_core(glyphs, height, cell_bbox, work, false)?;
+    let indices = parts.into_iter().filter_map(|(_, id)| id).collect();
+    Ok((context, indices))
+}
+
+#[allow(clippy::type_complexity)]
+fn cell_parts_core(
+    glyphs: Vec<Glyph>,
+    height: f64,
+    cell_bbox: Option<[f64; 4]>,
+    work: &mut Work,
+    include_visual_lines: bool,
+) -> Result<(Vec<(String, Option<i64>)>, String, Vec<Vec<usize>>, Vec<usize>), Error> {
     if glyphs.len() > crate::legacy_page::budget::records(3000)
         || glyphs.iter().any(|g| {
             g.source_index.unsigned_abs() > rapiddoc_core::resources::limit(1_000_000_000_000)
@@ -574,18 +609,12 @@ pub(super) fn cell_parts_with_visual_lines(
     {
         return Err(limit());
     }
-    let height = number(&v["median_height"])?
-        .filter(|h| *h > 0. && *h <= 1e9)
-        .ok_or_else(invalid)?;
+    if !(height.is_finite() && height > 0. && height <= 1e9) {
+        return Err(invalid());
+    }
     work.charge(glyphs.len() * glyphs.len() * 2)?;
     let angle = cell_writing_angle(&glyphs).unwrap_or_default();
-    let cell = match v.get("cell_bbox") {
-        None | Some(Value::Null) => None,
-        Some(value) => Some(rotation::rotated(
-            normalize_bbox(value)?.ok_or_else(invalid)?,
-            angle,
-        )),
-    };
+    let cell = cell_bbox.map(|b| rotation::rotated(b, angle));
     let use_advance = angle != 0;
     let (glyphs, groups, height) = cell_text_rows(glyphs, height, cell)?;
     let mut parts: Vec<(String, Option<i64>)> = Vec::new();
@@ -643,11 +672,7 @@ pub(super) fn cell_parts_with_visual_lines(
             return Err(limit());
         }
     }
-    let mut result = serde_json::json!({"parts":parts,"text":context,"groups":groups});
-    if include_visual_lines {
-        result["line_starts"] = serde_json::json!(line_starts);
-    }
-    Ok(result)
+    Ok((parts, context, groups, line_starts))
 }
 pub(super) fn tokens(glyphs: &[Glyph], width: f64, height: f64) -> Vec<Token> {
     if glyphs.is_empty() {
@@ -681,11 +706,18 @@ pub fn prepare(v: &Value) -> Result<Option<Text>, Error> {
 }
 pub(super) fn prepare_with_work(v: &Value, work: &mut Work) -> Result<Option<Text>, Error> {
     validate_tree(v)?;
+    prepare_parts_with_work(v, &v["chars"], work)
+}
+pub(super) fn prepare_parts_with_work(
+    v: &Value,
+    chars_val: &Value,
+    work: &mut Work,
+) -> Result<Option<Text>, Error> {
     let Some(t) = normalize_bbox(&v["table_bbox"])? else {
         return Ok(None);
     };
     let a = angle(&v["angle"])?;
-    let pending = select(v, t, a)?;
+    let pending = select(chars_val, t, a)?;
     if pending.is_empty() {
         return Ok(None);
     }
@@ -710,7 +742,7 @@ pub(super) fn prepare_with_work(v: &Value, work: &mut Work) -> Result<Option<Tex
     .max(0.1);
     let selected: BTreeSet<_> = pending.iter().map(|g| g.source_index).collect();
     let mut spacing = BTreeMap::new();
-    for (i, c) in chars(v)?.iter().enumerate() {
+    for (i, c) in chars_array(chars_val)?.iter().enumerate() {
         let index = source_index(c, i)?;
         if !selected.contains(&index) {
             continue;

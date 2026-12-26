@@ -567,7 +567,6 @@ pub fn inspect_tracks(v: &Value) -> Result<Value, Error> {
 }
 fn hypothesis(
     b: Builder<'_>,
-    text: &Value,
     d: &mut Map<String, Value>,
     cache: &mut Cache,
     work: &mut Work,
@@ -577,8 +576,11 @@ fn hypothesis(
     let Some(tracks) = b.tracks(d, cache, work)? else {
         return Ok(Value::Null);
     };
-    let result = topology::build_with_work(
-        &json!({"tracks":tracks,"text":text,"evidence_label":label,"diagnostics":d}),
+    let result = topology::build_parts_with_work(
+        &tracks,
+        b.text,
+        label,
+        std::mem::take(d),
         work,
     )?;
     *d = result["diagnostics"]
@@ -595,19 +597,38 @@ pub(in crate::processing) fn generate_with_work(
     work: &mut Work,
 ) -> Result<Value, Error> {
     let text = preflight(v)?;
+    generate_parts_with_work(&v["table_input"], &text, work)
+}
+pub(in crate::processing) fn generate_parts_with_work(
+    input: &Value,
+    text: &Text,
+    work: &mut Work,
+) -> Result<Value, Error> {
+    let b_rect = bbox(input)?;
+    for n in b_rect {
+        if !n.is_finite() || n.abs() > 1e9 {
+            return Err(invalid());
+        }
+    }
+    let lines = drawings(input)?;
+    let rects = input
+        .get("rectangles")
+        .map_or(Some(0), |a| a.as_array().map(Vec::len))
+        .ok_or_else(invalid)?;
+    if lines.len() + rects > rapiddoc_core::resources::limit(5000) {
+        return Err(limit());
+    }
     let mut cache = Cache::new();
-    let input = &v["table_input"];
-    let line_input = without_decorations(input, &text, work)?;
+    let line_input = without_decorations(input, text, work)?;
     let mut raw = Map::new();
     let mut line = hypothesis(
         Builder {
             input: &line_input,
-            text: &text,
+            text,
             drawing: true,
             rect: false,
             supported: false,
         },
-        &v["text"],
         &mut raw,
         &mut cache,
         work,
@@ -625,12 +646,11 @@ pub(in crate::processing) fn generate_with_work(
         let next = hypothesis(
             Builder {
                 input: &line_input,
-                text: &text,
+                text,
                 drawing: true,
                 rect: false,
                 supported: true,
             },
-            &v["text"],
             &mut supported,
             &mut cache,
             work,
@@ -658,12 +678,11 @@ pub(in crate::processing) fn generate_with_work(
     let candidate = hypothesis(
         Builder {
             input,
-            text: &text,
+            text,
             drawing: false,
             rect: true,
             supported: false,
         },
-        &v["text"],
         &mut rect,
         &mut cache,
         work,

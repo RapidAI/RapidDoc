@@ -995,6 +995,24 @@ pub(in crate::processing) fn accepts(
     let groups = row_groups(&text, work)?;
     Ok(build(input, &text, &groups, work)?.is_some())
 }
+pub(in crate::processing) fn generate_parts_with_work(
+    input: &Value,
+    original: &Text,
+    work: &mut Work,
+) -> Result<(Option<Value>, Text), Error> {
+    let text = regroup_text(original, work)?;
+    if text
+        .rows
+        .iter()
+        .enumerate()
+        .any(|(i, r)| r.row_index != i as i64)
+    {
+        return Err(invalid());
+    }
+    let groups = row_groups(&text, work)?;
+    let candidate = build(input, &text, &groups, work)?;
+    Ok((candidate, text))
+}
 pub(in crate::processing) fn generate_with_work(
     v: &Value,
     work: &mut Work,

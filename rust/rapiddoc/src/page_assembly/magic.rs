@@ -56,6 +56,19 @@ fn footnote_distance(a: &Value, b: &Value) -> f64 {
     }
     distance(a, b)
 }
+fn is_table_overlapping_seal(det: &Value, table_bboxes: &[Value]) -> bool {
+    if det.get("original_label").and_then(Value::as_str) != Some("seal") {
+        return false;
+    }
+    let a = bb(&det["bbox"]);
+    if a[2] <= a[0] || a[3] <= a[1] {
+        return false;
+    }
+    table_bboxes.iter().any(|tb| {
+        let b = bb(tb);
+        b[2] > b[0] && b[3] > b[1] && a[2].min(b[2]) > a[0].max(b[0]) && a[3].min(b[3]) > a[1].max(b[1])
+    })
+}
 fn remove_marked(data: &mut Vec<Value>, marked: &[usize]) {
     let remove: Vec<_> = marked.iter().map(|&i| data[i].clone()).collect();
     remove_values(data, &remove);
@@ -120,14 +133,14 @@ fn normalize(
         }
     }
     remove_marked(&mut data, &marked);
-    let figures: Vec<_> = data
-        .iter()
-        .filter(|d| cat(d) == 3)
-        .map(|d| d["bbox"].clone())
-        .collect();
     let tables: Vec<_> = data
         .iter()
         .filter(|d| cat(d) == 5)
+        .map(|d| d["bbox"].clone())
+        .collect();
+    let figures: Vec<_> = data
+        .iter()
+        .filter(|d| cat(d) == 3 && !is_table_overlapping_seal(d, &tables))
         .map(|d| d["bbox"].clone())
         .collect();
     for d in data.iter_mut().filter(|d| cat(d) == 7) {
@@ -169,9 +182,16 @@ fn normalize(
         return Ok(data);
     }
     // PP uses the same title label for images and tables.
+    let tables_after_merge: Vec<_> = data
+        .iter()
+        .filter(|d| cat(d) == 5)
+        .map(|d| d["bbox"].clone())
+        .collect();
     let media: Vec<_> = data
         .iter()
-        .filter(|d| matches!(cat(d), 3 | 5))
+        .filter(|d| {
+            cat(d) == 5 || (cat(d) == 3 && !is_table_overlapping_seal(d, &tables_after_merge))
+        })
         .map(|d| json!({"category_id":cat(d), "bbox":d["bbox"]}))
         .collect();
     for d in data.iter_mut().filter(|d| cat(d) == 1) {
@@ -190,11 +210,13 @@ fn normalize(
             }
         }
     }
+    let has_non_seal_figure = media.iter().any(|m| cat(m) == 3);
+    let has_table = !tables_after_merge.is_empty();
     // Keep orphan annotations in the text stream instead of losing their OCR.
     for d in &mut data {
         if match cat(d) {
-            4 | 101 => figures.is_empty(),
-            6 | 7 => tables.is_empty(),
+            4 | 101 => !has_non_seal_figure,
+            6 | 7 => !has_table,
             _ => false,
         } {
             d["category_id"] = json!(1);
@@ -241,17 +263,161 @@ fn column_owner(subjects: &[Value], bbox: &Value) -> Option<usize> {
     owner
 }
 
+fn horizontally_near_table(bbox: [f64; 4], table_bbox: [f64; 4]) -> bool {
+    let table_width = (table_bbox[2] - table_bbox[0]).max(1.0);
+    let tolerance = 12.0f64.max(table_width * 0.03);
+    !(bbox[2] < table_bbox[0] - tolerance || bbox[0] > table_bbox[2] + tolerance)
+}
+
+fn same_caption_line(first: [f64; 4], second: [f64; 4]) -> bool {
+    let first_h = (first[3] - first[1]).max(1.0);
+    let second_h = (second[3] - second[1]).max(1.0);
+    let overlap = first[3].min(second[3]) - first[1].max(second[1]);
+    let center_diff = ((first[1] + first[3]) * 0.5 - (second[1] + second[3]) * 0.5).abs();
+    overlap / first_h.min(second_h) >= 0.6 || center_diff <= first_h.max(second_h) * 0.5
+}
+
+fn stacked_table_caption_cluster_bbox(
+    obj_idx: usize,
+    objects: &[Value],
+    subjects: &[Value],
+) -> [f64; 4] {
+    let base = bb(&objects[obj_idx]["bbox"]);
+    let (mut left, mut top, mut right, mut bottom) = (base[0], base[1], base[2], base[3]);
+    let mut shared_tables: Vec<[f64; 4]> = subjects
+        .iter()
+        .map(|s| bb(&s["bbox"]))
+        .filter(|&tb| horizontally_near_table(base, tb))
+        .collect();
+    if shared_tables.is_empty() {
+        return base;
+    }
+
+    let mut ordered: Vec<usize> = (0..objects.len()).collect();
+    ordered.sort_by(|&a, &b| {
+        let ba = bb(&objects[a]["bbox"]);
+        let bb_ = bb(&objects[b]["bbox"]);
+        ba[1]
+            .partial_cmp(&bb_[1])
+            .unwrap()
+            .then_with(|| ba[0].partial_cmp(&bb_[0]).unwrap())
+    });
+    let pos = ordered.iter().position(|&i| i == obj_idx).unwrap();
+
+    for step in [-1isize, 1isize] {
+        let mut cur = pos as isize;
+        while cur + step >= 0 && ((cur + step) as usize) < ordered.len() {
+            let nxt_idx = ordered[(cur + step) as usize];
+            let cur_box = bb(&objects[ordered[cur as usize]]["bbox"]);
+            let nxt_box = bb(&objects[nxt_idx]["bbox"]);
+            let next_tables: Vec<[f64; 4]> = shared_tables
+                .iter()
+                .copied()
+                .filter(|&tb| horizontally_near_table(nxt_box, tb))
+                .collect();
+            if next_tables.is_empty() {
+                break;
+            }
+            let (upper, lower) = if step < 0 {
+                (nxt_box, cur_box)
+            } else {
+                (cur_box, nxt_box)
+            };
+            let table_between = next_tables
+                .iter()
+                .any(|tb| upper[3] <= tb[1] + 2.0 && tb[3] <= lower[1] + 2.0);
+            if table_between {
+                break;
+            }
+            let upper_h = (upper[3] - upper[1]).max(1.0);
+            let lower_h = (lower[3] - lower[1]).max(1.0);
+            let max_overlap = 2.0f64.max(upper_h * 0.3);
+            let max_gap = 12.0f64.max(upper_h.max(lower_h) * 1.5);
+            let gap = lower[1] - upper[3];
+            let stacked = same_caption_line(upper, lower)
+                || (upper[1] + upper[3] < lower[1] + lower[3]
+                    && -max_overlap <= gap
+                    && gap <= max_gap);
+            if !stacked {
+                break;
+            }
+            shared_tables = next_tables;
+            left = left.min(nxt_box[0]);
+            top = top.min(nxt_box[1]);
+            right = right.max(nxt_box[2]);
+            bottom = bottom.max(nxt_box[3]);
+            cur += step;
+        }
+    }
+    [left, top, right, bottom]
+}
+
+fn prefer_vertical_table_owner(
+    obj_bbox: [f64; 4],
+    subjects: &[Value],
+    object_kind: Option<&str>,
+) -> Option<usize> {
+    let kind = object_kind?;
+    if subjects.len() < 2 {
+        return None;
+    }
+    let aligned: Vec<usize> = subjects
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| horizontally_near_table(obj_bbox, bb(&s["bbox"])).then_some(i))
+        .collect();
+    if aligned.len() < 2 {
+        return None;
+    }
+    let obj_val = json!(obj_bbox);
+    let distances: Vec<(usize, f64)> = aligned
+        .into_iter()
+        .map(|i| (i, distance(&obj_val, &subjects[i]["bbox"])))
+        .collect();
+    let min_dist = distances
+        .iter()
+        .map(|&(_, d)| d)
+        .fold(f64::INFINITY, f64::min);
+    let close: Vec<usize> = distances
+        .into_iter()
+        .filter_map(|(i, d)| (d - min_dist <= 2.0).then_some(i))
+        .collect();
+    if close.len() == 1 {
+        return Some(close[0]);
+    }
+    match kind {
+        "table_caption" => close.into_iter().max_by(|&a, &b| {
+            let ba = bb(&subjects[a]["bbox"]);
+            let bb_ = bb(&subjects[b]["bbox"]);
+            ba[1]
+                .partial_cmp(&bb_[1])
+                .unwrap()
+                .then_with(|| ba[0].partial_cmp(&bb_[0]).unwrap())
+        }),
+        "table_footnote" => close.into_iter().min_by(|&a, &b| {
+            let ba = bb(&subjects[a]["bbox"]);
+            let bb_ = bb(&subjects[b]["bbox"]);
+            ba[1]
+                .partial_cmp(&bb_[1])
+                .unwrap()
+                .then_with(|| ba[0].partial_cmp(&bb_[0]).unwrap())
+        }),
+        _ => None,
+    }
+}
+
 fn pair(
     mut subjects: Vec<Value>,
     mut objects: Vec<Value>,
     prefer_same_column: bool,
+    object_kind: Option<&str>,
     work: &mut Work,
 ) -> Result<Vec<(usize, Value, Vec<Value>)>, Error> {
     let key = |a: &Value| num(&a["bbox"][0]).powi(2) + num(&a["bbox"][1]).powi(2);
     subjects.sort_by(|a, b| key(a).partial_cmp(&key(b)).unwrap());
     objects.sort_by(|a, b| key(a).partial_cmp(&key(b)).unwrap());
     let n = subjects.len();
-    let owners: Vec<_> = if prefer_same_column {
+    let mut owners: Vec<_> = if prefer_same_column {
         work.charge(n * objects.len())?;
         objects
             .iter()
@@ -260,6 +426,19 @@ fn pair(
     } else {
         vec![None; objects.len()]
     };
+    if matches!(object_kind, Some("table_caption" | "table_footnote")) && n >= 2 {
+        for i in 0..objects.len() {
+            if owners[i].is_some() {
+                continue;
+            }
+            let eval_bbox = if object_kind == Some("table_caption") {
+                stacked_table_caption_cluster_bbox(i, &objects, &subjects)
+            } else {
+                bb(&objects[i]["bbox"])
+            };
+            owners[i] = prefer_vertical_table_owner(eval_bbox, &subjects, object_kind);
+        }
+    }
     let mut seen = vec![false; n + objects.len()];
     let mut seen_sub = vec![false; n];
     let mut result: Vec<(usize, Value, Vec<Value>)> = Vec::new();
@@ -375,24 +554,43 @@ pub(super) fn extract(
             .collect::<Vec<_>>()
     };
     let mut categories = json!({"discarded_blocks":get(2),"text_blocks":get(1),"title_blocks":get(0),"formula_number_blocks":get(9)});
+    let table_bboxes: Vec<_> = data
+        .iter()
+        .filter(|d| cat(d) == 5)
+        .map(|d| d["bbox"].clone())
+        .collect();
     for (subject, caption, footnote, prefix) in [(3, 4, 101, "img"), (5, 6, 7, "table")] {
+        let (subjects_raw, table_seals_raw): (Vec<_>, Vec<_>) = if subject == 3 {
+            get(subject)
+                .into_iter()
+                .partition(|d| !is_table_overlapping_seal(d, &table_bboxes))
+        } else {
+            (get(subject), Vec::new())
+        };
+        let cap_kind = (subject == 5).then_some("table_caption");
+        let foot_kind = (subject == 5).then_some("table_footnote");
         let captions = pair(
-            reduce(get(subject), work)?,
+            reduce(subjects_raw.clone(), work)?,
             reduce(get(caption), work)?,
             group_media_annotations,
+            cap_kind,
             work,
         )?;
         let footnotes = pair(
-            reduce(get(subject), work)?,
+            reduce(subjects_raw, work)?,
             reduce(get(footnote), work)?,
             group_media_annotations,
+            foot_kind,
             work,
         )?;
         let mut bodies = Vec::new();
         let mut caps = Vec::new();
         let mut feet = Vec::new();
         let mut maybe = Vec::new();
-        for (i, (index, mut body, mut child_caps)) in captions.into_iter().enumerate() {
+        let mut next_group_id = 0usize;
+        for (index, mut body, mut child_caps) in captions {
+            let i = next_group_id;
+            next_group_id += 1;
             let mut child_feet = footnotes
                 .iter()
                 .find(|r| r.0 == index)
@@ -413,6 +611,11 @@ pub(super) fn extract(
             }
             caps.extend(child_caps);
             feet.extend(child_feet);
+        }
+        for mut seal in reduce(table_seals_raw, work)? {
+            seal["group_id"] = json!(next_group_id);
+            next_group_id += 1;
+            maybe.push(seal);
         }
         bodies.extend(maybe);
         categories[format!("{prefix}_body_blocks")] = json!(bodies);
@@ -616,7 +819,45 @@ mod annotation_ownership {
             json!({"bbox":[104,0,204,90]}),
         ];
         let caps = vec![json!({"bbox":[104,100,204,112]})];
-        let groups = pair(bodies, caps, true, &mut Work(0)).unwrap();
+        let groups = pair(bodies, caps, true, None, &mut Work(0)).unwrap();
         assert_eq!(groups.iter().find(|g| !g.2.is_empty()).unwrap().0, 1);
+    }
+
+    #[test]
+    fn overlapping_seal_does_not_steal_table_caption_or_footnote() {
+        let mut title = json!({"category_id":1,"score":1,"poly":[100,80,400,80,400,96,100,96],"original_label":"figure_title"});
+        let table = json!({"category_id":5,"score":1,"poly":[100,100,400,100,400,260,100,260],"original_label":"table"});
+        let seal = json!({"category_id":3,"score":1,"poly":[300,200,410,200,410,280,300,280],"original_label":"seal"});
+        let note = json!({"category_id":1,"score":1,"poly":[100,266,400,266,400,282,100,282],"original_label":"vision_footnote"});
+        title["original_order"] = json!(0);
+        let inputs = vec![title, table, seal, note];
+        let mut writer = None;
+        let (cats, _) = extract(&inputs, 1., true, true, &mut Work(0), &mut writer).unwrap();
+        assert_eq!(cats["table_caption_blocks"].as_array().unwrap().len(), 1);
+        assert_eq!(cats["table_footnote_blocks"].as_array().unwrap().len(), 1);
+        assert_eq!(cats["img_body_blocks"].as_array().unwrap().len(), 1);
+        assert_eq!(cats["img_caption_blocks"].as_array().unwrap().len(), 0);
+        assert_eq!(cats["img_footnote_blocks"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn stacked_table_caption_cluster_stays_with_following_table() {
+        let inputs = vec![
+            json!({"category_id":5,"score":1,"poly":[50,10,400,10,400,90,50,90]}),
+            json!({"category_id":6,"score":1,"poly":[50,102,300,102,300,114,50,114]}),
+            json!({"category_id":6,"score":1,"poly":[300,116,400,116,400,128,300,128]}),
+            json!({"category_id":5,"score":1,"poly":[50,132,400,132,400,220,50,220]}),
+        ];
+        let mut writer = None;
+        let (cats, _) = extract(&inputs, 1., true, true, &mut Work(0), &mut writer).unwrap();
+        let bodies = cats["table_body_blocks"].as_array().unwrap();
+        let caps = cats["table_caption_blocks"].as_array().unwrap();
+        let lower_group = bodies
+            .iter()
+            .max_by(|a, b| num(&a["bbox"][1]).partial_cmp(&num(&b["bbox"][1])).unwrap())
+            .unwrap()["group_id"]
+            .clone();
+        assert_eq!(caps.len(), 2);
+        assert!(caps.iter().all(|c| c["group_id"] == lower_group));
     }
 }

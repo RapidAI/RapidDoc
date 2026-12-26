@@ -152,6 +152,17 @@ mod tests {
     }
 }
 pub(in crate::processing) fn tight(left: &Value, right: &Value) -> bool {
+    tight_with_side(left, None, None, right, None, None)
+}
+
+pub(in crate::processing) fn tight_with_side(
+    left: &Value,
+    left_tight: Option<&Value>,
+    left_origin: Option<&Value>,
+    right: &Value,
+    right_tight: Option<&Value>,
+    right_origin: Option<&Value>,
+) -> bool {
     let (ls, rs) = (
         raw_string(left.get("char"), false),
         raw_string(right.get("char"), false),
@@ -224,10 +235,9 @@ pub(in crate::processing) fn tight(left: &Value, right: &Value) -> bool {
     {
         return false;
     }
-    let (Some(lb), Some(rb)) = (
-        values(&left["tight_bbox"], 4),
-        values(&right["tight_bbox"], 4),
-    ) else {
+    let left_tb = left_tight.unwrap_or(&left["tight_bbox"]);
+    let right_tb = right_tight.unwrap_or(&right["tight_bbox"]);
+    let (Some(lb), Some(rb)) = (values(left_tb, 4), values(right_tb, 4)) else {
         return false;
     };
     let local = |b: Vec<f64>| {
@@ -247,8 +257,10 @@ pub(in crate::processing) fn tight(left: &Value, right: &Value) -> bool {
     {
         return false;
     }
-    if !left["origin"].is_null() && !right["origin"].is_null() {
-        let (Some(lo), Some(ro)) = (values(&left["origin"], 2), values(&right["origin"], 2)) else {
+    let left_orig = left_origin.unwrap_or(&left["origin"]);
+    let right_orig = right_origin.unwrap_or(&right["origin"]);
+    if !left_orig.is_null() && !right_orig.is_null() {
+        let (Some(lo), Some(ro)) = (values(left_orig, 2), values(right_orig, 2)) else {
             return false;
         };
         let perpendicular = if [90, 270].contains(&angle) { 0 } else { 1 };

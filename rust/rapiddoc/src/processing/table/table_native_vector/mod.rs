@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 mod pipeline;
 pub(super) mod python_set;
 mod topology;
-pub(super) use pipeline::generate_with_work;
+pub(super) use pipeline::{generate_parts_with_work, generate_with_work};
 pub use pipeline::{generate, inspect_tracks};
 pub use topology::build;
 pub(super) fn validate_text(v: &Value) -> Result<super::table_native_text::Text, Error> {

@@ -9,7 +9,7 @@ from typing import List, Tuple, Dict
 
 from rapid_doc.utils.boxbase import (
     bbox_relative_pos, calculate_iou, bbox_distance, get_minbox_if_overlap_by_ratio,
-    calculate_overlap_area_in_bbox1_area_ratio,
+    calculate_overlap_area_in_bbox1_area_ratio, calculate_overlap_area_2_minbox_area_ratio,
 )
 from rapid_doc.utils.enum_class import CategoryId, ContentType
 from rapid_doc.utils.magic_model_utils import _column_owner, tie_up_category_by_distance_v3, reduct_overlap
@@ -45,9 +45,27 @@ class MagicModel:
         if self.__group_media_annotations:
             self.__assign_media_annotations()
 
+    @staticmethod
+    def _is_table_overlapping_seal(det: dict, tables: list[dict]) -> bool:
+        """压表印章不参与表/图的题注和脚注归属，避免抢走表格标题或阻断续表题。"""
+        if det.get('original_label') != 'seal':
+            return False
+        bbox = det.get('bbox')
+        if not bbox or len(bbox) != 4:
+            return False
+        return any(
+            calculate_overlap_area_2_minbox_area_ratio(bbox, table['bbox']) > 0
+            for table in tables
+        )
+
     def __assign_media_annotations(self):
         dets = self.__page_model_info['layout_dets']
-        media = [d for d in dets if d['category_id'] in (CategoryId.ImageBody, CategoryId.TableBody)]
+        tables = [d for d in dets if d['category_id'] == CategoryId.TableBody]
+        media = [
+            d for d in dets
+            if d['category_id'] == CategoryId.TableBody
+            or (d['category_id'] == CategoryId.ImageBody and not self._is_table_overlapping_seal(d, tables))
+        ]
         for det in dets:
             label = det.get('original_label')
             if det['category_id'] != CategoryId.Text or label not in ('figure_title', 'vision_footnote'):
@@ -62,7 +80,7 @@ class MagicModel:
             elif det['bbox'][1] >= body['bbox'][3]:
                 det['category_id'] = CategoryId.ImageFootnote if image else CategoryId.TableFootnote
         # Without a matching body the grouping stage would drop the annotation.
-        kinds = {d['category_id'] for d in dets}
+        kinds = {d['category_id'] for d in media}
         parents = {
             CategoryId.ImageCaption: CategoryId.ImageBody,
             CategoryId.ImageFootnote: CategoryId.ImageBody,
@@ -157,7 +175,8 @@ class MagicModel:
                 figures.append(obj)
             elif obj['category_id'] == CategoryId.TableBody:
                 tables.append(obj)
-        
+
+        figures = [fig for fig in figures if not self._is_table_overlapping_seal(fig, tables)]
         if not footnotes or not figures:
             return
         
@@ -259,9 +278,15 @@ class MagicModel:
         
         return bbox_distance(bbox1, bbox2)
     
-    def __tie_up_category_by_distance_v3(self, subject_category_id, object_category_id):
+    def __tie_up_category_by_distance_v3(
+        self, subject_category_id, object_category_id, *, exclude_table_seals=False, object_kind=None
+    ):
         """根据距离关联主体和客体类别"""
-        
+        tables = (
+            [x for x in self.__page_model_info['layout_dets'] if x['category_id'] == CategoryId.TableBody]
+            if exclude_table_seals else []
+        )
+
         def get_subjects():
             return reduct_overlap([
                 {
@@ -273,6 +298,7 @@ class MagicModel:
                 }
                 for x in self.__page_model_info['layout_dets']
                 if x['category_id'] == subject_category_id
+                and not (exclude_table_seals and self._is_table_overlapping_seal(x, tables))
             ])
         
         def get_objects():
@@ -289,16 +315,19 @@ class MagicModel:
             ])
         
         return tie_up_category_by_distance_v3(
-            get_subjects, get_objects, prefer_same_column=self.__group_media_annotations
+            get_subjects,
+            get_objects,
+            prefer_same_column=self.__group_media_annotations,
+            object_kind=object_kind,
         )
     
     def get_imgs(self) -> List[Dict]:
         """获取图像区块"""
         with_captions = self.__tie_up_category_by_distance_v3(
-            CategoryId.ImageBody, CategoryId.ImageCaption
+            CategoryId.ImageBody, CategoryId.ImageCaption, exclude_table_seals=True
         )
         with_footnotes = self.__tie_up_category_by_distance_v3(
-            CategoryId.ImageBody, CategoryId.ImageFootnote
+            CategoryId.ImageBody, CategoryId.ImageFootnote, exclude_table_seals=True
         )
         
         ret = []
@@ -311,16 +340,35 @@ class MagicModel:
             d = next(filter(lambda x: x['sub_idx'] == filter_idx, with_footnotes))
             record['image_footnote_list'] = d['obj_bboxes']
             ret.append(record)
+
+        tables = [x for x in self.__page_model_info['layout_dets'] if x['category_id'] == CategoryId.TableBody]
+        table_seals = reduct_overlap([
+            {
+                'bbox': x['bbox'],
+                'score': x['score'],
+                'original_label': x.get('original_label'),
+                'original_order': x.get('original_order'),
+                'polygon_points': x.get('polygon_points'),
+            }
+            for x in self.__page_model_info['layout_dets']
+            if x['category_id'] == CategoryId.ImageBody and self._is_table_overlapping_seal(x, tables)
+        ])
+        for seal in table_seals:
+            ret.append({
+                'image_body': seal,
+                'image_caption_list': [],
+                'image_footnote_list': [],
+            })
         
         return ret
     
     def get_tables(self) -> List[Dict]:
         """获取表格区块"""
         with_captions = self.__tie_up_category_by_distance_v3(
-            CategoryId.TableBody, CategoryId.TableCaption
+            CategoryId.TableBody, CategoryId.TableCaption, object_kind="table_caption"
         )
         with_footnotes = self.__tie_up_category_by_distance_v3(
-            CategoryId.TableBody, CategoryId.TableFootnote
+            CategoryId.TableBody, CategoryId.TableFootnote, object_kind="table_footnote"
         )
         
         ret = []

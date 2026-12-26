@@ -55,7 +55,7 @@ fn count(v: &Value, k: &str) -> usize {
 }
 fn facts(
     input: &Value,
-    txt: &Value,
+    text_rows: usize,
     attempts: &[Value],
     candidates: &[Value],
     work: &mut Work,
@@ -69,9 +69,8 @@ fn facts(
                 .sum::<usize>()
             + attempts.len() * 8,
     )?;
-    policy::inspect(
-        &value_object!({"table_input":input,"text":txt,"vector_attempts":attempts.to_vec(),"candidates":candidates.to_vec()}),
-    )
+    let mut inspect_work = Work(0);
+    policy::inspect_parts(input, text_rows, attempts, candidates, &mut inspect_work)
 }
 fn select(candidates: &mut Vec<Value>, remove: bool, work: &mut Work) -> Result<Value, Error> {
     work.charge(
@@ -80,26 +79,7 @@ fn select(candidates: &mut Vec<Value>, remove: bool, work: &mut Work) -> Result<
             .map(|c| count(c, "cells") * (candidates.len() + 1))
             .sum::<usize>(),
     )?;
-    // Keep the same JSON wrapper and validator. Transfer the array temporarily
-    // instead of deep-copying every candidate for each arbitration pass.
-    let mut request = json!({"remove_undercounted":remove});
-    request["candidates"] = Value::Array(std::mem::take(candidates));
-    struct Restore<'a> {
-        original: &'a mut Vec<Value>,
-        request: Value,
-    }
-    impl Drop for Restore<'_> {
-        fn drop(&mut self) {
-            *self.original = std::mem::take(self.request["candidates"].as_array_mut().unwrap());
-        }
-    }
-    let guard = Restore {
-        original: candidates,
-        request,
-    };
-    // Restore on both Result::Err and unwinding; only the temporary wrapper owns
-    // the array while the unchanged read-only arbiter runs.
-    arbitration::select(&guard.request)
+    arbitration::select_slice(candidates, remove)
 }
 fn values(v: &mut Value, k: &str) -> Result<Vec<Value>, Error> {
     v.get_mut(k)
@@ -112,19 +92,6 @@ fn retain(candidates: Vec<Value>, minimum: u64) -> Vec<Value> {
         .into_iter()
         .filter(|c| c["cols"].as_u64().unwrap() >= minimum)
         .collect()
-}
-fn ensure_attempts(
-    attempts: &mut Vec<Value>,
-    request: &Value,
-    work: &mut Work,
-) -> Result<(), Error> {
-    if attempts.is_empty() {
-        *attempts = values(
-            &mut vector::generate_with_work(request, work)?,
-            "diagnostics",
-        )?;
-    }
-    Ok(())
 }
 fn covers(a: &Value, b: &Value) -> bool {
     a["rows"].as_f64().unwrap() >= 1.5 * b["rows"].as_f64().unwrap()
@@ -168,16 +135,46 @@ fn header_undercount(selected: &Value, aligned: &Value, work: &mut Work) -> Resu
                 })
         }))
 }
+fn ensure_request<'a>(slot: &'a mut Option<Value>, meta: &Value, text: &text::Text) -> &'a Value {
+    slot.get_or_insert_with(|| {
+        let mut m = serde_json::Map::with_capacity(2);
+        m.insert("table_input".into(), meta.clone());
+        m.insert("text".into(), json!(text));
+        Value::Object(m)
+    })
+}
+fn strip_chars_meta(input: &Value) -> Value {
+    let Some(obj) = input.as_object() else {
+        return input.clone();
+    };
+    if !obj.contains_key("chars") {
+        return input.clone();
+    }
+    let mut meta = serde_json::Map::with_capacity(obj.len().saturating_sub(1));
+    for (k, v) in obj {
+        if k != "chars" {
+            meta.insert(k.clone(), v.clone());
+        }
+    }
+    Value::Object(meta)
+}
 fn evaluate(input: &Value, work: &mut Work) -> Result<Evaluation, Error> {
-    evaluate_prepared(input, None, work)
+    evaluate_parts(input, &input["chars"], None, work)
 }
 fn evaluate_prepared(
     input: &Value,
     prepared: Option<text::Text>,
     work: &mut Work,
 ) -> Result<Evaluation, Error> {
-    let empty = json!({"glyphs":[],"rows":[],"median_glyph_width":1.,"median_glyph_height":1.});
-    let initial = facts(input, &empty, &[], &[], work)?;
+    evaluate_parts(input, &input["chars"], prepared, work)
+}
+fn evaluate_parts(
+    input: &Value,
+    chars: &Value,
+    prepared: Option<text::Text>,
+    work: &mut Work,
+) -> Result<Evaluation, Error> {
+    let initial = facts(input, 0, &[], &[], work)?;
     let primitive = initial["primitive_count"].clone();
     let early = |gate| Evaluation {
         primitive_count: primitive.clone(),
@@ -195,7 +192,7 @@ fn evaluate_prepared(
     if initial["input_rejection_gate"] == "primitive_limit" {
         return Ok(early("primitive_limit"));
     }
-    let input_quality = quality::input(input)?;
+    let input_quality = quality::input_parts(input, chars)?;
     if input_quality.rejected() {
         let mut result = early("text_quality");
         result.text_quality.push(input_quality.record());
@@ -204,22 +201,22 @@ fn evaluate_prepared(
     let Some(txt) = (if prepared.is_some() {
         prepared
     } else {
-        text::prepare_with_work(input, work)?
+        text::prepare_parts_with_work(input, chars, work)?
     }) else {
         return Ok(early("native_text"));
     };
     let nested = hierarchical::find(input, &txt, work)?;
     let hierarchy = hierarchical::build(input, &txt, &nested, work)?;
-    let mut txt = json!(txt);
-    let request = value_object!({"table_input":input,"text":txt});
-    let mut output = vector::generate_with_work(&request, work)?;
+    let rows = txt.rows.len();
+    let meta_input = strip_chars_meta(input);
+    let mut output = vector::generate_parts_with_work(&meta_input, &txt, work)?;
     let mut attempts = values(&mut output, "diagnostics")?;
     let vector_all = values(&mut output, "candidates")?;
-    let p = facts(input, &txt, &attempts, &vector_all, work)?;
+    let p = facts(&meta_input, rows, &attempts, &vector_all, work)?;
     let minimum = p["minimum_columns"].as_u64().unwrap();
     let mut vectors = retain(vector_all, minimum);
-    let mut aligned_output = aligned::generate_with_work(&request, work)?;
-    let mut aligned = aligned_output["candidate"].take();
+    let (aligned_cand, aligned_text) = aligned::generate_parts_with_work(&meta_input, &txt, work)?;
+    let mut aligned = aligned_cand.unwrap_or(Value::Null);
     if !aligned.is_null()
         && (aligned["cols"].as_u64().unwrap() < minimum
             || !hierarchical::preserves(&aligned, &nested))
@@ -232,7 +229,7 @@ fn evaluate_prepared(
     }
     let mut physical = false;
     if vectors.iter().any(verified_rect) {
-        let f = facts(input, &txt, &attempts, &vectors, work)?;
+        let f = facts(&meta_input, rows, &attempts, &vectors, work)?;
         physical = f["attempted_line_rect_grid_conflict"].as_bool().unwrap();
         if physical && !f["resolved_rect_undercount"].is_null() {
             physical = false;
@@ -245,17 +242,23 @@ fn evaluate_prepared(
         .collect();
     let vector_selected =
         !physical && !select(&mut eligible_vectors, false, work)?["selected"].is_null();
-    let rows = count(&txt, "rows");
     let mut sparse_allowed = rows >= 2 && !vector_selected && !physical;
+    let mut request_slot: Option<Value> = None;
     if sparse_allowed {
-        ensure_attempts(&mut attempts, &request, work)?;
+        if attempts.is_empty() {
+            attempts = values(
+                &mut vector::generate_parts_with_work(&meta_input, &txt, work)?,
+                "diagnostics",
+            )?;
+        }
         if p["alias_affected_physical_blank_row"] == true {
             sparse_allowed = false;
         }
     }
     let rule = if sparse_allowed {
+        let req = ensure_request(&mut request_slot, &meta_input, &txt);
         values(
-            &mut rule_band::generate_with_work(&request, work)?,
+            &mut rule_band::generate_with_work(req, work)?,
             "candidates",
         )?
     } else {
@@ -268,8 +271,9 @@ fn evaluate_prepared(
             .count()
             == 0
     {
+        let req = ensure_request(&mut request_slot, &meta_input, &txt);
         values(
-            &mut hybrid::generate_with_work(&request, work)?,
+            &mut hybrid::generate_with_work(req, work)?,
             "candidates",
         )?
     } else {
@@ -282,15 +286,21 @@ fn evaluate_prepared(
     )?["selected"]
         .is_null();
     let mut texts = if rows >= 2 && !vector_selected && !sparse_selected {
+        let req = ensure_request(&mut request_slot, &meta_input, &txt);
         values(
-            &mut text_grid::generate_with_work(&request, work)?,
+            &mut text_grid::generate_with_work(req, work)?,
             "candidates",
         )?
     } else {
         Vec::new()
     };
     if !texts.is_empty() && (vectors.is_empty() || physical) {
-        ensure_attempts(&mut attempts, &request, work)?;
+        if attempts.is_empty() {
+            attempts = values(
+                &mut vector::generate_parts_with_work(&meta_input, &txt, work)?,
+                "diagnostics",
+            )?;
+        }
         if p["alias_affected_physical_blank_row"] == true || p["physical_row_undercount"] == true {
             texts.clear();
         }
@@ -314,21 +324,27 @@ fn evaluate_prepared(
     let mut multiline_allowed =
         rows >= 2 && !physical && !existing.iter().any(|i| verified(&generated[*i]));
     if multiline_allowed {
-        ensure_attempts(&mut attempts, &request, work)?;
+        if attempts.is_empty() {
+            let _ = values(
+                &mut vector::generate_parts_with_work(&meta_input, &txt, work)?,
+                "diagnostics",
+            )?;
+        }
         if p["alias_affected_physical_blank_row"] == true {
             multiline_allowed = false;
         }
     }
     let mut multi = if multiline_allowed {
+        let req = ensure_request(&mut request_slot, &meta_input, &txt);
         values(
-            &mut multiline::generate_with_work(&request, work)?,
+            &mut multiline::generate_with_work(req, work)?,
             "candidates",
         )?
     } else {
         Vec::new()
     };
     let ruled = if !physical && (sparse_allowed || vector_selected && rows >= 7) {
-        super::table_native_row_recovery::recover(&request, sparse_allowed, work)?
+        super::table_native_row_recovery::recover(&meta_input, &txt, sparse_allowed, work)?
     } else {
         None
     };
@@ -341,7 +357,8 @@ fn evaluate_prepared(
             .count()
             == 0
     {
-        banded::generate_with_work(&request, work)?["candidate"].clone()
+        let req = ensure_request(&mut request_slot, &meta_input, &txt);
+        banded::generate_with_work(req, work)?["candidate"].clone()
     } else {
         Value::Null
     };
@@ -377,6 +394,7 @@ fn evaluate_prepared(
     } else {
         false
     };
+    let mut use_aligned_text = false;
     if !aligned.is_null()
         && !physical
         && (replaces
@@ -388,13 +406,15 @@ fn evaluate_prepared(
         generated.push(aligned);
         retained.push(i);
         selected = Some(i);
-        txt = aligned_output["text"].clone();
+        use_aligned_text = true;
     }
     if sparse_allowed {
+        let req_text = &ensure_request(&mut request_slot, &meta_input, &txt)["text"];
+        let aligned_text_val = json!(&aligned_text);
         let rowspan = super::table_native_banded_rowspan::candidate(
-            input,
-            &request["text"],
-            &aligned_output["text"],
+            &meta_input,
+            req_text,
+            &aligned_text_val,
             work,
         )?;
         if !rowspan.is_null()
@@ -410,7 +430,7 @@ fn evaluate_prepared(
             retained.push(index);
             if replace {
                 selected = Some(index);
-                txt = aligned_output["text"].clone();
+                use_aligned_text = true;
             }
         }
     }
@@ -430,9 +450,16 @@ fn evaluate_prepared(
             })
         {
             selected = Some(index);
-            txt = request["text"].clone();
+            use_aligned_text = false;
         }
     }
+    let txt = if use_aligned_text {
+        json!(aligned_text)
+    } else if let Some(mut req) = request_slot {
+        req["text"].take()
+    } else {
+        json!(txt)
+    };
     let gate = if selected.is_some() {
         None
     } else if generated.is_empty() {
@@ -634,6 +661,13 @@ pub(crate) fn recover_prepared(input: &Value, text: text::Text) -> Result<Value,
 }
 pub(super) fn recover_with_work(input: &Value, work: &mut Work) -> Result<Value, Error> {
     evaluate(input, work)?.recover()
+}
+pub(super) fn recover_parts_with_work(
+    meta: &Value,
+    chars: &Value,
+    work: &mut Work,
+) -> Result<Value, Error> {
+    evaluate_parts(meta, chars, None, work)?.recover()
 }
 pub fn inspect(v: &Value) -> Result<Value, Error> {
     validate_tree(v)?;

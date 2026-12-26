@@ -7,7 +7,83 @@ use super::{table_native_multiline::spatial, table_native_text};
 use crate::legacy_page::{invalid, limit, validate_tree, Work};
 use rapiddoc_core::Error;
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+
+#[derive(Clone, Copy)]
+pub(super) enum SourceMap<'a> {
+    Json(&'a Value),
+    Indexed(&'a HashMap<i64, &'a Value>),
+}
+
+impl<'a> SourceMap<'a> {
+    pub(super) fn get(&self, source: Option<i64>) -> Option<&'a Value> {
+        let id = source?;
+        match self {
+            Self::Json(map) => map.as_object()?.get(&id.to_string()),
+            Self::Indexed(map) => map.get(&id).copied(),
+        }
+    }
+    fn validate_object(&self) -> Result<(), Error> {
+        match self {
+            Self::Json(v) if !v.is_null() && !v.is_object() => Err(invalid()),
+            _ => Ok(()),
+        }
+    }
+}
+
+pub(super) fn build_side_index(map: &Value) -> HashMap<i64, &Value> {
+    let Some(obj) = map.as_object() else {
+        return HashMap::new();
+    };
+    let mut index = HashMap::with_capacity(obj.len());
+    for (k, v) in obj {
+        if let Ok(id) = k.parse::<i64>() {
+            index.insert(id, v);
+        }
+    }
+    index
+}
+
+pub(super) fn cell_side_map_by_glyphs(
+    map: &Value,
+    index: &HashMap<i64, &Value>,
+    glyphs: &[Value],
+) -> Value {
+    if !crate::legacy_page::budget::current().host || !map.is_object() {
+        return map.clone();
+    }
+    let mut selected = serde_json::Map::with_capacity(glyphs.len());
+    for g in glyphs {
+        if let Some(id) = g["source_index"].as_i64() {
+            if let Some(&value) = index.get(&id) {
+                selected.insert(id.to_string(), value.clone());
+            }
+        }
+    }
+    Value::Object(selected)
+}
+
+pub(super) fn cell_side_map_indexed(
+    map: &Value,
+    index: &HashMap<i64, &Value>,
+    chars: &[Value],
+) -> Value {
+    if !crate::legacy_page::budget::current().host || !map.is_object() {
+        return map.clone();
+    }
+    let mut selected = serde_json::Map::with_capacity(chars.len());
+    for c in chars {
+        if let Some(id) = c["char_idx"]
+            .as_i64()
+            .or_else(|| c["char_idx"].as_bool().map(i64::from))
+        {
+            if let Some(&value) = index.get(&id) {
+                selected.insert(id.to_string(), value.clone());
+            }
+        }
+    }
+    Value::Object(selected)
+}
 fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -110,14 +186,14 @@ pub(super) fn font_styles(c: &Value) -> (bool, bool) {
 fn source_value(map: &Value, source: Option<i64>) -> Option<&Value> {
     map.as_object()?.get(&source?.to_string())
 }
-fn internal_style_contrast(glyphs: &[Value], chars: &Value) -> bool {
+fn internal_style_contrast(glyphs: &[Value], chars: SourceMap<'_>) -> bool {
     use rapiddoc_native::text_boundary::python_alnum;
 
     let mut qualified = BTreeSet::new();
     let mut cjk_styles = BTreeSet::new();
     let mut bold_line = false;
     for row in glyphs.chunk_by(|a, b| a["visual_row"] == b["visual_row"]) {
-        let style = |g: &Value| source_value(chars, g["source_index"].as_i64()).map(font_styles);
+        let style = |g: &Value| chars.get(g["source_index"].as_i64()).map(font_styles);
         let mut line_styles = BTreeSet::new();
         let mut line_total = 0;
         for run in row.chunk_by(|a, b| style(a) == style(b)) {
@@ -154,19 +230,6 @@ fn internal_style_contrast(glyphs: &[Value], chars: &Value) -> bool {
             || bold_line)
 }
 
-fn spacing_char(c: &Value, tight: &Value, origins: &Value) -> Value {
-    let mut c = c.clone();
-    let index = c["char_idx"]
-        .as_i64()
-        .or_else(|| c["char_idx"].as_bool().map(i64::from));
-    if let Some(b) = source_value(tight, index) {
-        c["tight_bbox"] = b.clone();
-    }
-    if let Some(p) = source_value(origins, index) {
-        c["origin"] = p.clone();
-    }
-    c
-}
 fn flush(parts: &mut String, role: &str, styles: (bool, bool), output: &mut String) {
     if parts.is_empty() {
         return;
@@ -205,27 +268,6 @@ pub fn classify_geometry(v: &Value) -> Result<Value, Error> {
     validate_tree(v)?;
     rapiddoc_native::script_geometry::classify(v)
 }
-/// Full-page side maps contain unrelated characters. Cell kernels only look up
-/// char_idx values present in their input; keep those values, including malformed
-/// entries, so their original validation and error behavior remain unchanged.
-fn cell_side_map(map: &Value, chars: &[Value]) -> Value {
-    if !crate::legacy_page::budget::current().host || !map.is_object() {
-        return map.clone();
-    }
-    let mut selected = serde_json::Map::new();
-    for c in chars {
-        if let Some(id) = c["char_idx"]
-            .as_i64()
-            .or_else(|| c["char_idx"].as_bool().map(i64::from))
-        {
-            let key = id.to_string();
-            if let Some(value) = map.get(&key) {
-                selected.insert(key, value.clone());
-            }
-        }
-    }
-    Value::Object(selected)
-}
 pub fn numeric_indices(v: &Value) -> Result<Value, Error> {
     validate_tree(v)?;
     rapiddoc_native::script_geometry::numeric_indices(v)
@@ -240,10 +282,10 @@ fn render_cell_with_work(v: &Value, work: &mut Work) -> Result<String, Error> {
             cell: &v["cell"],
             glyphs: &v["glyphs"],
             median_height: &v["median_height"],
-            chars: &v["chars_by_source"],
+            chars: SourceMap::Json(&v["chars_by_source"]),
             roles: &v["roles"],
-            tight: &v["tight_bboxes"],
-            origins: &v["origins"],
+            tight: SourceMap::Json(&v["tight_bboxes"]),
+            origins: SourceMap::Json(&v["origins"]),
             preserve: v.get("preserve_font_styles"),
             possible: v.get("possible_space_indices"),
         },
@@ -256,10 +298,10 @@ struct CellRender<'a> {
     cell: &'a Value,
     glyphs: &'a Value,
     median_height: &'a Value,
-    chars: &'a Value,
+    chars: SourceMap<'a>,
     roles: &'a Value,
-    tight: &'a Value,
-    origins: &'a Value,
+    tight: SourceMap<'a>,
+    origins: SourceMap<'a>,
     preserve: Option<&'a Value>,
     possible: Option<&'a Value>,
 }
@@ -288,10 +330,11 @@ fn render_cell_parts_with_work(v: CellRender<'_>, work: &mut Work) -> Result<Str
     }
     let chars = v.chars;
     let roles = v.roles;
-    for map in [chars, roles, v.tight, v.origins] {
-        if !map.is_null() && !map.is_object() {
-            return Err(invalid());
-        }
+    chars.validate_object()?;
+    v.tight.validate_object()?;
+    v.origins.validate_object()?;
+    if !roles.is_null() && !roles.is_object() {
+        return Err(invalid());
     }
     let possible = match v.possible {
         None | Some(Value::Null) => None,
@@ -330,7 +373,7 @@ fn render_cell_parts_with_work(v: CellRender<'_>, work: &mut Work) -> Result<Str
                     .filter(|&ch| python_alnum(ch))
                     .count();
                 if alnum > 0 {
-                    styles.insert(source_value(chars, part[1].as_i64()).map(font_styles));
+                    styles.insert(chars.get(part[1].as_i64()).map(font_styles));
                     count += alnum;
                 }
             }
@@ -363,9 +406,7 @@ fn render_cell_parts_with_work(v: CellRender<'_>, work: &mut Work) -> Result<Str
             let next_role = source_value(roles, next)
                 .and_then(Value::as_str)
                 .unwrap_or("body");
-            let next_style = source_value(chars, next)
-                .map(font_styles)
-                .unwrap_or_default();
+            let next_style = chars.get(next).map(font_styles).unwrap_or_default();
             if breaks.contains(&index) || (next_role, next_style) != (active_role, active_styles) {
                 flush(&mut active_parts, active_role, active_styles, &mut output);
                 output.push_str(if breaks.contains(&index) {
@@ -389,7 +430,7 @@ fn render_cell_parts_with_work(v: CellRender<'_>, work: &mut Work) -> Result<Str
             (false, false)
         };
         if preserve {
-            if let Some(c) = source_value(chars, source) {
+            if let Some(c) = chars.get(source) {
                 styles = font_styles(c);
             }
         }
@@ -399,12 +440,21 @@ fn render_cell_parts_with_work(v: CellRender<'_>, work: &mut Work) -> Result<Str
                 .as_ref()
                 .is_none_or(|set| source.is_some_and(|s| set.contains(&s)))
         {
-            if let (Some(left), Some(right)) =
-                (source_value(chars, previous), source_value(chars, source))
-            {
-                let l = spacing_char(left, v.tight, v.origins);
-                let r = spacing_char(right, v.tight, v.origins);
-                if spatial::tight(&l, &r) {
+            if let (Some(left), Some(right)) = (chars.get(previous), chars.get(source)) {
+                let l_idx = left["char_idx"]
+                    .as_i64()
+                    .or_else(|| left["char_idx"].as_bool().map(i64::from));
+                let r_idx = right["char_idx"]
+                    .as_i64()
+                    .or_else(|| right["char_idx"].as_bool().map(i64::from));
+                if spatial::tight_with_side(
+                    left,
+                    v.tight.get(l_idx),
+                    v.origins.get(l_idx),
+                    right,
+                    v.tight.get(r_idx),
+                    v.origins.get(r_idx),
+                ) {
                     active_parts.push(' ');
                 }
             }

@@ -42,6 +42,113 @@ fn validate_pages(pages: &Value) -> Result<(), Error> {
     Ok(())
 }
 
+fn normalize_bbox(v: &Value) -> Option<[f64; 4]> {
+    let arr = v.as_array()?;
+    if arr.len() != 4 {
+        return None;
+    }
+    let x0 = arr[0].as_f64()?;
+    let y0 = arr[1].as_f64()?;
+    let x1 = arr[2].as_f64()?;
+    let y1 = arr[3].as_f64()?;
+    if !(x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite())
+        || x1 <= x0
+        || y1 <= y0
+    {
+        return None;
+    }
+    Some([x0, y0, x1, y1])
+}
+
+fn is_seal_block(block: &Value) -> bool {
+    if block["type"] != "image" {
+        return false;
+    }
+    if block.get("sub_type").and_then(Value::as_str) == Some("seal")
+        || block.get("original_label").and_then(Value::as_str) == Some("seal")
+    {
+        return true;
+    }
+    let Some(children) = block.get("blocks").and_then(Value::as_array) else {
+        return false;
+    };
+    for child in children {
+        if child.get("type").and_then(Value::as_str) != Some("image_body") {
+            continue;
+        }
+        if child.get("original_label").and_then(Value::as_str) == Some("seal") {
+            return true;
+        }
+        if let Some(lines) = child.get("lines").and_then(Value::as_array) {
+            for line in lines {
+                if let Some(spans) = line.get("spans").and_then(Value::as_array) {
+                    if spans
+                        .iter()
+                        .any(|s| s.get("original_label").and_then(Value::as_str) == Some("seal"))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn block_geometry(block: &Value) -> Option<[f64; 4]> {
+    if let Some(bbox) = block.get("bbox").and_then(normalize_bbox) {
+        return Some(bbox);
+    }
+    let children = block.get("blocks").and_then(Value::as_array)?;
+    for child in children {
+        if matches!(
+            child.get("type").and_then(Value::as_str),
+            Some("table_body" | "image_body")
+        ) {
+            if let Some(bbox) = child.get("bbox").and_then(normalize_bbox) {
+                return Some(bbox);
+            }
+        }
+    }
+    None
+}
+
+fn seal_overlaps_table(seal: &Value, table: &Value) -> bool {
+    let (Some(a), Some(b)) = (block_geometry(seal), block_geometry(table)) else {
+        return false;
+    };
+    let inter_w = a[2].min(b[2]) - a[0].max(b[0]);
+    let inter_h = a[3].min(b[3]) - a[1].max(b[1]);
+    inter_w > 0.0 && inter_h > 0.0
+}
+
+fn find_boundary_table_index(blocks: &[Value], from_end: bool) -> Option<usize> {
+    let mut seals: Vec<&Value> = Vec::new();
+    let iter: Box<dyn Iterator<Item = usize>> = if from_end {
+        Box::new((0..blocks.len()).rev())
+    } else {
+        Box::new(0..blocks.len())
+    };
+    for idx in iter {
+        let block = &blocks[idx];
+        if !block.is_object() {
+            return None;
+        }
+        if is_seal_block(block) {
+            seals.push(block);
+            continue;
+        }
+        if block["type"] == "table" {
+            return seals
+                .iter()
+                .all(|seal| seal_overlaps_table(seal, block))
+                .then_some(idx);
+        }
+        return None;
+    }
+    None
+}
+
 fn merge_validated(mut pages: Vec<Value>) -> Result<Value, Error> {
     let mut work = Work(0);
     let mut states: BTreeMap<usize, State> = BTreeMap::new();
@@ -53,8 +160,9 @@ fn merge_validated(mut pages: Vec<Value>) -> Result<Value, Error> {
         if blocks.len() > rapiddoc_core::resources::limit(1000) {
             return Err(limit());
         }
-        has_continuation |= previous_table && blocks.first().is_some_and(|b| b["type"] == "table");
-        previous_table = blocks.last().is_some_and(|b| b["type"] == "table");
+        has_continuation |=
+            previous_table && find_boundary_table_index(blocks, false).is_some();
+        previous_table = find_boundary_table_index(blocks, true).is_some();
         for block in blocks {
             if !block.is_object() || !block["type"].is_string() {
                 return Err(invalid());
@@ -83,17 +191,17 @@ fn merge_validated(mut pages: Vec<Value>) -> Result<Value, Error> {
     for i in (1..pages.len()).rev() {
         let previous = pages[i - 1]["para_blocks"].as_array().unwrap();
         let current = pages[i]["para_blocks"].as_array().unwrap();
-        if previous.last().is_none_or(|b| b["type"] != "table")
-            || current.first().is_none_or(|b| b["type"] != "table")
-        {
+        let (Some(previous_idx), Some(current_idx)) = (
+            find_boundary_table_index(previous, true),
+            find_boundary_table_index(current, false),
+        ) else {
             continue;
-        }
-        let previous_idx = previous.len() - 1;
+        };
         // 每页末表可在随后一轮成为首页表；键包括页与块，不以内容代替对象身份。
-        let current_key = ids[i][0];
+        let current_key = ids[i][current_idx];
         let previous_key = ids[i - 1][previous_idx];
         if let std::collections::btree_map::Entry::Vacant(entry) = states.entry(current_key) {
-            if let Some(state) = State::from_block(&current[0], &mut work)? {
+            if let Some(state) = State::from_block(&current[current_idx], &mut work)? {
                 entry.insert(state);
             } else {
                 continue;
@@ -112,13 +220,13 @@ fn merge_validated(mut pages: Vec<Value>) -> Result<Value, Error> {
             previous_state,
             &current_state,
             &previous[previous_idx],
-            &current[0],
+            &current[current_idx],
             &mut work,
         )? {
             states.insert(current_key, current_state);
             continue;
         }
-        let mut current_block = current[0].clone();
+        let mut current_block = current[current_idx].clone();
         let mut previous_block = previous[previous_idx].clone();
         perform(
             previous_state,
@@ -142,18 +250,22 @@ fn merge_validated(mut pages: Vec<Value>) -> Result<Value, Error> {
                 pos += 1;
                 keep
             });
-            ids[i].splice(1..1, std::iter::repeat_n(usize::MAX, restored.len()));
+            let insert_at = current_idx + 1;
+            ids[i].splice(
+                insert_at..insert_at,
+                std::iter::repeat_n(usize::MAX, restored.len()),
+            );
             pages[i]["para_blocks"]
                 .as_array_mut()
                 .unwrap()
-                .splice(1..1, restored);
+                .splice(insert_at..insert_at, restored);
         }
         for block in current_block["blocks"].as_array_mut().unwrap() {
             block["lines"] = json!([]);
             block["lines_deleted"] = json!(true);
         }
         pages[i - 1]["para_blocks"][previous_idx] = previous_block;
-        pages[i]["para_blocks"][0] = current_block;
+        pages[i]["para_blocks"][current_idx] = current_block;
         removed.insert(current_key);
     }
     for (key, state) in states {
@@ -489,4 +601,68 @@ fn infer(
         }
     }
     Ok(Some(flags))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn table_block(html: &str, bbox: [f64; 4]) -> Value {
+        json!({
+            "type": "table",
+            "bbox": bbox,
+            "blocks": [{
+                "type": "table_body",
+                "bbox": bbox,
+                "lines": [{"spans": [{"type": "table", "html": html}]}]
+            }]
+        })
+    }
+
+    fn seal_block(bbox: [f64; 4]) -> Value {
+        json!({
+            "type": "image",
+            "bbox": bbox,
+            "blocks": [{
+                "type": "image_body",
+                "bbox": bbox,
+                "lines": [{"spans": [{"type": "image", "original_label": "seal", "content": "公章"}]}]
+            }]
+        })
+    }
+
+    #[test]
+    fn merge_allows_overlapping_seals_and_blocks_touching_seals() {
+        let t1 = table_block(
+            "<table><tr><td>A</td><td>B</td></tr><tr><td>1</td><td>2</td></tr></table>",
+            [50.0, 500.0, 400.0, 700.0],
+        );
+        let t2 = table_block(
+            "<table><tr><td>3</td><td>4</td></tr></table>",
+            [50.0, 60.0, 400.0, 200.0],
+        );
+        let overlap1 = seal_block([320.0, 620.0, 420.0, 720.0]);
+        let overlap2 = seal_block([60.0, 50.0, 140.0, 120.0]);
+        let merged = merge(&json!([
+            {"para_blocks": [t1.clone(), overlap1]},
+            {"para_blocks": [overlap2, t2.clone()]}
+        ]))
+        .unwrap();
+        let html = merged[0]["para_blocks"][0]["blocks"][0]["lines"][0]["spans"][0]["html"]
+            .as_str()
+            .unwrap();
+        assert!(html.contains("<td>3</td>"));
+        assert_eq!(merged[1]["para_blocks"][1]["blocks"][0]["lines_deleted"], true);
+
+        let touching = seal_block([320.0, 700.0, 420.0, 760.0]);
+        let unmerged = merge(&json!([
+            {"para_blocks": [t1, touching]},
+            {"para_blocks": [t2]}
+        ]))
+        .unwrap();
+        let html2 = unmerged[0]["para_blocks"][0]["blocks"][0]["lines"][0]["spans"][0]["html"]
+            .as_str()
+            .unwrap();
+        assert!(!html2.contains("<td>3</td>"));
+    }
 }

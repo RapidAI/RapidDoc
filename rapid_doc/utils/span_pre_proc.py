@@ -558,8 +558,8 @@ def fill_char_in_spans(spans, all_chars, median_span_height, return_word_box=Fal
     return need_ocr_spans
 
 
-LINE_STOP_FLAG = ('.', '!', '?', '。', '！', '？', ')', '）', '"', '”', ':', '：', ';', '；', ']', '】', '}', '}', '>', '》', '、', ',', '，', '-', '—', '–',)
-LINE_START_FLAG = ('(', '（', '"', '“', '【', '{', '《', '<', '「', '『', '【', '[',)
+LINE_STOP_FLAG = ('.', '!', '?', '。', '！', '？', ')', '）', '"', '”', "'", '’', '`', ':', '：', ';', '；', ']', '】', '}', '>', '》', '、', ',', '，', '-', '—', '–',)
+LINE_START_FLAG = ('(', '（', '"', '“', '‘', '【', '{', '《', '<', '「', '『', '[',)
 
 Span_Height_Radio = 0.33  # 字符的中轴和span的中轴高度差不能超过1/3span高度
 def calculate_char_in_span(char_bbox, span_bbox, char, span_height_radio=Span_Height_Radio):

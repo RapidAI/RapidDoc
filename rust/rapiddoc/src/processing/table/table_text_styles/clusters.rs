@@ -872,6 +872,48 @@ pub(super) fn cell_roles_with_work(v: &Value, work: &mut Work) -> Result<Value, 
     }
     Ok(preparation::roles_value(output))
 }
+pub(super) fn cell_roles_parts(
+    lines: Vec<Value>,
+    page_size: &Value,
+    tight: Value,
+    origins: Value,
+    fraction_members: Value,
+    work: &mut Work,
+) -> Result<Value, Error> {
+    if lines.is_empty() {
+        return Ok(json!({}));
+    }
+    let resolved_lines = if lines.len() == 1 && crate::legacy_page::budget::current().host {
+        lines
+    } else {
+        let mut merged = merge_parts(&lines, page_size, None, work, false)?;
+        std::mem::take(merged["lines"].as_array_mut().unwrap())
+    };
+    let mut output = BTreeMap::new();
+    let last_idx = resolved_lines.len() - 1;
+    let mut tight_opt = Some(tight);
+    let mut origins_opt = Some(origins);
+    let mut frac_opt = Some(fraction_members);
+    for (idx, line) in resolved_lines.into_iter().enumerate() {
+        let n = line["chars"].as_array().map_or(0, Vec::len);
+        work.charge(n.saturating_mul(n))?;
+        let mut map = serde_json::Map::with_capacity(5);
+        map.insert("line".into(), line);
+        map.insert("page_size".into(), page_size.clone());
+        if idx == last_idx {
+            map.insert("tight_bboxes".into(), tight_opt.take().unwrap());
+            map.insert("origins".into(), origins_opt.take().unwrap());
+            map.insert("fraction_members".into(), frac_opt.take().unwrap());
+        } else {
+            map.insert("tight_bboxes".into(), tight_opt.as_ref().unwrap().clone());
+            map.insert("origins".into(), origins_opt.as_ref().unwrap().clone());
+            map.insert("fraction_members".into(), frac_opt.as_ref().unwrap().clone());
+        }
+        let (chars, roles) = preparation::line_roles(&Value::Object(map))?;
+        preparation::accumulate_roles(&mut output, &chars, roles);
+    }
+    Ok(preparation::roles_value(output))
+}
 #[cfg(test)]
 mod tests {
     use super::*;

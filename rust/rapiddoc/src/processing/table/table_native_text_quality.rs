@@ -40,13 +40,13 @@ pub(super) fn measure<'a>(parts: impl Iterator<Item = &'a str>, stage: &'static 
     }
     result
 }
-pub(super) fn input(v: &Value) -> Result<Quality, Error> {
+pub(super) fn input_parts(v: &Value, chars: &Value) -> Result<Quality, Error> {
     let Some(t) = normalize_bbox(&v["table_bbox"])? else {
         return Ok(measure(std::iter::empty(), "input"));
     };
     let a = angle(&v["angle"])?;
     let mut parts = Vec::new();
-    for c in v["chars"].as_array().ok_or_else(invalid)? {
+    for c in chars.as_array().ok_or_else(invalid)? {
         let Some(b) = normalize_bbox(&c["bbox"])? else {
             continue;
         };
