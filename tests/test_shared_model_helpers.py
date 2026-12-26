@@ -22,7 +22,7 @@ def test_formula_environment_rules():
     from rapid_doc.model.formula.rapid_formula_self.model_handler.pp_formulanet_plus import utils
 
     expression = r"\begin{align}x"
-    assert fix_utils.fix_latex_environments(expression) == expression
+    assert fix_utils.fix_latex_environments(expression) == r"\begin{align}x \end{align}"
     assert utils.fix_latex_environments(expression).rstrip().endswith(r"\end{align}")
     assert utils.latex_rm_whitespace(expression) != fix_utils.latex_rm_whitespace(expression)
 
