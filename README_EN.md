@@ -171,12 +171,12 @@ To use the OpenVINO plugin with the default Python ONNX Runtime engine, set `RAP
 
 ## Benchmark
 
-OmniDocBench v1.6 scores for all 1,651 PDF pages use the official notebook metrics. Both runs shared one RTX 4090. See the evaluation details for timings and test conditions.
+On December 26, 2026, both engines successfully parsed all 1,651 PDF pages in OmniDocBench v1.6 using default settings. Each run had exclusive use of the same RTX 4090. Times exclude scoring with the official notebook.
 
-| Engine | Overall↑ | TextEdit↓ | FormulaCDM↑ | TableTEDS↑ | TableTEDS-S↑ | Read OrderEdit↓ |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Rust | **93.5089** | 0.04572 | 95.0511 | 90.0474 | 95.0271 | 0.12650 |
-| Python | **93.4675** | 0.04589 | 95.0511 | 89.9402 | 95.0272 | 0.12634 |
+| Engine | Overall↑ | TextEdit↓ | FormulaCDM↑ | TableTEDS↑ | TableTEDS-S↑ | Read OrderEdit↓ | Parse time ↓ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rust | **93.5105** | 0.04569 | 95.0528 | 90.0471 | 95.0271 | 0.12648 | 1,038.80 s |
+| Python | **93.4689** | 0.04586 | 95.0528 | 89.9398 | 95.0272 | 0.12632 | 1,278.26 s |
 
 [Evaluation details](evaluation/omnidocbench/README.md#v4--lynxtsr-全量评测) · [Full comparison](evaluation/omnidocbench/comparison.md) · [AnyDoc / pdf-inspector](docs/benchmarks/firecrawl.md)
 
@@ -194,7 +194,7 @@ The table combines published scores with RapidDoc’s own measurements. Higher i
 | Qianfan-OCR | Specialized VLMs | 4B | 93.90 | 0.04 | 95.08 | 90.53 | 93.31 | 0.13 |
 | Youtu-Parsing | Specialized VLMs | 2.5B | 93.74 | 0.044 | 93.63 | 92.02 | 95.00 | 0.116 |
 | Ovis2.6-30B-A3B | General VLMs | 30B | 93.70 | 0.035 | 95.17 | 89.44 | 92.40 | 0.135 |
-| **RapidDoc** | Pipeline Tools | - | **93.509** | **0.046** | **95.051** | **90.047** | **95.027** | **0.126** |
+| **RapidDoc** | Pipeline Tools | - | **93.510** | **0.046** | **95.053** | **90.047** | **95.027** | **0.126** |
 | Logics-Parsing-v2 | Specialized VLMs | 4B | 93.33 | 0.041 | 95.65 | 88.42 | 91.98 | 0.137 |
 | ABot-OCR | Specialized VLMs | 2B | 93.30 | 0.037 | 94.86 | 88.69 | 91.87 | 0.137 |
 | FireRed-OCR | Specialized VLMs | 2B | 93.26 | 0.037 | 95.44 | 88.04 | 91.06 | 0.131 |

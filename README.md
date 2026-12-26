@@ -163,12 +163,12 @@ Python 可设置 `RAPID_DOC_DEVICE_MODE=openvino:cpu`、`openvino:gpu` 或 `open
 
 ## 基准测试结果
 
-OmniDocBench v1.6 全量 1,651 页 PDF，采用官方 Notebook 评分口径。两端评测共享一张 RTX 4090，耗时及运行条件见评测详情。
+2026-12-26，使用默认配置解析 OmniDocBench v1.6 全部 1,651 页 PDF，按官方 Notebook 评分。两端分别独占同一张 RTX 4090，均成功解析全部页面。耗时不含评分。
 
-| 引擎 | Overall↑ | TextEdit↓ | FormulaCDM↑ | TableTEDS↑ | TableTEDS-S↑ | Read OrderEdit↓ |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Rust | **93.5089** | 0.04572 | 95.0511 | 90.0474 | 95.0271 | 0.12650 |
-| Python | **93.4675** | 0.04589 | 95.0511 | 89.9402 | 95.0272 | 0.12634 |
+| 引擎 | Overall↑ | TextEdit↓ | FormulaCDM↑ | TableTEDS↑ | TableTEDS-S↑ | Read OrderEdit↓ | 解析耗时 ↓ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rust | **93.5105** | 0.04569 | 95.0528 | 90.0471 | 95.0271 | 0.12648 | 1,038.80 s |
+| Python | **93.4689** | 0.04586 | 95.0528 | 89.9398 | 95.0272 | 0.12632 | 1,278.26 s |
 
 [评测详情](evaluation/omnidocbench/README.md#v4--lynxtsr-全量评测) · [完整对比](evaluation/omnidocbench/comparison.md) · [AnyDoc / pdf-inspector](docs/benchmarks/firecrawl.md)
 
@@ -186,7 +186,7 @@ OmniDocBench v1.6 全量 1,651 页 PDF，采用官方 Notebook 评分口径。�
 | Qianfan-OCR | Specialized VLMs | 4B | 93.90 | 0.04 | 95.08 | 90.53 | 93.31 | 0.13 |
 | Youtu-Parsing | Specialized VLMs | 2.5B | 93.74 | 0.044 | 93.63 | 92.02 | 95.00 | 0.116 |
 | Ovis2.6-30B-A3B | General VLMs | 30B | 93.70 | 0.035 | 95.17 | 89.44 | 92.40 | 0.135 |
-| **RapidDoc** | Pipeline Tools | - | **93.509** | **0.046** | **95.051** | **90.047** | **95.027** | **0.126** |
+| **RapidDoc** | Pipeline Tools | - | **93.510** | **0.046** | **95.053** | **90.047** | **95.027** | **0.126** |
 | Logics-Parsing-v2 | Specialized VLMs | 4B | 93.33 | 0.041 | 95.65 | 88.42 | 91.98 | 0.137 |
 | ABot-OCR | Specialized VLMs | 2B | 93.30 | 0.037 | 94.86 | 88.69 | 91.87 | 0.137 |
 | FireRed-OCR | Specialized VLMs | 2B | 93.26 | 0.037 | 95.44 | 88.04 | 91.06 | 0.131 |

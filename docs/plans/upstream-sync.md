@@ -1,5 +1,68 @@
 # RapidDoc 上游同步与开发进度
 
+## 2026-12-26 OmniDocBench v1.6 双端全量评测、2 项精准修复与 12-26 上游同步
+
+1. **OmniDocBench 评测发现并修复的 2 个双端 Bug**：
+   - **V4 整页矫正防误矫强化**：`rapid_doc/model/layout/rapid_layout_self/model_handler/pp_doclayout/rectify.py` 与 `rust/rapiddoc-inference/src/layout/rectify.rs` 在 `_frame_homography` / `frame_homography` 端正版面检测中排除不规则插图/印章/行内公式框（`EXCLUDED_MODERATION_LABELS`），修复 `jiaocaineedrop_jiaocai_needrop_en_1175` 因大插图多边形拉高倾角导致的整页误矫（同时保留 `page-014dee5d` 等真实歪斜页的矫正提分）；同步在 `rust/rapiddoc/src/sdk/models.rs` 白名单支持 `layout_config["page_rectification"]`。
+   - **公式 `\textcircled` 保留与 `\circled` 归一化**：`rapid_doc/model/formula/fix_utils.py` 与 `rust/rapiddoc-inference/src/formula/latex_repair.rs` 保留标准 LaTeX2e `\textcircled{...}`（避免将 `\textcircled{c}` 误转为 `⊙` 及 `pdflatex`/CDM 丢失 Unicode 圆圈字母），仅将非标准 `\circled{...}` 归一化为 `\textcircled{...}`。
+2. **12-26 上游新提交同步（Python + Rust）**：
+   - **MinerU `#5926`（`e4195d7d1` + `bb4860673`）压表红章分离与独立 OCR**：新增 `rapid_doc/backend/pipeline/seals.py` 并同步至 `batch_analyze.py`、`model_utils.py` 与 Rust `pipeline/seals.rs`、`processing/ocr/crops.rs`——印章不再污染表格 `layout_image_list`，压表红章 OCR 副本去灰黑底字，表格识别副本在无竞争红字时局部淡去浅红印色（原页图不变）。
+   - **DocVortex `0.9.5`（`b9f5558` + `4527d67`）DOCX 拼音指南（`<w:ruby>`）展开**：`rapid_doc/_vendor/docvortex_core/analyzers/native/office/docx/package_normalizer.py` 与 `rust/rapiddoc-office/src/docx/normalize.rs` 将所有 `.xml` 部件（含 `word/` 外重定位与 UTF-16 BOM）中的 `<w:rubyBase>` 原文 run 提升保留。
+3. **验证与 OmniDocBench v1.6 1,651 页全量结果（RTX 4090 独占，`max_workers=2`，全默认配置，`0` 失败）**：
+   - 回归单测：Python `73 passed`（含 `tests/test_upstream_1226_fixes.py`）；Rust `guard_tests`、`ruby_tests`、`seal_table_tests`、`orientation::tests`、`formula` 全部通过，全语言 SDK 绑定（`python/c/java/node/cli`）编译通过。
+   - **Rust**：总分 **`93.510`**（`93.5105`，文字 `0.04569` / CDM `95.053` / TEDS `90.047` / TEDS-S `95.027` / 阅读顺序 `0.12648`），耗时 **`1,038.80 s`**（对比 12-19 `93.509 / 1,304.78 s` 提速 **+25.6%** 且精度创新高）。
+   - **Python**：总分 **`93.469`**（`93.4689`，文字 `0.04586` / CDM `95.053` / TEDS `89.940` / TEDS-S `95.027` / 阅读顺序 `0.12632`），耗时 **`1,278.26 s`**（对比 12-19 `93.468` 精度创新高，同配置下 Rust 比 Python 快 **23.1%**，双端 `1,554 / 1,651` 页逐字节一致）。
+
+## 2026-12-26 Rust 原生规则表格零拷贝提速（零精度回退）
+
+针对密集型原生 PDF 表格（如 `49－长表格-密集型.pdf`，单页 20,198 字符、130 线、139 矩形）上 Rust 原生规则表格曾因多层 `serde_json::Value` 深拷贝、`validate_tree` 与每单元格 JSON 往返耗时偏高（`1.15s–1.37s`，与纯 Python `1.34s` 接近）的问题，对内部路径完成 4 轮零拷贝重构，不改变任何公开 API / FFI 签名及 JSON 契约（`rapiddoc-python`、`rapiddoc-c`、`rapiddoc-java`、`rapiddoc-node`、`rapiddoc-cli` 均兼容通过）：
+
+- **`pipeline/tables.rs`**：`page.facts.clone()` 改为按需惰性克隆，原生规则直接命中时完全跳过整页事实深拷贝。
+- **`layout/native_adapter.rs` & `table/table_native_rule.rs`**：新增 `direction_parts`、`recover_table_region_borrowed`、`select_slice`，避免对 20k 字符/线/矩形整树重复打包与校验。
+- **`table/table_native_text.rs` / `table_native_engine.rs` / `table_native_engine_policy.rs` / `table_native_candidate.rs` / `table_native_vector/*` / `table_native_aligned_numeric.rs` / `table_native_row_recovery.rs`**：全链路透传原生 `&Text` 与 `Vec<Glyph>`，消除跨阶段 `Glyph` JSON 序列化/反序列化、`validate_tree` 与 `validate_text` 重复遍历。
+- **`table/table_text_styles/*` & `table_native_multiline/spatial.rs`**：新增按 `i64` 字符索引复用的 `SourceMap::Indexed`、`build_side_index`、`cell_roles_parts`、`recover_borrowed` 与 `tight_with_side`，单行单元格在 host 模式免深拷贝与重复合并。
+
+**Release 实测对照与逐字节校验**：
+- `49－长表格-密集型.pdf`（20,198 字符）：`table` 总耗时从 **`1.154s–1.372s` 降至 `0.533s`**（较优化前提速 **2.2x–2.6x**，较纯 Python `1.34s` 快 **~2.5x**）；其中 `table_native_recovery` 从 **`0.891s` 降至 `0.316s`**（`engine=0.076s`，`render=0.217s`）；`markdown` 与 `middle_json` SHA256 与优化前 **100% 逐字节一致**。
+- `demo/pdfs/示例1-论文模板.pdf`（14 页）：`table_native_recovery` 从 **`10.8ms` 降至 `3.0ms`**（提速 **3.6x**），`table` 总耗时从 `28.7ms` 降至 `20.3ms`，`markdown` 与 `middle_json` SHA256 **100% 逐字节一致**。
+
+## 2026-12-25 批次 3（P2 精简高 ROI 版）增量同步
+
+对照上游 DocVortex `56b9f56`/`158c167`/`fe2f406` 与 MinerU `6c6e5001a`/`08ccc09eb`/`0183524c1`/`167782cc2`，完成精选高 ROI 项的 Python + Rust 同步与回归验证（经评估暂不切换 `onnxruntime-windowsml` 依赖、不引入 Torch+VLM 专属的多窗双槽 GPU 调度）：
+
+| 项目及上游提交 | Python 与 Rust 同步范围 | 验证结果 |
+| --- | --- | --- |
+| Magika 未知 64 KiB JPEG 头兜底 · DocVortex `56b9f56` | Python `rapid_doc/utils/guess_suffix_or_lang.py`（`_has_jpeg_header` 复用 64 KiB 头部探测，保留 PDF/OOXML/OLE2 优先级）；Rust `rust/rapiddoc-pdf/src/pagination/single_image.rs` 新增 `has_jpeg_header` | Python `test_p2_1_*` 与 Rust `p2_1_and_2_*` 均通过，损坏 JPEG 魔数保持 `unknown` |
+| 超大基线 JPEG `draft()` 预算内解码 · DocVortex `158c167` | Python `rapid_doc/_pagination_image.py` 新增 `is_baseline_jpeg`、`jpeg_draft_divisor`、`normalized_image_with_meta`（支持 1/2、1/4、1/8 IDCT 降采样并保留 EXIF 转正后原始比例，超 `max_source_pixels` 拒绝）；Rust `rust/rapiddoc-pdf/src/pagination/single_image.rs` 新增 `is_baseline_jpeg`、`jpeg_draft_divisor`、`decode_jpeg_rgb_within_budget`（基于 `turbojpeg::ScalingFactor`） | Python 与 Rust 均验证超预算基线 JPEG 自动 1/2 降采样并保留原始宽高与 EXIF 比例，渐进式 JPEG 与超上限输入处理正确 |
+| 宽图折页横向分页 · DocVortex `fe2f406` + MinerU `6c6e5001a`（#5894） | Python 新增 `rapid_doc/_pagination_wide_folds.py`（`find_wide_folds`），联动 `_pagination_image.py`（`write_image_x_page` 写入 `/DocVortexFoldPanel 1`）与 `pdf_pagination.py`（`prepare_image_pdf` 水平折面切分、`prepare_long_page_pdf` 跳过已折页）；Rust 新增 `rust/rapiddoc-pdf/src/pagination/wide_folds.rs`（与 Python 逐项对齐）并在 `pagination.rs` 跳过 `/DocVortexFoldPanel 1` | Python 与 Rust 均验证三折页准确拆分、跨折横线拦截、上下两排拼版拦截及折页 PDF 不被二次纵向切分 |
+| OCR 识别批张量预分配 · MinerU `08ccc09eb`（精简版） | Python `rapid_doc/model/common/image.py` 新增 `resize_ocr_batch`（单次预分配零填充 `(B, C, H, W)` 张量并原地写入），`rapid_doc/model/ocr/recognition_batch.py` 在标准 `TextRecognizer` 路径启用 | 与单行 `resize_ocr_line` + `np.stack` 逐位一致，`test_ocr_recognition_batch.py` 全部通过 |
+| DirectML / macOS WebGPU ORT 告警过滤 · MinerU `0183524c1`/`167782cc2` | Python `rapid_doc/backend/ort_runtime.py`：Windows DirectML 会话创建前设 `ort.set_default_logger_severity(3)`；macOS WebGPU 插件首次注册期间精准过滤 `MATStreamingSessionDelegate` 重名日志并保留其他诊断 | `test_p2_5_*`、`test_ort_runtime.py`、`test_ort_calibration.py` 全部通过 |
+
+**批次 1–3 总回归结果**：
+- Python：`tests/test_upstream_p0_sync.py` + `p1` + `p2` + 题注/续表/公式/Office（**146 passed**）与既有分页/OCR/ORT 套件（**125 passed**），合计 **271 passed, 0 failed**。
+- Rust：`rapiddoc-pdf`（`upstream_p2_sync` 2 passed）+ `rapiddoc-inference`（10 passed）+ `rapiddoc`（13 passed）+ `rapiddoc-office`（21 passed），合计 **46 passed, 0 failed**。
+
+## 2026-12-25 批次 2（P1）增量同步
+
+对照上游 MinerU `2e7e35bfb`/`b32d047f7`/`a98af58a7`/`af970460b`、`389cf7a5c`、`207485626`/`9a8f2692b`/`5ecbcb97d`，完成第二批 P1 精度与稳定性改进的 Python + Rust 双端同步与回归验证：
+
+| 项目及上游提交 | Python 与 Rust 同步范围 | 验证结果 |
+| --- | --- | --- |
+| 公式解码期循环早停 · MinerU `2e7e35bfb`/`b32d047f7`/`a98af58a7`/`af970460b` | `rapid_doc/model/formula/fix_utils.py`（`REPEAT_HISTORY`、`is_quad_spacing_loop`、`has_repeating_tail`）+ `rapidformula_cuda.py`（`_stop` 接入 256-token 检查点与词表反映射）；Rust `rust/rapiddoc-inference/src/formula/repetition.rs`（`has_repeating_tail`、`is_quad_spacing_loop`、`should_stop_early`）+ `rapidformula.rs`（`Gpu::decode`），兼顾短周期守卫、未闭合 `\begin{` 累积、词表坍缩 8-gram、长周期（33..191）、交替块复读以及矩阵 `&` 保护 | Python `test_p1_1_*` 与 Rust `p1_1_*` 双端全部通过 |
+| OCR 空正文块复用概率图轮廓补检 · MinerU `389cf7a5c` | `rapid_doc/model/ocr/runtime/ch_ppocr_det/utils.py`（`DBPostProcess.rescore_empty`）、`rapid_ocr.py`（`det_batch_predict` / `_batch_process_same_size`）、`analyze_utils.py`（仅对未遮罩纯正文块开启补检，补检行独立批次识别）；Rust `rust/rapiddoc-inference/src/ocr/detection.rs`（`score_slow`、`rescore_empty`、`boxes_with_rescore`）、`lib.rs`（`detect_body_regions_with_rescore`）、`rust/rapiddoc/src/pipeline/{mod.rs,ocr.rs}` | Python 与 Rust 均验证弯折/L 形轮廓在快速框评分漏检时由同张概率图精确轮廓重评分 100% 召回，且不干扰原批次识别 |
+| PP-DocLayoutV4 整页透视/倾斜/剪切矫正与四角点直接投影 · MinerU `207485626`/`9a8f2692b`/`5ecbcb97d` | Python 新增 `rapid_doc/model/layout/rapid_layout_self/model_handler/pp_doclayout/rectify.py`，联动 `v4.py`（`decode_v4_projected`）、`main.py`、`typings.py`、`rapid_layout.py`、`batch_analyze.py`、`rapid_formula_pdf.py`、`page_orientation.py`、`model_json_to_middle_json.py`；Rust 新增纯 Rust 无 OpenCV 双线性采样模块 `rust/rapiddoc-inference/src/layout/rectify.rs`，联动 `v4.rs`（`decode_with_rectification`）、`lib.rs`、`rust/rapiddoc/src/pipeline/{orientation.rs,mod.rs}`、`sdk/config.rs`；与 MinerU 对齐在 V4 OCR 页默认开启（可通过 `layout_config["page_rectification"]=False` 或 `RAPIDDOC_PAGE_RECTIFICATION=false` 关闭，不触发非 V4 的外部方向模型）；含端正版面误歪拦截、剪切竖边复核、透视强度缓和、四角点直接投影与直角旋转无损回退 | Python + Rust 默认开关、配置关闭、几何校验与单应逆映射回归全部通过 |
+
+## 2026-12-25 批次 1（P0）增量同步
+
+对照上游 DocVortex `642dbf7..d1d9ffd`（0.9.0–0.9.2+）与 MinerU `f19a723f3..483d56211`（4.5.0–4.5.2+），完成第一批 P0 纯算法修复的 Python + Rust 双端同步与回归验证：
+
+| 项目及上游提交 | Python 与 Rust 同步范围 | 验证结果 |
+| --- | --- | --- |
+| 原生 PDF span 边界单引号/反引号 · MinerU `6480a21ba` | `rapid_doc/utils/span_pre_proc.py`（`LINE_STOP_FLAG`/`LINE_START_FLAG`）与 `rust/rapiddoc/src/page_assembly/native_text.rs`（`STOP`/`START`）补齐 `'`, `’`, `` ` `` 与 `‘` | `tests/test_upstream_p0_sync.py` 与 Rust `span_edge_keeps_single_quotes_and_backtick` 双端通过 |
+| 压表印章不阻断续表与题注/脚注 · DocVortex `d1d9ffd` | `rapid_doc/utils/table_merge.py`、`rust/rapiddoc/src/legacy_table_merge.rs` 支持跳过与页边界表格相交的印章并保留阅读顺序；`pipeline_magic_model.py` 与 `rust/rapiddoc/src/page_assembly/magic.rs` 在题注/脚注归属中排除压表印章（仅贴边或分离印章仍阻断） | 双端合并与归属单测通过（覆盖压表放行、贴边阻断、压表印章不抢表题/表注） |
+| 公式 LaTeX 后处理与修复升级 · MinerU `7b3b51b32`..`c4e5bfdd7`（12 个提交） | `rapid_doc/model/formula/fix_utils.py`、`pp_formulanet_plus/post_process.py` 与 Rust `rust/rapiddoc-inference/src/formula/latex_repair.rs`、`formula/mod.rs`、`ocr/unicode_fix.rs`：栈匹配嵌套环境由内向外闭合、`\up*` 白名单防误杀、`\Bar`→`\bar` 与 MathJax/KaTeX 符号便携化（含 `\textcircled` Unicode）、跨 `&` 分列定界符降级、重复脚标与 `\\` 后方括号保护、对齐花括号与缺参修复、保留弯引号的幂等 ftfy | Python + Rust 全部 41 组修复与保留用例及幂等性通过，`production_resources` 资源预算测试通过 |
+| 连续表格表题（含单位行）与脚注归属 · DocVortex `1c7593c`（#5909） | Office 侧（`office_magic_model.py`、`magic_model_utils.py` 与 `rust/rapiddoc-office/src/document_output/mod.rs`）支持连续表格上下表题方向推断、表题+单位行提升、正文引用过滤及链式决胜；PDF 侧（`pipeline_magic_model.py`、`magic_model_utils.py` 与 `rust/rapiddoc/src/page_assembly/magic.rs`）支持堆叠表题簇联合外框距离与纵向邻表决胜 | Python + Rust Office/PDF 连续表格测试通过，`rapiddoc-office` `doc_stories`/`doc_body`/`docx_header_footer` 全部通过 |
+
 ## 2026-12-19 增量核对
 
 ### 本地提交审查范围
