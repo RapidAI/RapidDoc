@@ -9,10 +9,19 @@ use std::{
 };
 use tokenizers::{AddedToken, Tokenizer};
 
+mod latex_repair;
 mod speckle;
 pub mod pdf_formula;
 pub mod rapidformula;
-pub use speckle::repetitive as has_repetitive_output;
+pub use latex_repair::{
+    fix_latex_environments, fix_latex_left_right, fix_left_right_pairs,
+    fix_mathring_font_arguments, fix_pp_formulanet_latex, remove_unsupported_commands,
+    remove_up_commands,
+};
+pub use speckle::{
+    has_repeating_tail, is_quad_spacing_loop, repetitive as has_repetitive_output,
+    should_stop_early, REPEAT_HISTORY,
+};
 
 fn check_text(s: &str) -> Result<(), Error> {
     if s.len() > rapiddoc_core::resources::limit(65_536) {
@@ -21,157 +30,32 @@ fn check_text(s: &str) -> Result<(), Error> {
         Ok(())
     }
 }
-const ENVS: [&str; 12] = [
-    "array", "matrix", "pmatrix", "bmatrix", "vmatrix", "Bmatrix", "Vmatrix", "cases", "aligned",
-    "gathered", "align", "align*",
-];
-static ENV_RE: LazyLock<Vec<(Regex, Regex, Regex)>> = LazyLock::new(|| {
-    ENVS.iter()
-        .map(|e| {
-            // 原Python没有escape(env)，align*中的*仍是正则量词，不能改成字面匹配。
-            (
-                Regex::new(&format!(r"\\begin\{{{}\}}", e)).unwrap(),
-                Regex::new(&format!(r"\\end\{{{}\}}", e)).unwrap(),
-                Regex::new(&format!(r"\\begin\{{{}\}}\{{([^}}]*)\}}", e)).unwrap(),
-            )
-        })
-        .collect()
-});
 static CHINESE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"\\text[\s\x1c-\x1f]*\{[\s\x1c-\x1f]*([^}]*?[\x{4e00}-\x{9fff}]+[^}]*?)[\s\x1c-\x1f]*\}",
     )
     .unwrap()
 });
-static REMOVE_PAIR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\\left\.?|\\right\.?").unwrap());
-static UP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\up([a-zA-Z]+)").unwrap());
-static UNSUPPORTED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\\(?:lefteqn|boldmath|ensuremath|centering|textsubscript|sides|textsl|textcent|emph|protect|null)").unwrap()
-});
-fn count_command(s: &str, name: &str) -> usize {
-    s.match_indices(name)
-        .filter(|(i, _)| {
-            s.as_bytes()
-                .get(i + name.len())
-                .is_none_or(|c| !c.is_ascii_alphabetic())
-        })
-        .count()
+
+fn remove_chinese_text_wrapping(text: &str) -> String {
+    CHINESE
+        .replace_all(text, |c: &regex::Captures<'_>| c[1].to_owned())
+        .replace('"', "")
 }
-fn pairs(s: &str) -> Result<String, Error> {
-    let chars: Vec<_> = s.chars().collect();
-    let mut escaped = Vec::with_capacity(chars.len());
-    let mut slashes = 0;
-    for &c in &chars {
-        escaped.push(slashes % 2 == 1);
-        slashes = if c == '\\' { slashes + 1 } else { 0 };
-    }
-    let mut depth = 0usize;
-    let mut stack = Vec::new();
-    let mut changes = Vec::new();
-    let mut i = 0;
-    let mut work = 0usize;
-    let left: Vec<_> = "\\left".chars().collect();
-    let right: Vec<_> = "\\right".chars().collect();
-    while i < chars.len() {
-        if escaped[i] {
-            i += 1;
-            continue;
-        }
-        if i + 5 < chars.len() && chars[i..i + 5] == left {
-            stack.push((i, depth));
-            i += 6;
-            continue;
-        }
-        if i + 6 < chars.len() && chars[i..i + 6] == right {
-            if let Some((pos, d)) = stack.pop() {
-                if d != depth {
-                    let mut current = d as isize;
-                    for j in pos..chars.len() {
-                        work += 1;
-                        if work > rapiddoc_core::resources::limit(10_000_000) {
-                            return Err(error(ErrorCode::ResourceLimit, "公式括号扫描超过预算"));
-                        }
-                        if !escaped[j] {
-                            if chars[j] == '{' {
-                                current += 1;
-                            } else if chars[j] == '}' {
-                                current -= 1;
-                                if current < d as isize {
-                                    changes.push((i, i + 7, j));
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            i += 7;
-            continue;
-        }
-        if chars[i] == '{' {
-            depth += 1;
-        } else if chars[i] == '}' {
-            depth = depth.saturating_sub(1);
-        }
-        i += 1;
-    }
-    // Python list.insert把整个right片段作为一个元素插入，后续索引仍按该混合列表计算。
-    changes.sort_by_key(|a| std::cmp::Reverse(a.0));
-    let mut result: Vec<_> = chars.iter().map(char::to_string).collect();
-    for (start, end, target) in changes {
-        let (start, end) = (start.min(result.len()), end.min(result.len()));
-        let part = result[start..end].concat();
-        result.drain(start..end);
-        result.insert(target.min(result.len()), part);
-    }
-    Ok(result.concat())
-}
-/// post_process中ftfy之前的完整旧步骤。不要启用旧源码中已注释的normalize。
+
+/// 去除中文 \\text 包裹并执行 PP-FormulaNet LaTeX 修复。
 pub fn repair(text: &str) -> Result<String, Error> {
     check_text(text)?;
-    let mut s = CHINESE
-        .replace_all(text, |c: &regex::Captures<'_>| c[1].to_owned())
-        .replace('"', "");
-    if count_command(&s, "\\left") == count_command(&s, "\\right") {
-        s = pairs(&s)?;
-    } else {
-        s = REMOVE_PAIR.replace_all(&s, "").into_owned();
-    }
-    for (env, (begin, end, format)) in ENVS.iter().zip(ENV_RE.iter()) {
-        let (b, e) = (begin.find_iter(&s).count(), end.find_iter(&s).count());
-        if b < e {
-            let fmt = format
-                .captures(&s)
-                .map(|c| format!("{{{}}}", &c[1]))
-                .unwrap_or_else(|| {
-                    if *env == "array" {
-                        "{c}".into()
-                    } else {
-                        String::new()
-                    }
-                });
-            let prefix = format!("\\begin{{{env}}}{fmt} ").repeat(e - b);
-            s = prefix + &s;
-        } else if b > e {
-            s += &format!(" \\end{{{env}}}").repeat(b - e);
-        }
-        check_text(&s)?;
-    }
-    s = UP
-        .replace_all(&s, |c: &regex::Captures<'_>| {
-            if ["arrow", "downarrow", "lus", "silon"].contains(&&c[1]) {
-                c[0].to_owned()
-            } else {
-                format!("\\{}", &c[1])
-            }
-        })
-        .into_owned();
-    Ok(UNSUPPORTED.replace_all(&s, "").into_owned())
+    let stripped = remove_chinese_text_wrapping(text);
+    fix_pp_formulanet_latex(&stripped)
 }
-/// 实际旧post_process：先LaTeX修复，再ftfy；ftfy产生的新反斜杠/引号不再回头修复。
+
+/// 完整公式后处理：去中文 \\text 包裹 -> 保留弯引号的 ftfy -> PP-FormulaNet LaTeX 修复。
 pub fn post_process(s: &str) -> Result<String, Error> {
-    crate::unicode_fix::fix_text(&repair(s)?)
+    check_text(s)?;
+    let stripped = remove_chinese_text_wrapping(s);
+    let fixed = crate::unicode_fix::fix_text_preserving_quotes(&stripped)?;
+    fix_pp_formulanet_latex(&fixed)
 }
 pub struct Decoder {
     tokenizer: Tokenizer,
@@ -284,7 +168,9 @@ impl Decoder {
                 .tokenizer
                 .decode(&row[..end], true)
                 .map_err(|e| error(ErrorCode::InvalidInput, e))?;
-            let s = crate::unicode_fix::with_work(&repair(&text)?, work)?;
+            let stripped = remove_chinese_text_wrapping(&text);
+            let fixed = crate::unicode_fix::with_work_preserving_quotes(&stripped, work)?;
+            let s = fix_pp_formulanet_latex(&fixed)?;
             total += s.len();
             if total > rapiddoc_core::resources::limit(2_000_000) {
                 return Err(error(ErrorCode::ResourceLimit, "公式解码输出超过预算"));

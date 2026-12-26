@@ -26,6 +26,13 @@ fn adapt() {
         .replace("mod crop;", "")
         .replace("pub use crop::Cropper;", "");
     let formula = read("formula/mod.rs");
+    let latex_repair = read("formula/latex_repair.rs");
+    let formula_head = formula
+        [formula.find("use rapiddoc_core").unwrap()..formula.find("mod speckle;").unwrap()]
+        .replace(
+            "mod latex_repair;",
+            &format!("mod latex_repair {{\n{latex_repair}\n}}\nuse latex_repair::fix_pp_formulanet_latex;"),
+        );
     let pdf_formula_raw = read("formula/pdf_formula.rs");
     let pdf_formula = pdf_formula_raw
         .split_once("// --- ORT Model integration ---")
@@ -41,8 +48,7 @@ fn adapt() {
     let select = &decoder[decoder.find("if output.shape != vec![1, 4]").unwrap()
         ..decoder.find("/// 加载匹配哈希").unwrap()];
     let data = format!(
-        "mod seal {{\n{seal}\n}}\nmod pdf_formula {{\n{pdf_formula}\n}}\nmod formula {{use crate::error;\n{}\n{}\n}}\nfn orientation_output(dictionary:&str,output:TensorOutput)->Result<Orientation,Error>{{{labels}\n{select}",
-        &formula[formula.find("use rapiddoc_core").unwrap()..formula.find("mod speckle;").unwrap()],
+        "mod seal {{\n{seal}\n}}\nmod pdf_formula {{\n{pdf_formula}\n}}\nmod formula {{use crate::error;\n{formula_head}\n{}\n}}\nfn orientation_output(dictionary:&str,output:TensorOutput)->Result<Orientation,Error>{{{labels}\n{select}",
         &formula[formula.find("fn check_text(").unwrap()..formula.find("pub enum FormulaImage").unwrap()]
     );
     fs::write(Path::new(&out).join("adapted.rs"), data).unwrap()

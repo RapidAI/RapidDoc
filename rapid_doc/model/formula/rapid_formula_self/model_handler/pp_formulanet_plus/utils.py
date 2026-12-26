@@ -4,6 +4,8 @@ from rapid_doc.model.formula.fix_utils import (
     find_group_end as find_group_end,
     fix_latex_left_right as fix_latex_left_right,
     fix_left_right_pairs as fix_left_right_pairs,
+    fix_mathring_font_arguments as fix_mathring_font_arguments,
+    fix_pp_formulanet_latex as fix_pp_formulanet_latex,
     fix_unbalanced_braces as fix_unbalanced_braces,
     is_escaped as is_escaped,
     process_latex as process_latex,

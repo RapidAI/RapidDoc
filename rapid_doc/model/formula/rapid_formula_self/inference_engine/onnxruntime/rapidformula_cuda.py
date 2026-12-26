@@ -103,7 +103,7 @@ def _pack(w):
     return arrays
 
 
-def _stop(history, iteration):
+def _stop(history, iteration, prev_len=0, table=None):
     n = len(history)
     if history[-1] == 2 or n >= 2561:
         return True
@@ -116,6 +116,25 @@ def _stop(history, iteration):
                 and history[-span:] == history[-span - k : -k]
             ):
                 return True
+    pos = n - 1
+    prev_pos = max(prev_len - 1, 0)
+    if table is not None and pos >= 512 and (pos // 256) > (prev_pos // 256):
+        from rapid_doc.model.formula.fix_utils import (
+            REPEAT_HISTORY,
+            has_repeating_tail,
+            is_quad_spacing_loop,
+        )
+
+        checkpoint = (pos // 256) * 256
+        window = [int(table[t]) for t in history[max(1, checkpoint + 1 - REPEAT_HISTORY) : checkpoint + 1]]
+        recent = window[-256:]
+        if checkpoint % 512 == 0:
+            if any(recent[p:] == recent[:-p] for p in range(1, 33)):
+                return True
+        elif is_quad_spacing_loop(recent):
+            return True
+        if checkpoint >= 768 and has_repeating_tail(window):
+            return True
     return False
 
 
@@ -249,8 +268,9 @@ class CudaDecoder:
                 j = 0
                 while offset and j < 4 and y[j] != 2 and y[j] == ids[j + 1]:
                     j += 1
+                prev_len = len(history)
                 history.extend(y[: min(j + 1, 2560 - offset)])
-                if _stop(history, iteration):
+                if _stop(history, iteration, prev_len=prev_len, table=self._table):
                     break
                 guess = output[5 + 4 * j : 9 + 4 * j]
                 if not all(0 <= t < len(self._draft) for t in guess):

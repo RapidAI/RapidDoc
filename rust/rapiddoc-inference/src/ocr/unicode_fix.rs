@@ -258,7 +258,7 @@ fn encoding_step(s: &str, depth: usize, work: &mut Work) -> Result<String, Error
     // Latin1→严格Windows1252的成功结果与末尾sloppy C1修复相同；无需解释步骤。
     c1(s, work)
 }
-fn segment(s: &str, html: bool, work: &mut Work) -> Result<String, Error> {
+fn segment(s: &str, html: bool, uncurl_quotes: bool, work: &mut Work) -> Result<String, Error> {
     let mut text = s.to_owned();
     for _ in 0..rapiddoc_core::resources::limit(STEPS) {
         let previous = text.clone();
@@ -269,15 +269,17 @@ fn segment(s: &str, html: bool, work: &mut Work) -> Result<String, Error> {
         text = c1(&text, work)?;
         text = translate(&text, &RULES.data.ligatures, work)?;
         text = translate(&text, &RULES.data.width, work)?;
-        work.charge(text.len())?;
-        text = text
-            .chars()
-            .map(|c| match c {
-                '\u{2bc}' | '\u{2018}'..='\u{201b}' => '\'',
-                '\u{201c}'..='\u{201f}' => '"',
-                _ => c,
-            })
-            .collect();
+        if uncurl_quotes {
+            work.charge(text.len())?;
+            text = text
+                .chars()
+                .map(|c| match c {
+                    '\u{2bc}' | '\u{2018}'..='\u{201b}' => '\'',
+                    '\u{201c}'..='\u{201f}' => '"',
+                    _ => c,
+                })
+                .collect();
+        }
         text = text
             .replace("\r\n", "\n")
             .replace(['\r', '\u{2028}', '\u{2029}', '\u{85}'], "\n");
@@ -296,7 +298,7 @@ fn segment(s: &str, html: bool, work: &mut Work) -> Result<String, Error> {
     }
     Err(limit("ftfy文本修复迭代超过预算"))
 }
-pub(crate) fn with_work(s: &str, work: &mut Work) -> Result<String, Error> {
+fn with_work_options(s: &str, uncurl_quotes: bool, work: &mut Work) -> Result<String, Error> {
     if s.len() > rapiddoc_core::resources::limit(TEXT) {
         return Err(limit("ftfy输入超过64KB"));
     }
@@ -306,14 +308,24 @@ pub(crate) fn with_work(s: &str, work: &mut Work) -> Result<String, Error> {
         if line.contains('<') {
             html = false;
         }
-        result.push_str(&segment(line, html, work)?);
+        result.push_str(&segment(line, html, uncurl_quotes, work)?);
         if result.len() > rapiddoc_core::resources::limit(TEXT) {
             return Err(limit("ftfy输出超过64KB"));
         }
     }
     Ok(result)
 }
+pub(crate) fn with_work(s: &str, work: &mut Work) -> Result<String, Error> {
+    with_work_options(s, true, work)
+}
+pub(crate) fn with_work_preserving_quotes(s: &str, work: &mut Work) -> Result<String, Error> {
+    with_work_options(s, false, work)
+}
 /// Old ftfy.fix_text defaults, Unicode16 NFC. Errors never return partially repaired text.
 pub fn fix_text(s: &str) -> Result<String, Error> {
     with_work(s, &mut Work::default())
+}
+/// ftfy.fix_text(s, uncurl_quotes=False) for idempotent formula post-processing.
+pub fn fix_text_preserving_quotes(s: &str) -> Result<String, Error> {
+    with_work_preserving_quotes(s, &mut Work::default())
 }

@@ -549,6 +549,7 @@ impl Gpu {
             while off > 0 && j < 4 && y[j] as usize == ids[j + 1] && y[j] != 2 {
                 j += 1;
             }
+            let prev_len = hist.len();
             hist.extend(y[..(j + 1).min(2560 - off)].iter().map(|v| *v as usize));
             if y.iter().any(|&v| v as usize >= self.table.len()) {
                 return Err(fail("invalid token index"));
@@ -561,15 +562,7 @@ impl Gpu {
                     .ok_or_else(|| fail("invalid draft index"))?
                     as usize;
             }
-            let len = hist.len();
-            let rep = |span: usize, k: usize| {
-                len >= span + k && hist[len - span..] == hist[len - span - k..len - k]
-            };
-            if hist[len - 1] == 2
-                || len >= 2561
-                || (1..=16).any(|k| rep(96, k))
-                || (len >= 242 && it % 6 == 0 && (17..=128).any(|k| rep(224, k)))
-            {
+            if crate::formula::should_stop_early(&self.table, &hist, prev_len, it) {
                 break;
             }
         }

@@ -7,8 +7,13 @@ import numpy as np
 from tokenizers import AddedToken
 from tokenizers import Tokenizer as TokenizerFast
 
-from rapid_doc.model.formula.rapid_formula_self.model_handler.pp_formulanet_plus.utils import fix_latex_left_right, \
-    fix_latex_environments, remove_up_commands, remove_unsupported_commands
+from rapid_doc.model.formula.rapid_formula_self.model_handler.pp_formulanet_plus.utils import (
+    fix_latex_environments,
+    fix_latex_left_right,
+    fix_pp_formulanet_latex,
+    remove_unsupported_commands,
+    remove_up_commands,
+)
 
 class PPPostProcess:
     def __init__(self, character_dict):
@@ -359,9 +364,9 @@ class UniMERNetDecode(object):
         from ftfy import fix_text
 
         text = self.remove_chinese_text_wrapping(text)
+        # 保留弯引号，避免转成 ASCII 双引号后被下一轮 remove_chinese_text_wrapping 删除，破坏幂等性。
+        text = fix_text(text, uncurl_quotes=False)
         text = self.fix_latex(text)
-        text = fix_text(text)
-        # text = self.normalize(text)
         return text
 
     def fix_latex(self, text: str) -> str:
@@ -373,12 +378,7 @@ class UniMERNetDecode(object):
         Returns:
             str: Fixed string.
         """
-        text = fix_latex_left_right(text, fix_delimiter=False)
-        text = fix_latex_environments(text)
-        text = remove_up_commands(text)
-        text = remove_unsupported_commands(text)
-        # text = self.normalize(text)
-        return text
+        return fix_pp_formulanet_latex(text)
 
     def __call__(
         self,

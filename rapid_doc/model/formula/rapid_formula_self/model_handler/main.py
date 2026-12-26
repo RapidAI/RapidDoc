@@ -26,7 +26,7 @@ class ModelHandler:
                 session.characters, session, target_size
             )
 
-        raise ValueError(f"{model_type.value} is not supported!")
+        raise ValueError(f"{model_type} is not supported!")
 
     def __call__(self, img_list: List[np.ndarray]) -> List[RapidFormulaOutput]:
         return self.model_processors(img_list)

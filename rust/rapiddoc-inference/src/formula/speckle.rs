@@ -1,7 +1,9 @@
 use rapiddoc_core::pillow_resize::Rgb;
 #[path = "repetition.rs"]
 mod repetition;
-pub use repetition::repetitive;
+pub use repetition::{
+    has_repeating_tail, is_quad_spacing_loop, repetitive, should_stop_early, REPEAT_HISTORY,
+};
 
 fn neighbors(index: usize, width: usize, height: usize) -> impl Iterator<Item = usize> {
     let (x, y) = (index % width, index / width);
