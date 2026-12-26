@@ -128,7 +128,7 @@ def get_res_list_from_layout_res(layout_res, np_img, overlap_threshold=0.8):
     # Categorize regions
     for i, res in enumerate(layout_res):
         category_id = int(res['category_id'])
-        if category_id in [3]:  # Image regions
+        if category_id in [3] and res.get("original_label") != "seal":  # Image regions (exclude overlapping seals)
             image_res_list.append(res)
         if category_id in [8, 13, 14]:  # Formula regions
             res['bbox'] = [int(res['poly'][0]), int(res['poly'][1]), int(res['poly'][4]), int(res['poly'][5])]

@@ -501,6 +501,7 @@ impl Engine {
             page.flow.missing_text();
         }
         let mut inputs = Vec::with_capacity(tasks.len());
+        let mut rescore_flags = Vec::with_capacity(tasks.len());
         for task in tasks {
             let key = task["source"]
                 .as_str()
@@ -517,21 +518,37 @@ impl Engine {
                     &json!({"width":rgb.w,"height":rgb.h,"task":task}),
                 )?;
             }
+            let unmasked = task
+                .get("masks")
+                .and_then(Value::as_array)
+                .is_some_and(|m| m.is_empty());
+            let is_body_text = task
+                .get("original_label")
+                .and_then(Value::as_str)
+                .is_none_or(|l| l == "text")
+                && task.get("native_row_bands").is_none();
+            rescore_flags.push(unmasked && is_body_text);
             inputs.push(rgb);
         }
         let outputs = if inputs.is_empty() {
             vec![]
         } else {
             self.models.with_lazy("detector", resolve, |model| {
-                model.detect_body_regions(inputs)
+                model.detect_body_regions_with_rescore(inputs, &rescore_flags)
             })?
         };
         if outputs.len() != tasks.len() {
             return Err(error("Detector output count mismatch"));
         }
         let mut detections = Vec::with_capacity(tasks.len());
-        for (task, values) in tasks.iter().zip(outputs) {
+        let mut recovered_sources = BTreeSet::new();
+        for (task, (values, recovered)) in tasks.iter().zip(outputs) {
             let key = task["source"].as_str().ok_or_else(|| error("Invalid detection source"))?;
+            if recovered {
+                if let Some(crop_source) = task.get("crop_source").and_then(Value::as_str) {
+                    recovered_sources.insert(crop_source.to_owned());
+                }
+            }
             let boxes = wire(&values.iter().map(|d| d.points).collect::<Vec<_>>())?;
             super::parity_trace(&format!("{key}-boxes.json"), &boxes)?;
             detections.push(boxes);
@@ -571,6 +588,9 @@ impl Engine {
                         message: "Recognition window exceeds image/pixel budget".into(),
                     });
                 }
+                if recovered_sources.contains(key) {
+                    page.recovered_recognition_keys.insert(id.into());
+                }
                 page.recognition_pixels.insert(
                     id.into(),
                     rapiddoc_inference::recognition_batch::Image {
@@ -605,17 +625,28 @@ impl Engine {
                 .map(|p| (&mut p.plan, p.ocr_model_prefix))
                 .collect::<Vec<_>>(),
         )?;
-        let mut images = vec![];
+        let mut normal_images = vec![];
+        let mut normal_positions = vec![];
+        let mut recovered_images = vec![];
+        let mut recovered_positions = vec![];
+        let mut total_tasks = 0usize;
         for page in pages.iter_mut() {
             for task in array(&page.plan["recognition"])? {
                 let key = task["source"]
                     .as_str()
                     .ok_or_else(|| error("Invalid recognition source"))?;
-                images.push(
-                    page.recognition_pixels
-                        .remove(key)
-                        .ok_or_else(|| error("Missing recognition pixels"))?,
-                );
+                let img = page
+                    .recognition_pixels
+                    .remove(key)
+                    .ok_or_else(|| error("Missing recognition pixels"))?;
+                if page.recovered_recognition_keys.remove(key) {
+                    recovered_positions.push(total_tasks);
+                    recovered_images.push(img);
+                } else {
+                    normal_positions.push(total_tasks);
+                    normal_images.push(img);
+                }
+                total_tasks += 1;
             }
         }
         if let Some(folder) = std::env::var_os("RAPIDDOC_PARITY_TRACE") {
@@ -629,7 +660,7 @@ impl Engine {
             );
             let mut sizes = vec![];
             let mut offset = 0;
-            for image in &images {
+            for image in normal_images.iter().chain(recovered_images.iter()) {
                 bytes.write_all(&image.bgr).map_err(error)?;
                 sizes.push(json!({"width":image.width,"height":image.height,"offset":offset,"length":image.bgr.len()}));
                 offset += image.bgr.len();
@@ -637,14 +668,13 @@ impl Engine {
             bytes.flush().map_err(error)?;
             super::parity_trace(&format!("body-{first:03}.json"), &json!(sizes))?;
         }
-        let results = if images.is_empty() {
-            vec![]
-        } else {
+        let mut results: Vec<Option<_>> = (0..total_tasks).map(|_| None).collect();
+        if !normal_images.is_empty() {
             let started = std::time::Instant::now();
-            self.models.recognize_images_with_progress(
+            let normal_res = self.models.recognize_images_with_progress(
                 "recognizer",
                 resolve,
-                &images,
+                &normal_images,
                 6,
                 &mut |done, total| {
                     progress(Progress {
@@ -656,15 +686,34 @@ impl Engine {
                         detail: Some(format!("crops {done}/{total}; batch_size=6")),
                     })
                 },
-            )?
-        };
-        drop(images);
+            )?;
+            for (pos, res) in normal_positions.into_iter().zip(normal_res) {
+                results[pos] = Some(res);
+            }
+        }
+        drop(normal_images);
+        if !recovered_images.is_empty() {
+            let recovered_res = self.models.recognize_images_with_progress(
+                "recognizer",
+                resolve,
+                &recovered_images,
+                6,
+                &mut |_, _| Ok(()),
+            )?;
+            for (pos, res) in recovered_positions.into_iter().zip(recovered_res) {
+                results[pos] = Some(res);
+            }
+        }
+        drop(recovered_images);
         let mut offset = 0;
         for page in pages {
             let count = array(&page.plan["recognition"])?.len();
             let rows = results[offset..offset + count]
                 .iter()
-                .map(|r| (&r.text, r.confidence))
+                .map(|r| {
+                    let r = r.as_ref().unwrap();
+                    (&r.text, r.confidence)
+                })
                 .collect::<Vec<_>>();
             offset += count;
             let mut request = json!({"results":rows});

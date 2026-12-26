@@ -36,12 +36,24 @@ def recognize_lines(
         ranges = ((i, min(count, i + batch)) for i in range(0, count, batch))
 
     elapsed = 0.0
+    from rapid_doc.model.common.image import resize_ocr_batch
+    from rapid_doc.model.ocr.runtime.ch_ppocr_rec.main import TextRecognizer
+
+    channels = recognizer.rec_image_shape[0]
+    use_preallocated = (
+        isinstance(recognizer, TextRecognizer)
+        and type(recognizer).resize_norm_img is TextRecognizer.resize_norm_img
+    )
     for start, end in ranges:
         order = indices[start:end]
         ratios = [widths[i] for i in order]
         max_ratio = max(width / height, *ratios)
-        inputs = [recognizer.resize_norm_img(images[i], max_ratio) for i in order]
-        tensor = np.stack(inputs).astype(np.float32, copy=False)
+        if use_preallocated:
+            batch_width = int(height * max_ratio)
+            tensor = resize_ocr_batch([images[i] for i in order], channels, height, batch_width)
+        else:
+            inputs = [recognizer.resize_norm_img(images[i], max_ratio) for i in order]
+            tensor = np.stack(inputs).astype(np.float32, copy=False)
         tick = time.perf_counter()
         lines, words = recognizer.postprocess_op(
             recognizer.session(tensor),

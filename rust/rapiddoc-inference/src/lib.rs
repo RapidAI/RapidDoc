@@ -851,7 +851,17 @@ impl Model {
             ..Default::default()
         };
         let tensor = detection_preprocess::prepare_rgb(rgb, width, height, &config)?;
-        self.detect_tensor(tensor, width, height, true, detection::Config::body(), started)
+        Ok(self
+            .detect_tensor_rescore(
+                tensor,
+                width,
+                height,
+                true,
+                detection::Config::body(),
+                false,
+                started,
+            )?
+            .0)
     }
 
     /// Keep one detector input per inference. Even equal-sized regions can
@@ -860,28 +870,56 @@ impl Model {
         &mut self,
         images: Vec<rapiddoc_core::pillow_resize::Rgb>,
     ) -> Result<Vec<Vec<detection::Detection>>, Error> {
+        let flags = vec![false; images.len()];
+        Ok(self
+            .detect_body_regions_with_rescore(images, &flags)?
+            .into_iter()
+            .map(|(boxes, _)| boxes)
+            .collect())
+    }
+
+    /// 针对未遮罩纯正文块在零检出时复用已有概率图轮廓重评分，返回 `(boxes, recovered)`。
+    pub fn detect_body_regions_with_rescore(
+        &mut self,
+        images: Vec<rapiddoc_core::pillow_resize::Rgb>,
+        rescore_flags: &[bool],
+    ) -> Result<Vec<(Vec<detection::Detection>, bool)>, Error> {
+        if images.len() != rescore_flags.len() {
+            return Err(error(
+                ErrorCode::InvalidInput,
+                "rescore_flags length must match images length",
+            ));
+        }
         if self.device != Device::Cuda || images.len() < 2 {
             return images
                 .into_iter()
-                .map(|rgb| self.detect_model_rgb(rgb))
+                .zip(rescore_flags.iter().copied())
+                .map(|(rgb, rescore)| {
+                    self.detect_rgb_mode_rescore(rgb, detection::Config::body(), true, rescore)
+                })
                 .collect();
         }
         let config = detection_preprocess::DetectionConfig {
             max_elements: self.max_elements,
             ..Default::default()
         };
-        let mut result = Vec::with_capacity(images.len());
+        let pairs: Vec<_> = images
+            .into_iter()
+            .zip(rescore_flags.iter().copied())
+            .collect();
+        let mut result = Vec::with_capacity(pairs.len());
         recognition_runtime::ordered_batches(
-            &images,
+            &pairs,
             true,
-            |rgb| detection_preprocess::prepare_rgb(&rgb.data, rgb.w, rgb.h, &config),
-            |rgb, input| {
-                result.push(self.detect_tensor(
+            |(rgb, _)| detection_preprocess::prepare_rgb(&rgb.data, rgb.w, rgb.h, &config),
+            |(rgb, rescore), input| {
+                result.push(self.detect_tensor_rescore(
                     input,
                     rgb.w,
                     rgb.h,
                     true,
                     detection::Config::body(),
+                    *rescore,
                     std::time::Instant::now(),
                 )?);
                 Ok(())
@@ -900,10 +938,22 @@ impl Model {
 
     fn detect_rgb_mode(
         &mut self,
-        mut image: rapiddoc_core::pillow_resize::Rgb,
+        image: rapiddoc_core::pillow_resize::Rgb,
         post: detection::Config,
         empty_alignment_is_no_detection: bool,
     ) -> Result<Vec<detection::Detection>, Error> {
+        Ok(self
+            .detect_rgb_mode_rescore(image, post, empty_alignment_is_no_detection, false)?
+            .0)
+    }
+
+    fn detect_rgb_mode_rescore(
+        &mut self,
+        mut image: rapiddoc_core::pillow_resize::Rgb,
+        post: detection::Config,
+        empty_alignment_is_no_detection: bool,
+        allow_rescore: bool,
+    ) -> Result<(Vec<detection::Detection>, bool), Error> {
         let config = detection_preprocess::DetectionConfig {
             max_elements: self.max_elements,
             ..Default::default()
@@ -922,13 +972,14 @@ impl Model {
         for pixel in image.data.as_chunks_mut::<3>().0 {
             pixel.swap(0, 2);
         }
-        self.detect_bgr_mode(
+        self.detect_bgr_mode_rescore(
             &image.data,
             image.w,
             image.h,
             true,
             post,
             empty_alignment_is_no_detection,
+            allow_rescore,
             &config,
         )
     }
@@ -977,29 +1028,56 @@ impl Model {
         empty_alignment_is_no_detection: bool,
         config: &detection_preprocess::DetectionConfig,
     ) -> Result<Vec<detection::Detection>, Error> {
+        Ok(self
+            .detect_bgr_mode_rescore(
+                bgr,
+                width,
+                height,
+                pipeline,
+                post,
+                empty_alignment_is_no_detection,
+                false,
+                config,
+            )?
+            .0)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn detect_bgr_mode_rescore(
+        &mut self,
+        bgr: &[u8],
+        width: usize,
+        height: usize,
+        pipeline: bool,
+        post: detection::Config,
+        empty_alignment_is_no_detection: bool,
+        allow_rescore: bool,
+        config: &detection_preprocess::DetectionConfig,
+    ) -> Result<(Vec<detection::Detection>, bool), Error> {
         if empty_alignment_is_no_detection {
             let ratio = (config.side as f64 / width.max(height) as f64).min(1.);
             if [width, height]
                 .iter()
                 .any(|n| ((*n as f64 * ratio).trunc() / 32.).round_ties_even() == 0.)
             {
-                return Ok(Vec::new());
+                return Ok((Vec::new(), false));
             }
         }
         let started = std::time::Instant::now();
         let tensor = detection_preprocess::prepare(bgr, width, height, config)?;
-        self.detect_tensor(tensor, width, height, pipeline, post, started)
+        self.detect_tensor_rescore(tensor, width, height, pipeline, post, allow_rescore, started)
     }
 
-    fn detect_tensor(
+    fn detect_tensor_rescore(
         &mut self,
         tensor: preprocess::PreparedTensor,
         width: usize,
         height: usize,
         pipeline: bool,
         post: detection::Config,
+        allow_rescore: bool,
         started: std::time::Instant,
-    ) -> Result<Vec<detection::Detection>, Error> {
+    ) -> Result<(Vec<detection::Detection>, bool), Error> {
         let profile = std::env::var_os("RAPIDDOC_CUDA_PROFILE").is_some();
         let prepared_at = started.elapsed();
         // Consume the ORT output while its allocation is alive. Avoid a second
@@ -1010,17 +1088,18 @@ impl Model {
             {
                 return Err(error(ErrorCode::Unsupported, "DB output must be 1x1xHxW"));
             }
-            let boxes = detection::boxes(
+            let (boxes, recovered) = detection::boxes_with_rescore(
                 values,
                 shape[3] as usize,
                 shape[2] as usize,
                 width,
                 height,
                 &post,
+                allow_rescore,
             )?;
-            Ok((boxes, inferred_at))
+            Ok((boxes, recovered, inferred_at))
         };
-        let (mut boxes, inferred_at) = if self.graph_decoder.is_some() {
+        let (mut boxes, recovered, inferred_at) = if self.graph_decoder.is_some() {
             let outputs = self.run(tensor.shape, tensor.values)?;
             if outputs.len() != 1 {
                 return Err(error(ErrorCode::Unsupported, "Expected one DB output"));
@@ -1060,7 +1139,7 @@ impl Model {
                 boxes.len()
             );
         }
-        Ok(boxes)
+        Ok((boxes, recovered))
     }
 
     pub fn detect_seal_bgr(

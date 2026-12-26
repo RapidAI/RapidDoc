@@ -240,10 +240,27 @@ def _run_ocr_det_batch(
                 batch_images.append(padded_img)
 
             det_batch_size = min(len(batch_images), ocr_det_base_batch_size)
-            batch_results = ocr_model.det_batch_predict(batch_images, det_batch_size)
+            # 只对未遮罩、非局部补行的纯正文块复用概率图轮廓补检。
+            recovered_boxes = {
+                idx: None
+                for idx, info in enumerate(group_crops)
+                if info[6].get("category_id") == CategoryId.Text and not info[4] and not info[8]
+            }
+            try:
+                batch_results = ocr_model.det_batch_predict(
+                    batch_images, det_batch_size, recovered_boxes=recovered_boxes or None
+                )
+            except TypeError:
+                recovered_boxes = {}
+                batch_results = ocr_model.det_batch_predict(batch_images, det_batch_size)
 
-            for info, (dt_boxes, _) in zip(group_crops, batch_results):
+            for idx, (info, (dt_boxes, _)) in enumerate(zip(group_crops, batch_results)):
                 bgr_image, _det_image, useful_list, ocr_res_dict, adjusted_mfdetrec_res, _lang, res, ocr_enable, native_bands = info
+                recovered = recovered_boxes.get(idx)
+                is_recovered = False
+                if (dt_boxes is None or len(dt_boxes) == 0) and recovered is not None and len(recovered) > 0:
+                    dt_boxes = recovered
+                    is_recovered = True
 
                 if dt_boxes is not None and len(dt_boxes) > 0:
                     dt_boxes_sorted = sorted_boxes(dt_boxes)
@@ -263,6 +280,9 @@ def _run_ocr_det_batch(
                             ocr_res, useful_list, ocr_enable, bgr_image,
                             _lang, res['original_label'], res['original_order']
                         )
+                        if is_recovered:
+                            for ocr_item in ocr_result_list:
+                                ocr_item["_recovered"] = True
                         ocr_res_dict['layout_res'].extend(ocr_result_list)
 
 
@@ -273,30 +293,43 @@ def _run_ocr_rec_postprocess(images_layout_res: List[List[Dict]], ocr_config):
 
     need_ocr_by_lang = {}
     img_crop_by_lang = {}
+    recovered_ocr_by_lang = {}
+    recovered_crop_by_lang = {}
 
     for layout_res in images_layout_res:
         for item in layout_res:
             if item['category_id'] == CategoryId.OcrText:
                 if 'np_img' in item and 'lang' in item:
                     lang = item['lang']
+                    is_recovered = bool(item.pop('_recovered', False))
+                    items_map = recovered_ocr_by_lang if is_recovered else need_ocr_by_lang
+                    crops_map = recovered_crop_by_lang if is_recovered else img_crop_by_lang
 
-                    if lang not in need_ocr_by_lang:
-                        need_ocr_by_lang[lang] = []
-                        img_crop_by_lang[lang] = []
+                    if lang not in items_map:
+                        items_map[lang] = []
+                        crops_map[lang] = []
 
-                    need_ocr_by_lang[lang].append(item)
-                    img_crop_by_lang[lang].append(item['np_img'])
+                    items_map[lang].append(item)
+                    crops_map[lang].append(item['np_img'])
 
                     item.pop('np_img')
                     item.pop('lang')
 
-    if not img_crop_by_lang:
+    if not img_crop_by_lang and not recovered_crop_by_lang:
         return
 
-    for lang, img_crop_list in img_crop_by_lang.items():
-        if not img_crop_list:
-            continue
+    # 补检行单独成批识别，保证原有识别批次的宽度补齐和文本不受影响。
+    batches = [
+        (lang, need_ocr_by_lang[lang], img_crop_by_lang[lang], True)
+        for lang in img_crop_by_lang
+        if img_crop_by_lang[lang]
+    ] + [
+        (lang, recovered_ocr_by_lang[lang], recovered_crop_by_lang[lang], False)
+        for lang in recovered_crop_by_lang
+        if recovered_crop_by_lang[lang]
+    ]
 
+    for lang, item_list, img_crop_list, tqdm_enable in batches:
         ocr_model = atom_model_manager.get_atom_model(
             atom_model_name=AtomicModel.OCR,
             lang=lang,
@@ -304,12 +337,12 @@ def _run_ocr_rec_postprocess(images_layout_res: List[List[Dict]], ocr_config):
         )
 
         try:
-            ocr_res_list = ocr_model.ocr(img_crop_list, det=False, tqdm_enable=True)[0]
+            ocr_res_list = ocr_model.ocr(img_crop_list, det=False, tqdm_enable=tqdm_enable)[0]
         except Exception as exc:
             logger.warning(f'OCR-rec batch failed, retry one by one: {exc}')
             ocr_res_list = []
             safe_items = []
-            for item, img_crop in zip(need_ocr_by_lang[lang], img_crop_list):
+            for item, img_crop in zip(item_list, img_crop_list):
                 try:
                     one_res = ocr_model.ocr([img_crop], det=False, tqdm_enable=False)[0]
                 except Exception as one_exc:
@@ -325,11 +358,11 @@ def _run_ocr_rec_postprocess(images_layout_res: List[List[Dict]], ocr_config):
                     continue
                 ocr_res_list.append(one_res[0])
                 safe_items.append(item)
-            need_ocr_by_lang[lang] = safe_items
+            item_list = safe_items
 
-        assert len(ocr_res_list) == len(need_ocr_by_lang[lang])
+        assert len(ocr_res_list) == len(item_list)
 
-        for item, (ocr_text, ocr_score) in zip(need_ocr_by_lang[lang], ocr_res_list):
+        for item, (ocr_text, ocr_score) in zip(item_list, ocr_res_list):
             item['text'] = ocr_text
             item['score'] = float(f"{ocr_score:.3f}")
 

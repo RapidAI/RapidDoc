@@ -72,7 +72,8 @@ def test_default_ocr_paths(monkeypatch, tmp_path):
     assert engine.cfg.Rec.model_path is None
 
 
-def test_embedded_word_boxes(monkeypatch):
+@pytest.fixture
+def embedded_sample(monkeypatch):
     import cv2
     from rapid_doc.model.ocr import rapid_ocr
 
@@ -82,7 +83,25 @@ def test_embedded_word_boxes(monkeypatch):
     cv2.putText(
         image, "RapidDoc 123", (18, 92), cv2.FONT_HERSHEY_SIMPLEX, 2.1, (0, 0, 0), 4
     )
-    result = model.ocr_engine(image, return_word_box=True, return_single_char_box=True)
+    return model.ocr_engine, image
+
+
+def test_embedded_options_are_call_local(embedded_sample):
+    engine, image = embedded_sample
+    assert engine(image).txts == ("RapidDoc 123",)
+    post = engine.text_det.postprocess_op
+    thresholds = post.box_thresh, post.unclip_ratio
+    assert not getattr(engine(image, use_rec=False), "txts", None)
+    assert engine(image).txts == ("RapidDoc 123",)
+    assert not engine(image, text_score=1.1).txts
+    engine(image, box_thresh=1.1, unclip_ratio=2.5)
+    assert (post.box_thresh, post.unclip_ratio) == thresholds
+    assert engine(image).txts == ("RapidDoc 123",)
+
+
+def test_embedded_word_boxes(embedded_sample):
+    engine, image = embedded_sample
+    result = engine(image, return_word_box=True, return_single_char_box=True)
     assert result.txts == ("RapidDoc 123",)
     assert "".join(x[0] for x in result.word_results[0]) == result.txts[0]
     for _, confidence, box in result.word_results[0]:

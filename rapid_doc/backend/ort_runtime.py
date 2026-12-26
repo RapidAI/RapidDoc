@@ -1,6 +1,9 @@
 """Shared ONNX Runtime device selection and session construction."""
+from contextlib import ExitStack, contextmanager, suppress
 import importlib.util
 import os
+import sys
+from tempfile import TemporaryFile
 import threading
 from pathlib import Path
 
@@ -52,13 +55,48 @@ def _openvino_session(source, options, mode, cfg):
     return check_provider(session, expected, mode)
 
 
+@contextmanager
+def _filter_macos_webgpu_registration_warning():
+    """仅在首次注册期间过滤 macOS ORT 与 WebGPU 插件共用遥测类的重名提示，保留其他诊断。"""
+    if sys.platform != "darwin" or os.environ.get("OBJC_DEBUG_DUPLICATE_CLASSES") == "YES":
+        yield
+        return
+
+    with ExitStack() as stack:
+        try:
+            inheritable = os.get_inheritable(2)
+            saved_stderr = os.dup(2)
+            stack.callback(os.close, saved_stderr)
+            captured = stack.enter_context(TemporaryFile())
+            os.dup2(captured.fileno(), 2, inheritable=inheritable)
+        except OSError:
+            yield
+            return
+        try:
+            yield
+        finally:
+            os.dup2(saved_stderr, 2, inheritable=inheritable)
+            with suppress(OSError), os.fdopen(saved_stderr, "wb", closefd=False) as stderr:
+                captured.seek(0)
+                for line in captured:
+                    if (
+                        line.startswith(b"objc[")
+                        and b"]: Class MATStreamingSessionDelegate is implemented in both " in line
+                        and b"onnxruntime_pybind11_state.so" in line
+                        and b"libonnxruntime_providers_webgpu.dylib" in line
+                    ):
+                        continue
+                    stderr.write(line)
+
+
 def _attach_webgpu(options):
     global _registered_pid
     with _webgpu_lock:
         if _registered_pid != os.getpid():
             import onnxruntime_ep_webgpu as plugin
 
-            ort.register_execution_provider_library("webgpu", plugin.get_library_path())
+            with _filter_macos_webgpu_registration_warning():
+                ort.register_execution_provider_library("webgpu", plugin.get_library_path())
             _registered_pid = os.getpid()
         devices = [ep for ep in ort.get_ep_devices()
                    if ep.ep_name == WEBGPU
@@ -126,6 +164,9 @@ def create_gpu_session(path, options, device, cfg=None):
         expected = DML
         if expected not in ort.get_available_providers():
             raise RuntimeError("DirectML unavailable. Install rapid-doc[directml] in a separate Windows environment.")
+        if sys.platform == "win32" and hasattr(ort, "set_default_logger_severity"):
+            # Windows DirectML/WinML 通过 ORT 默认日志重复输出设备号告警，单会话日志等级无法屏蔽。
+            ort.set_default_logger_severity(3)
         options.enable_mem_pattern = False
         options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
         params = dict(cfg.get("dml_ep_cfg") or cfg.get("dm_ep_cfg") or {})

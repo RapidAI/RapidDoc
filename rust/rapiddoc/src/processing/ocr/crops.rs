@@ -26,7 +26,7 @@ impl Crops<'_> {
         padding: i64,
         numpy: bool,
     ) -> Result<(String, [i64; 8]), Error> {
-        self.image_impl(b, padding, numpy, false)
+        self.image_impl(b, padding, numpy, false, None)
     }
     fn image_impl(
         &mut self,
@@ -34,6 +34,7 @@ impl Crops<'_> {
         padding: i64,
         numpy: bool,
         raw: bool,
+        seal_mask: Option<([f64; 4], &[([f64; 4], [i64; 4])])>,
     ) -> Result<(String, [i64; 8]), Error> {
         let (w, h) = (self.page.width as i64, self.page.height as i64);
         let slice = |v: i64, n: i64| if v < 0 { (v + n).max(0) } else { v.min(n) };
@@ -84,6 +85,17 @@ impl Crops<'_> {
             let dst = ((padding as usize + y) * out_w as usize + padding as usize) * 3;
             pixels[dst..dst + cw as usize * 3]
                 .copy_from_slice(&self.page.data[src..src + cw as usize * 3]);
+        }
+        if let Some((table_box, red_stamps)) = seal_mask {
+            crate::seal_masks::apply_table_seal_mask_rgb(
+                &mut pixels,
+                out_w as usize,
+                out_h as usize,
+                [clipped[0] - padding, clipped[1] - padding],
+                [clipped[2] + padding, clipped[3] + padding],
+                table_box,
+                red_stamps,
+            );
         }
         let id = format!("model-{}-{}", self.index, serial);
         let bytes = if raw {
@@ -296,7 +308,7 @@ pub(crate) fn prepare_impl(
             ));
         }
         let category = d["category_id"].as_i64().ok_or_else(invalid)?;
-        if category == 3 {
+        if category == 3 && d.get("original_label").and_then(Value::as_str) != Some("seal") {
             images.push(i);
         }
         use crate::region_flow::Region;
@@ -326,6 +338,16 @@ pub(crate) fn prepare_impl(
             }
         }
     }
+    let red_stamps = if tables.is_empty() {
+        Vec::new()
+    } else {
+        crate::seal_masks::collect_red_seals_for_tables(
+            dets,
+            &crops.page.data,
+            crops.page.width,
+            crops.page.height,
+        )
+    };
     let mut table_tasks = Vec::new();
     for i in tables {
         if dets[i]
@@ -334,23 +356,24 @@ pub(crate) fn prepare_impl(
         {
             continue;
         }
-        let b = rect(&dets[i])?;
+        let raw_b = rect(&dets[i])?;
         let b = if pixel_table_crop {
-            let [x0, y0, x1, y1] = int_rect(b);
+            let [x0, y0, x1, y1] = int_rect(raw_b);
             let (w, h) = (crops.page.width as i64, crops.page.height as i64);
             [x0.clamp(0, w), y0.clamp(0, h), x1.clamp(0, w), y1.clamp(0, h)]
         } else {
             [
-                (b[0] / 5.).floor() as i64 * 5,
-                (b[1] / 5.).floor() as i64 * 5,
-                (b[2] / 5.).ceil() as i64 * 5,
-                (b[3] / 5.).ceil() as i64 * 5,
+                (raw_b[0] / 5.).floor() as i64 * 5,
+                (raw_b[1] / 5.).floor() as i64 * 5,
+                (raw_b[2] / 5.).ceil() as i64 * 5,
+                (raw_b[3] / 5.).ceil() as i64 * 5,
             ]
         };
         if pixel_table_crop && (b[0] >= b[2] || b[1] >= b[3]) {
             continue;
         }
-        let (source, useful) = crops.image(b, 0, true)?;
+        let seal_mask = (!red_stamps.is_empty()).then_some((raw_b, red_stamps.as_slice()));
+        let (source, useful) = crops.image_impl(b, 0, true, false, seal_mask)?;
         table_tasks.push(json!({"layout_index":i,"source":source,"useful_list":useful}));
     }
     let mut formula_tasks = Vec::new();
@@ -362,7 +385,7 @@ pub(crate) fn prepare_impl(
             crops.page.height as i64,
             expansion,
         )?;
-        let (source, useful) = crops.image_impl(b, 0, false, crops.raw_formula)?;
+        let (source, useful) = crops.image_impl(b, 0, false, crops.raw_formula, None)?;
         formula_tasks.push(json!({"layout_index":i,"source":source,"useful_list":useful}));
     }
     let mut text_tasks = Vec::new();
@@ -413,15 +436,18 @@ mod tests {
 
     #[test]
     fn raw_formula_crops_preserve_original_pixels_plans_and_source_ids() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let f: Value = serde_json::from_slice(
-            &std::fs::read(root.join("build/migration/legacy-model.json")).unwrap(),
-        )
-        .unwrap();
-        for case in f["crops"].as_array().unwrap() {
-            let png = std::fs::read(root.join(case["source"].as_str().unwrap())).unwrap();
+        let mut png = Vec::new();
+        let pixels: Vec<u8> = (0..80 * 64 * 3).map(|i| (i % 251) as u8).collect();
+        PngEncoder::new(&mut png)
+            .write_image(&pixels, 80, 64, ExtendedColorType::Rgb8)
+            .unwrap();
+        for poly in [[4, 6, 23, 6, 23, 17, 4, 17], [0, 0, 32, 0, 32, 16, 0, 16]] {
             for expansion in [0, 2] {
-                let mut request = case["request"].clone();
+                let mut request = json!({"page_index":2, "model":{"layout_dets":[
+                    {"category_id":13, "poly":poly},
+                    {"category_id":14, "poly":[30,30,80,30,80,64,30,64]},
+                    {"category_id":5, "poly":[5,22,28,22,28,40,5,40]}
+                ]}});
                 request["formula_bbox_expand_px"] = json!(expansion);
                 let original = prepare(&request, &png).unwrap();
                 let raw = prepare_with_formula_pixels(&request, &png, false).unwrap();
@@ -432,6 +458,8 @@ mod tests {
                 );
                 if expansion == 0 {
                     assert!(raw.formula_pixels.is_empty());
+                } else {
+                    assert_eq!(raw.formula_pixels.len(), 2);
                 }
                 for (key, encoded) in &raw.images {
                     assert_eq!(

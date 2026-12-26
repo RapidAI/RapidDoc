@@ -364,13 +364,14 @@ class RapidOcrModel(object):
         return TextRecOutput(images, *result)
 
     @synchronized(_inference_lock)
-    def det_batch_predict(self, img_list, max_batch_size=8):
+    def det_batch_predict(self, img_list, max_batch_size=8, *, recovered_boxes=None):
         """
         批处理预测方法，支持多张图像同时检测
 
         Args:
             img_list: 图像列表
             max_batch_size: 最大批处理大小
+            recovered_boxes: 可选字典 {index: None}，对零检出项复用当前概率图轮廓重评分
 
         Returns:
             batch_results: 批处理结果列表，每个元素为(dt_boxes, elapse)
@@ -384,13 +385,15 @@ class RapidOcrModel(object):
         for i in range(0, len(img_list), max_batch_size):
             batch_imgs = img_list[i:i + max_batch_size]
             # assert尺寸一致
-            batch_dt_boxes, batch_elapse = self._batch_process_same_size(batch_imgs)
+            batch_dt_boxes, batch_elapse = self._batch_process_same_size(
+                batch_imgs, recovered_boxes=recovered_boxes, offset=i
+            )
             batch_results.extend(batch_dt_boxes)
 
         return batch_results
 
 
-    def _batch_process_same_size(self, img_list):
+    def _batch_process_same_size(self, img_list, *, recovered_boxes=None, offset=0):
         """
             对相同尺寸的图像进行批处理
 
@@ -430,6 +433,16 @@ class RapidOcrModel(object):
             single_preds = batch_preds[i:i+1]
             boxes, scores = self.text_detector.postprocess_op(single_preds, ori_img_shape)
             boxes = self.text_detector.sorted_boxes(boxes)
+            global_idx = offset + i
+            if (
+                recovered_boxes is not None
+                and global_idx in recovered_boxes
+                and len(boxes) == 0
+                and hasattr(self.text_detector.postprocess_op, "rescore_empty")
+            ):
+                rescored, _ = self.text_detector.postprocess_op.rescore_empty(single_preds, ori_img_shape)
+                if len(rescored) > 0:
+                    recovered_boxes[global_idx] = self.text_detector.sorted_boxes(rescored)
             batch_results.append((boxes, total_elapse / len(img_list)))
         return batch_results, total_elapse
 

@@ -146,3 +146,21 @@ def resize_ocr_line(image, channels, height, width):
     padded = np.zeros((channels, height, width), dtype=np.float32)
     padded[:, :, :resized_width] = pixels
     return padded
+
+
+def resize_ocr_batch(images, channels, height, width):
+    """Preallocate one zero-padded (B, C, H, W) recognition tensor and fill each resized line in place."""
+    import math
+
+    batch = np.zeros((len(images), channels, height, width), dtype=np.float32)
+    for index, image in enumerate(images):
+        ratio = image.shape[1] / float(image.shape[0])
+        resized_width = min(width, math.ceil(height * ratio))
+        pixels = cv2.resize(image, (resized_width, height), interpolation=cv2.INTER_LINEAR)
+        pixels = pixels.astype(np.float32)
+        pixels = pixels[None, :] if channels == 1 else pixels.transpose((2, 0, 1))
+        pixels /= 255
+        pixels -= 0.5
+        pixels /= 0.5
+        batch[index, :, :, :resized_width] = pixels
+    return batch

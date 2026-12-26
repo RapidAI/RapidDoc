@@ -51,6 +51,11 @@ pub use rapiddoc_pdf::pagination;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pipeline;
 #[cfg(not(target_arch = "wasm32"))]
+use pipeline::seals as seal_masks;
+#[cfg(target_arch = "wasm32")]
+#[path = "pipeline/seals.rs"]
+mod seal_masks;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod sdk;
 #[cfg(not(target_arch = "wasm32"))]
 pub use sdk::{

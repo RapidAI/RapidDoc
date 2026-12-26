@@ -104,21 +104,19 @@ class RapidOCR:
         # Preserve the positional slot for clients that passed use_cls=False.
         if use_cls:
             raise ValueError("Text-line classification was removed")
-        self.update_params(
-            use_det=use_det,
-            use_rec=use_rec,
-            return_word_box=return_word_box,
-            return_single_char_box=return_single_char_box,
-            text_score=text_score,
-            box_thresh=box_thresh,
-            unclip_ratio=unclip_ratio,
-        )
-
+        # Call overrides must not change the defaults of a shared/lazy engine.
+        if return_word_box is None:
+            return_word_box = self.return_word_box
         ori_img = self.load_img(img_content)
         img, op_record = self.preprocess_img(ori_img)
-        det_res, rec_res, cropped_img_list = self.run_ocr_steps(img, op_record)
+        det_res, rec_res, cropped_img_list = self.run_ocr_steps(
+            img, op_record, use_det=use_det, use_rec=use_rec,
+            return_word_box=return_word_box, box_thresh=box_thresh, unclip_ratio=unclip_ratio,
+        )
         return self.build_final_output(
-            ori_img, det_res, rec_res, cropped_img_list, op_record
+            ori_img, det_res, rec_res, cropped_img_list, op_record,
+            return_word_box=return_word_box, return_single_char_box=return_single_char_box,
+            text_score=text_score,
         )
 
     def _resolve_model(self, role, task):
@@ -142,21 +140,28 @@ class RapidOCR:
                     self.text_rec = TextRecognizer(self.cfg.Rec)
         return self.text_rec
 
-    def run_ocr_steps(self, img: np.ndarray, op_record: Dict[str, Any]):
+    def run_ocr_steps(
+        self, img: np.ndarray, op_record: Dict[str, Any], *,
+        use_det=None, use_rec=None, return_word_box=None, box_thresh=None, unclip_ratio=None,
+    ):
         det_res, rec_res = TextDetOutput(), TextRecOutput()
+        use_det = self.use_det if use_det is None else use_det
+        use_rec = self.use_rec if use_rec is None else use_rec
 
-        if self.use_det:
+        if use_det:
             try:
-                cropped_img_list, det_res = self.detect_and_crop(img, op_record)
+                cropped_img_list, det_res = self.detect_and_crop(
+                    img, op_record, box_thresh=box_thresh, unclip_ratio=unclip_ratio
+                )
             except RapidOCRError as e:
                 logger.warning(e)
                 return TextDetOutput(), TextRecOutput(), []
         else:
             cropped_img_list = [img]
 
-        if self.use_rec:
+        if use_rec:
             try:
-                rec_res = self.recognize_txt(cropped_img_list)
+                rec_res = self.recognize_txt(cropped_img_list, return_word_box=return_word_box)
             except RapidOCRError as e:
                 logger.warning(e)
                 return det_res, TextRecOutput(), []
@@ -170,6 +175,7 @@ class RapidOCR:
         rec_res: TextRecOutput,
         cropped_img_list: List[np.ndarray],
         op_record: Dict[str, Any],
+        *, return_word_box=None, return_single_char_box=None, text_score=None,
     ) -> Union[TextDetOutput, TextRecOutput, RapidOCROutput]:
         ori_h, ori_w = ori_img.shape[:2]
 
@@ -213,12 +219,12 @@ class RapidOCR:
             return det_res
 
         if (
-            self.return_word_box
+            (self.return_word_box if return_word_box is None else return_word_box)
             and det_res.boxes is not None
             and all(rec_res.word_results)
         ):
             rec_res.word_results = self.calc_word_boxes(
-                cropped_img_list, det_res.boxes, rec_res
+                cropped_img_list, det_res.boxes, rec_res, return_single_char_box=return_single_char_box
             )
 
         ocr_res = RapidOCROutput(
@@ -230,7 +236,7 @@ class RapidOCR:
             elapse_list=[det_res.elapse, None, rec_res.elapse],
         )
 
-        ocr_res = self.filter_by_text_score(ocr_res)
+        ocr_res = self.filter_by_text_score(ocr_res, text_score=text_score)
         return ocr_res if len(ocr_res) > 0 else RapidOCROutput()
 
     @cached_property
@@ -240,10 +246,11 @@ class RapidOCR:
         return CalRecBoxes()
 
     def calc_word_boxes(
-        self, img: List[np.ndarray], dt_boxes: np.ndarray, rec_res: TextRecOutput
+        self, img: List[np.ndarray], dt_boxes: np.ndarray, rec_res: TextRecOutput, *, return_single_char_box=None
     ) -> Any:
         rec_res = self.cal_rec_boxes(
-            img, dt_boxes, rec_res, self.return_single_char_box
+            img, dt_boxes, rec_res,
+            self.return_single_char_box if return_single_char_box is None else return_single_char_box,
         )
 
         origin_words = []
@@ -297,9 +304,17 @@ class RapidOCR:
         return img, op_record
 
     def detect_and_crop(
-        self, img: np.ndarray, op_record: Dict[str, Any]
+        self, img: np.ndarray, op_record: Dict[str, Any], *, box_thresh=None, unclip_ratio=None
     ) -> Tuple[List[np.ndarray], TextDetOutput]:
         det_model = self._load_det_model()
+        if box_thresh is not None or unclip_ratio is not None:
+            # Share the session but isolate the postprocessor, including on first use.
+            det_model = copy.copy(det_model)
+            det_model.postprocess_op = copy.copy(det_model.postprocess_op)
+            if box_thresh is not None:
+                det_model.postprocess_op.box_thresh = box_thresh
+            if unclip_ratio is not None:
+                det_model.postprocess_op.unclip_ratio = unclip_ratio
 
         if self.cfg.Global.use_vertical_padding:
             img, op_record = apply_vertical_padding(
@@ -324,9 +339,11 @@ class RapidOCR:
             img_crop_list.append(img_crop)
         return img_crop_list
 
-    def recognize_txt(self, img: List[np.ndarray]) -> TextRecOutput:
+    def recognize_txt(self, img: List[np.ndarray], *, return_word_box=None) -> TextRecOutput:
         rec_model = self._load_rec_model()
-        rec_input = TextRecInput(img=img, return_word_box=self.return_word_box)
+        rec_input = TextRecInput(
+            img=img, return_word_box=self.return_word_box if return_word_box is None else return_word_box
+        )
 
         rec_res = rec_model(rec_input)
         if rec_res.txts is None:
@@ -334,12 +351,14 @@ class RapidOCR:
 
         return rec_res
 
-    def filter_by_text_score(self, ocr_res: RapidOCROutput) -> RapidOCROutput:
+    def filter_by_text_score(self, ocr_res: RapidOCROutput, *, text_score=None) -> RapidOCROutput:
+        if text_score is None:
+            text_score = self.text_score
         filter_boxes, filter_txts, filter_scores, filter_words = [], [], [], []
         for i, (box, txt, score) in enumerate(
             zip(ocr_res.boxes, ocr_res.txts, ocr_res.scores)
         ):
-            if score < self.text_score:
+            if score < text_score:
                 continue
 
             if ocr_res.word_results[i]:

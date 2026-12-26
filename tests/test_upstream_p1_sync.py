@@ -27,6 +27,7 @@ from rapid_doc.model.layout.rapid_layout_self.model_handler.pp_doclayout.rectify
     split_roll,
     transform_points_projective,
 )
+from rapid_doc.model.ocr.runtime.ch_ppocr_det.utils import DBPostProcess
 from rapid_doc.utils.enum_class import CategoryId
 
 
@@ -82,6 +83,130 @@ def test_p1_1_cuda_stop_checkpoint_via_compact_table():
     # Already past the checkpoint boundary without crossing a new 256 boundary.
     assert _stop(history, iteration=1, prev_len=1025, table=table) is False
 
+
+# =============================================================================
+# P1-2: OCR empty-text-crop probability map contour rescoring
+# =============================================================================
+
+def _make_curved_prob_map(size: int = 128) -> np.ndarray:
+    """Create an L-shaped contour whose minAreaRect is mostly empty (fast score < 0.6)
+    while its exact contour interior has high probability (slow score > 0.85)."""
+    pred = np.zeros((1, 1, size, size), dtype=np.float32)
+    pred[0, 0, 24:32, 24:104] = 0.88
+    pred[0, 0, 24:104, 24:32] = 0.88
+    return pred
+
+
+def test_p1_2_db_postprocess_rescore_empty_recovers_tilted_line():
+    pred = _make_curved_prob_map(128)
+    post = DBPostProcess(thresh=0.3, box_thresh=0.6, unclip_ratio=1.5, score_mode="fast")
+    segmentation = pred > post.thresh
+
+    fast_boxes, _ = post.boxes_from_bitmap(pred[0, 0], segmentation[0, 0], 128, 128, rescore=False)
+    assert len(fast_boxes) == 0
+
+    slow_boxes, _ = post.boxes_from_bitmap(pred[0, 0], segmentation[0, 0], 128, 128, rescore=True)
+    assert len(slow_boxes) == 1
+
+    rescored_boxes, rescored_scores = post.rescore_empty(pred, (128, 128))
+    assert len(rescored_boxes) == 1
+    assert rescored_scores[0] >= 0.85
+
+
+def test_p1_2_det_batch_only_rescores_unmasked_text_and_rec_isolates_recovered(monkeypatch):
+    captured_recovered_keys = []
+
+    class _FakeOCRModel:
+        def det_batch_predict(self, batch_images, det_batch_size, recovered_boxes=None):
+            captured_recovered_keys.append(
+                sorted(recovered_boxes.keys()) if recovered_boxes is not None else None
+            )
+            results = []
+            for idx in range(len(batch_images)):
+                if recovered_boxes is not None and idx in recovered_boxes:
+                    recovered_boxes[idx] = [
+                        np.array([[10, 10], [90, 10], [90, 30], [10, 30]], dtype=np.float32)
+                    ]
+                results.append(([], 0.0))
+            return results
+
+    class _FakeAtomManager:
+        def __init__(self, model):
+            self._model = model
+
+        def get_atom_model(self, **kwargs):
+            return self._model
+
+    img = np.full((120, 200, 3), 255, dtype=np.uint8)
+    layout_res = []
+    ocr_res_all_page = [
+        {
+            "ocr_res_list": [
+                {
+                    "poly": [0, 0, 100, 0, 100, 40, 0, 40],
+                    "category_id": CategoryId.Text,
+                    "original_label": "text",
+                    "original_order": 0,
+                },
+                {
+                    "poly": [0, 50, 100, 50, 100, 90, 0, 90],
+                    "category_id": CategoryId.Title,
+                    "original_label": "paragraph_title",
+                    "original_order": 1,
+                },
+            ],
+            "lang": "ch",
+            "ocr_enable": True,
+            "np_img": img,
+            "single_page_mfdetrec_res": [],
+            "checkbox_res": [],
+            "layout_res": layout_res,
+            "page_idx": 0,
+        }
+    ]
+
+    _run_ocr_det_batch(ocr_res_all_page, _FakeAtomManager(_FakeOCRModel()), {"Det.rec_batch_num": 4})
+    # Only index 0 (unmasked CategoryId.Text) is eligible for contour rescoring.
+    assert captured_recovered_keys == [[0]]
+    assert len(layout_res) == 1
+    assert layout_res[0].get("_recovered") is True
+
+    # Now verify _run_ocr_rec_postprocess isolates _recovered items into a separate OCR-rec call.
+    rec_calls = []
+
+    class _FakeRecModel:
+        def ocr(self, img_list, det=False, tqdm_enable=True):
+            rec_calls.append(len(img_list))
+            return [[(f"txt_{i}", 0.95) for i in range(len(img_list))]]
+
+    class _FakeSingleton:
+        def get_atom_model(self, **kwargs):
+            return _FakeRecModel()
+
+    monkeypatch.setattr(
+        "rapid_doc.backend.pipeline.analyze_utils.AtomModelSingleton",
+        lambda: _FakeSingleton(),
+    )
+
+    normal_item = {
+        "category_id": CategoryId.OcrText,
+        "np_img": np.zeros((20, 40, 3), dtype=np.uint8),
+        "lang": "ch",
+        "poly": [0, 0, 40, 0, 40, 20, 0, 20],
+    }
+    recovered_item = {
+        "category_id": CategoryId.OcrText,
+        "np_img": np.zeros((20, 40, 3), dtype=np.uint8),
+        "lang": "ch",
+        "poly": [0, 30, 40, 30, 40, 50, 0, 50],
+        "_recovered": True,
+    }
+    pages = [[normal_item, recovered_item]]
+    _run_ocr_rec_postprocess(pages, {})
+    assert rec_calls == [1, 1]
+    assert normal_item["text"] == "txt_0"
+    assert recovered_item["text"] == "txt_0"
+    assert "_recovered" not in recovered_item
 
 
 # =============================================================================

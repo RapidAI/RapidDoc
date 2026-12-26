@@ -211,8 +211,33 @@ class DBPostProcess:
             scores.append(score)
         return boxes, scores
 
+    def rescore_empty(
+        self, pred: np.ndarray, ori_shape: Tuple[int, int]
+    ) -> Tuple[np.ndarray, List[float]]:
+        """仅对零检出的正文裁图复用当前概率图，按轮廓重算分数，沿用原阈值和扩框规则。"""
+        if self.box_type != "quad" or self.score_mode != "fast":
+            return np.empty((0, 4, 2), dtype=np.int32), []
+        src_h, src_w = ori_shape
+        prob = pred[:, 0, :, :] if pred.ndim == 4 else pred
+        prob_map = prob[0] if prob.ndim == 3 else prob
+        mask = prob_map > self.thresh
+        if not mask.any():
+            return np.empty((0, 4, 2), dtype=np.int32), []
+        if self.dilation_kernel is not None:
+            mask = cv2.dilate(mask.astype(np.uint8), self.dilation_kernel)
+        boxes, scores = self.boxes_from_bitmap(prob_map, mask, src_w, src_h, rescore=True)
+        if len(boxes) == 0:
+            return boxes, scores
+        return self.filter_det_res(boxes, scores, src_h, src_w)
+
     def boxes_from_bitmap(
-        self, pred: np.ndarray, bitmap: np.ndarray, dest_width: int, dest_height: int
+        self,
+        pred: np.ndarray,
+        bitmap: np.ndarray,
+        dest_width: int,
+        dest_height: int,
+        *,
+        rescore: bool = False,
     ) -> Tuple[np.ndarray, List[float]]:
         """
         bitmap: single map with shape (1, H, W),
@@ -238,7 +263,7 @@ class DBPostProcess:
             if sside < self.min_size:
                 continue
 
-            if self.score_mode == "fast":
+            if self.score_mode == "fast" and not rescore:
                 score = self.box_score_fast(pred, points.reshape(-1, 2))
             else:
                 score = self.box_score_slow(pred, contour)

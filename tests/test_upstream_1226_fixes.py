@@ -6,6 +6,12 @@ import io
 import zipfile
 import numpy as np
 
+from rapid_doc.backend.pipeline.seals import (
+    collect_red_seals_for_tables,
+    is_red_seal,
+    prepare_seal_ocr_image,
+    table_seal_mask,
+)
 from rapid_doc.model.formula.fix_utils import fix_pp_formulanet_latex
 from rapid_doc.model.layout.rapid_layout_self.model_handler.pp_doclayout.rectify import (
     EXCLUDED_MODERATION_LABELS,
@@ -72,3 +78,55 @@ def test_textcircled_preserved_and_nonstandard_circled_normalized():
     s = r"\textcircled{a} x + \textcircled{b} y + \textcircled{c} z"
     assert fix_pp_formulanet_latex(s) == s
     assert fix_pp_formulanet_latex(r"\circled{1} + \circled{c}") == r"\textcircled{1} + \textcircled{c}"
+
+
+def test_seal_excluded_from_table_layout_image_list():
+    page = np.full((200, 200, 3), 255, dtype=np.uint8)
+    layout_res = [
+        {"category_id": CategoryId.TableBody, "original_label": "table", "poly": [10, 10, 190, 10, 190, 190, 10, 190]},
+        {"category_id": CategoryId.ImageBody, "original_label": "seal", "poly": [40, 40, 120, 40, 120, 120, 40, 120]},
+    ]
+    _, tables, _ = get_res_list_from_layout_res(layout_res, page)
+    assert len(tables) == 1
+    assert "layout_image_list" not in tables[0]
+
+
+def test_prepare_seal_ocr_image_whitens_dark_text_under_red_seal():
+    # BGR image: white bg, red seal band (B=40, G=40, R=230), plus dense alternating dark gray strokes.
+    bgr = np.full((60, 60, 3), 255, dtype=np.uint8)
+    bgr[5:25, 5:55] = (40, 40, 230)  # red seal
+    for y in range(28, 56, 2):
+        for x in range(6, 54, 4):
+            bgr[y, x : x + 2] = (50, 50, 50)
+    assert is_red_seal(bgr[:, :, ::-1])
+    cleaned = prepare_seal_ocr_image(bgr, (10, 10, 70, 70), [(0, 0, 100, 100)])
+    # Dark gray strokes become pure white (255, 255, 255), red channel stays strong
+    assert tuple(cleaned[28, 6]) == (255, 255, 255)
+    assert int(cleaned[10, 10, 2]) == 255 and int(cleaned[10, 10, 0]) < 80
+    # Non-overlapping table leaves image untouched
+    untouched = prepare_seal_ocr_image(bgr, (10, 10, 70, 70), [(200, 200, 300, 300)])
+    assert np.array_equal(untouched, bgr)
+
+
+def test_table_seal_mask_whitens_light_red_stamp_and_respects_competing_red():
+    page_rgb = np.full((120, 120, 3), 255, dtype=np.uint8)
+    # Red seal overlapping table at [40..80, 40..80]: light red stamp (240, 140, 140)
+    page_rgb[45:75, 45:75] = (240, 140, 140)
+    # Black text pixel inside seal must NOT be masked
+    page_rgb[60, 60] = (20, 20, 20)
+    layout_res = [
+        {"category_id": CategoryId.TableBody, "original_label": "table", "poly": [10, 10, 110, 10, 110, 110, 10, 110]},
+        {"category_id": CategoryId.ImageBody, "original_label": "seal", "poly": [40, 40, 80, 40, 80, 80, 40, 80]},
+    ]
+    stamps = collect_red_seals_for_tables(layout_res, page_rgb)
+    assert len(stamps) == 1
+    crop = page_rgb[10:110, 10:110]
+    mask = table_seal_mask(crop, (10, 10, 110, 110), (10, 10, 110, 110), stamps)
+    assert mask is not None
+    assert bool(mask[40, 40]) is True   # (50, 50) in page -> light red stamp masked
+    assert bool(mask[50, 50]) is False  # (60, 60) in page -> black text preserved
+
+    # Add competing red text outside seal -> whole mask disabled
+    page_with_red = page_rgb.copy()
+    page_with_red[15:20, 15:20] = (220, 30, 30)
+    assert table_seal_mask(page_with_red[10:110, 10:110], (10, 10, 110, 110), (10, 10, 110, 110), stamps) is None

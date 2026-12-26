@@ -18,7 +18,7 @@ use crate::pdf_source::{columns, PdfSource};
 use crate::region_flow::Region;
 use crate::pdf_flow::{PageFlow, Recovery, Route, Step, Task};
 pub(crate) mod recovery;
-mod seals;
+pub(crate) mod seals;
 mod table_fallback;
 mod table_evidence;
 mod tables;
@@ -228,6 +228,7 @@ pub(super) struct Page {
     formula_prose: Vec<[f64; 4]>,
     table_formula_probes: BTreeMap<usize, (Value, String)>,
     recognition_pixels: BTreeMap<String, rapiddoc_inference::recognition_batch::Image>,
+    recovered_recognition_keys: BTreeSet<String>,
     ocr_model_prefix: usize,
 }
 
@@ -842,6 +843,7 @@ impl Engine {
                     formula_prose,
                     table_formula_probes: BTreeMap::new(),
                     recognition_pixels: BTreeMap::new(),
+                    recovered_recognition_keys: BTreeSet::new(),
                     ocr_model_prefix: 0,
                     images: Images::new(),
                 });

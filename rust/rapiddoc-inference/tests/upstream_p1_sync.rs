@@ -4,6 +4,7 @@
 //! - P1-3: PP-DocLayoutV4 perspective/skew/shear rectification (`layout_rectify`)
 
 use rapiddoc_inference::{
+    detection::{self, Config},
     formula::{has_repeating_tail, is_quad_spacing_loop, should_stop_early, REPEAT_HISTORY},
     layout_rectify::{
         build_page_homography, keystone_deg, mat3_inv, plan_page_correction, rectify_rgb_image,
@@ -133,6 +134,50 @@ fn p1_1_should_stop_early_at_checkpoint_via_compact_table() {
     // Same history when NOT crossing a 256 boundary should not trigger checkpoint check.
     assert!(!should_stop_early(&table, &hist, 1025, 1));
 }
+
+#[test]
+fn p1_2_ocr_empty_crop_contour_rescoring_recovers_curved_line() {
+    // Construct a 128x128 probability map with an L-shaped contour.
+    // Its minimum rotated rectangle (minAreaRect) is mostly background zeros (fast score ~0.25 < 0.6),
+    // whereas exact contour scoring measures only the L-shaped stroke interior (slow score ~0.88 > 0.6).
+    let (w, h) = (128usize, 128usize);
+    let mut prob = vec![0.0f32; w * h];
+    for y in 24..32 {
+        for x in 24..104 {
+            prob[y * w + x] = 0.88;
+        }
+    }
+    for y in 24..104 {
+        for x in 24..32 {
+            prob[y * w + x] = 0.88;
+        }
+    }
+    let cfg = Config::body(); // threshold=0.3, box_threshold=0.6, unclip_ratio=1.5
+
+    // Standard fast path misses the contour because minAreaRect mean < 0.6.
+    let fast_boxes = detection::boxes(&prob, w, h, w, h, &cfg).unwrap();
+    assert!(
+        fast_boxes.is_empty(),
+        "expected fast minAreaRect scoring to miss L-shaped contour, got {:?}",
+        fast_boxes
+    );
+
+    // Rescoring the exact same probability map via slow contour scoring recovers it!
+    let rescored = detection::rescore_empty(&prob, w, h, w, h, &cfg).unwrap();
+    assert_eq!(rescored.len(), 1);
+
+    let (with_rescore, recovered) =
+        detection::boxes_with_rescore(&prob, w, h, w, h, &cfg, true).unwrap();
+    assert!(recovered);
+    assert_eq!(with_rescore.len(), 1);
+
+    // Disabled rescore preserves zero detections.
+    let (without_rescore, recovered_false) =
+        detection::boxes_with_rescore(&prob, w, h, w, h, &cfg, false).unwrap();
+    assert!(!recovered_false);
+    assert!(without_rescore.is_empty());
+}
+
 fn rotated_quad(cx: f64, cy: f64, w: f64, h: f64, deg: f64) -> Quad {
     let rad = deg.to_radians();
     let (c, s) = (rad.cos(), rad.sin());

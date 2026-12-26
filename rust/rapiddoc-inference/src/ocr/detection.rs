@@ -84,6 +84,52 @@ pub fn boxes(
     source_height: usize,
     config: &Config,
 ) -> Result<Vec<Detection>, Error> {
+    boxes_impl(values, width, height, source_width, source_height, config, false)
+}
+
+/// 仅对零检出的纯正文裁图复用当前概率图，按精确轮廓重算分数，沿用原阈值和扩框规则。
+pub fn rescore_empty(
+    values: &[f32],
+    width: usize,
+    height: usize,
+    source_width: usize,
+    source_height: usize,
+    config: &Config,
+) -> Result<Vec<Detection>, Error> {
+    if !values.iter().any(|&v| v > config.threshold) {
+        return Ok(Vec::new());
+    }
+    boxes_impl(values, width, height, source_width, source_height, config, true)
+}
+
+/// 执行常规快速评分；若 `allow_rescore` 为真且结果为空，复用同一概率图按轮廓重评分。
+pub fn boxes_with_rescore(
+    values: &[f32],
+    width: usize,
+    height: usize,
+    source_width: usize,
+    source_height: usize,
+    config: &Config,
+    allow_rescore: bool,
+) -> Result<(Vec<Detection>, bool), Error> {
+    let fast = boxes_impl(values, width, height, source_width, source_height, config, false)?;
+    if !fast.is_empty() || !allow_rescore {
+        return Ok((fast, false));
+    }
+    let recovered = rescore_empty(values, width, height, source_width, source_height, config)?;
+    let is_recovered = !recovered.is_empty();
+    Ok((recovered, is_recovered))
+}
+
+fn boxes_impl(
+    values: &[f32],
+    width: usize,
+    height: usize,
+    source_width: usize,
+    source_height: usize,
+    config: &Config,
+    slow_score: bool,
+) -> Result<Vec<Detection>, Error> {
     let count = width
         .checked_mul(height)
         .ok_or_else(|| error(ErrorCode::ResourceLimit, "概率图尺寸溢出"))?;
@@ -146,7 +192,11 @@ pub fn boxes(
         if short < 3. {
             continue;
         }
-        let score = score(values, width, height, &rect, &mut work)?;
+        let score = if slow_score {
+            score_slow(values, width, height, &points, &mut work)?
+        } else {
+            score(values, width, height, &rect, &mut work)?
+        };
         if score < config.box_threshold {
             continue;
         }
@@ -264,6 +314,60 @@ pub(crate) fn score(
         .map(|p| Point::new((p[0] - xmin as f64) as i32, (p[1] - ymin as f64) as i32))
         .collect();
     crate::detection_mask::fill(&mut mask, &points);
+    let mut total = 0.;
+    let mut count = 0;
+    for y in ymin..=ymax {
+        for x in xmin..=xmax {
+            if mask.get_pixel((x - xmin) as u32, (y - ymin) as u32)[0] != 0 {
+                total += values[y * width + x] as f64;
+                count += 1;
+            }
+        }
+    }
+    Ok(if count == 0 { 0. } else { total / count as f64 })
+}
+
+pub(crate) fn score_slow(
+    values: &[f32],
+    width: usize,
+    height: usize,
+    contour: &[Point<i32>],
+    work: &mut usize,
+) -> Result<f64, Error> {
+    if contour.is_empty() {
+        return Ok(0.);
+    }
+    let xmin = contour
+        .iter()
+        .map(|p| p.x)
+        .min()
+        .unwrap()
+        .clamp(0, (width - 1) as i32) as usize;
+    let xmax = contour
+        .iter()
+        .map(|p| p.x)
+        .max()
+        .unwrap()
+        .clamp(0, (width - 1) as i32) as usize;
+    let ymin = contour
+        .iter()
+        .map(|p| p.y)
+        .min()
+        .unwrap()
+        .clamp(0, (height - 1) as i32) as usize;
+    let ymax = contour
+        .iter()
+        .map(|p| p.y)
+        .max()
+        .unwrap()
+        .clamp(0, (height - 1) as i32) as usize;
+    consume(work, (xmax - xmin + 1) * (ymax - ymin + 1))?;
+    let mut mask = GrayImage::new((xmax - xmin + 1) as u32, (ymax - ymin + 1) as u32);
+    let shifted: Vec<_> = contour
+        .iter()
+        .map(|p| Point::new(p.x - xmin as i32, p.y - ymin as i32))
+        .collect();
+    crate::detection_mask::fill(&mut mask, &shifted);
     let mut total = 0.;
     let mut count = 0;
     for y in ymin..=ymax {

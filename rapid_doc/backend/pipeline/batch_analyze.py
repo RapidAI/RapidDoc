@@ -340,10 +340,15 @@ class BatchAnalyze:
             # 表格区域
             if not self.table_enable:
                 table_res_list = []
+            red_stamps = []
+            if table_res_list:
+                from .seals import collect_red_seals_for_tables, table_seal_mask
+                red_stamps = collect_red_seals_for_tables(layout_res, np_img)
             for table_res in table_res_list:
                 if table_res.get('html'):
                     continue
-                bbox = [table_res["poly"][i] for i in (0, 1, 4, 5)]
+                raw_table_box = [float(table_res["poly"][i]) for i in (0, 1, 4, 5)]
+                bbox = raw_table_box
                 if pixel_table_crop:
                     bbox = normalize_to_int_bbox([int(v) for v in bbox], image_size=np_img.shape[:2])
                     scale = 1
@@ -353,6 +358,17 @@ class BatchAnalyze:
                 if bbox is None:
                     continue
                 table_img, useful_list = get_crop_np_img(bbox, np_img, scale=scale, return_list=True)
+                if red_stamps:
+                    crop_bounds = (
+                        int(useful_list[2]),
+                        int(useful_list[3]),
+                        int(useful_list[4]),
+                        int(useful_list[5]),
+                    )
+                    mask = table_seal_mask(table_img, crop_bounds, raw_table_box, red_stamps)
+                    if mask is not None:
+                        table_img = table_img.copy()
+                        table_img[mask] = 255
                 table_res_all_page.append({
                     'table_res': table_res,
                     'lang': _lang,
@@ -718,13 +734,25 @@ class BatchAnalyze:
         images_layout_res,
     ):
         """印章 处理流程"""
+        from .seals import _box_from_det, prepare_seal_ocr_image
+
         seal_ocr_items = []
         for index, np_img in enumerate(np_images):
             layout_res = images_layout_res[index]
+            table_boxes = [
+                box
+                for item in layout_res
+                if int(item.get("category_id", -1)) == CategoryId.TableBody
+                and (box := _box_from_det(item)) is not None
+            ]
             for layout_re in layout_res:
                 if 'seal' == layout_re.get("original_label"):
                     seal_img, _ = crop_img(layout_re, np_img)
                     seal_crop_bgr = cv2.cvtColor(seal_img, cv2.COLOR_RGB2BGR)
+                    if table_boxes:
+                        seal_crop_bgr = prepare_seal_ocr_image(
+                            seal_crop_bgr, _box_from_det(layout_re), table_boxes
+                        )
                     seal_ocr_items.append((seal_crop_bgr, layout_re))
 
         if not seal_ocr_items:
