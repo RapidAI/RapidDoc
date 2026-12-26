@@ -337,6 +337,7 @@ pub(super) fn classify_page_structure_with_work(v: &Value, w: &mut Work) -> Resu
 #[cfg(test)]
 mod final_rule_tests {
     use super::*;
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn existing_python_final_title_rules() {
         let f: Value = serde_json::from_slice(
@@ -390,6 +391,7 @@ pub(super) fn final_roman_headings(
 #[cfg(test)]
 mod structure_tests {
     use super::*;
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn existing_python_page_structure() {
         let f: Value = serde_json::from_slice(
@@ -645,6 +647,7 @@ pub(super) fn prepare_with_work(v: &Value, w: &mut Work) -> Result<Value, Error>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_title_edge_contracts() {
         let data: Value = serde_json::from_slice(
@@ -667,6 +670,7 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_raw_document_text_chain() {
         let data: Value = serde_json::from_slice(
@@ -689,6 +693,7 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_document_title_sequence() {
         let data: Value = serde_json::from_slice(
@@ -711,6 +716,7 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_document_title_profiles() {
         let data: Value = serde_json::from_slice(
@@ -733,6 +739,7 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_complete_page_titles() {
         let data: Value = serde_json::from_slice(
@@ -755,6 +762,7 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_page_title_layout_prefix() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

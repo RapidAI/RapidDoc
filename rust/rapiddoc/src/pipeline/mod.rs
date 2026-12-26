@@ -240,9 +240,7 @@ mod pagination_tests {
     fn uses_original_page_index_and_keeps_explicit_override() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let data = std::fs::read(root.join("tests/migration/inputs/pdf_mixed.pdf")).unwrap();
-        let library = std::env::var_os("RAPIDDOC_PDFIUM_LIBRARY")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| root.join(".venv/Lib/site-packages/pypdfium2_raw/pdfium.dll"));
+        let library = crate::test_pdfium::library();
         let mappings: Vec<_> = [
             PaginationStrategy::Passthrough,
             PaginationStrategy::Passthrough,

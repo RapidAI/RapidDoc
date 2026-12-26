@@ -562,13 +562,10 @@ mod tests {
     use super::*;
     #[test]
     fn owned_table_transaction_matches_python() {
-        let f: Value =
-            serde_json::from_reader(flate2::read::GzDecoder::new(
-                &include_bytes!(
-                    "../../../../../tests/fixtures/native_table_owned_reference.json.gz"
-                )[..],
-            ))
-            .unwrap();
+        let f: Value = serde_json::from_reader(flate2::read::GzDecoder::new(
+            &include_bytes!("../../../../../tests/fixtures/native_table_owned_reference.json.gz")[..],
+        ))
+        .unwrap();
         for host in [false, true] {
             crate::legacy_page::budget::with_resources(
                 crate::legacy_page::budget::HostResources {
@@ -592,6 +589,7 @@ mod tests {
             );
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_code_table_order() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/migration");
@@ -612,17 +610,15 @@ mod tests {
     }
     #[test]
     fn code_table_shared_budget() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../build/migration/native-code-table-page.json");
-        let f: Value = serde_json::from_slice(&std::fs::read(root).unwrap()).unwrap();
-        for c in f["cases"].as_array().unwrap().iter().step_by(11) {
-            let q = &c["request"];
+        let pages = crate::core_fixture::load("limit-pages");
+        for q in pages["cases"].as_array().unwrap() {
             let mut w = Work(0);
             assert!(prepare_impl(q, &mut w, true, None).is_ok());
             assert!(prepare_impl(q, &mut Work(10_000_000 - w.0 + 1), true, None).is_err());
             assert!(prepare_code_tables(q).is_ok());
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_table_page_commit() {
         let directory =
@@ -660,14 +656,8 @@ mod tests {
     }
     #[test]
     fn shared_budget_and_recovery() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../build/migration/native-table-page-commit-specials.json");
-        let f: Value = serde_json::from_slice(&std::fs::read(root).unwrap()).unwrap();
-        for c in f["cases"].as_array().unwrap().iter().step_by(4) {
-            let q = &c["request"];
-            if duplicate_sources(q) {
-                continue;
-            }
+        let pages = crate::core_fixture::load("limit-pages");
+        for q in pages["cases"].as_array().unwrap() {
             let mut w = Work(0);
             assert!(prepare_with_work(q, &mut w).is_ok());
             assert!(prepare_with_work(q, &mut Work(10_000_000 - w.0 + 1)).is_err());

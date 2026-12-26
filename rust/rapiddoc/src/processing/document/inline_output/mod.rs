@@ -511,6 +511,7 @@ fn core(v: &Value, work: &mut Work, diagnostics: bool) -> Result<(Value, Vec<Val
 mod tests {
     use super::*;
     use crate::test_json::same;
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_complete_inline_output() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -531,6 +532,7 @@ mod tests {
         );
         assert!(apply(&q).is_ok());
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_complete_script_output_and_diagnostics() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -541,6 +543,7 @@ mod tests {
             same(&result, &c["expected"], c["label"].as_str().unwrap());
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_script_payloads() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

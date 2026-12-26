@@ -81,14 +81,7 @@ pub(in crate::processing) fn ordered_signed(values: &[i64]) -> Vec<i64> {
 mod tests {
     #[test]
     fn frozen_cpython_integer_set_iteration() {
-        let f: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../build/migration/native-table-track-ties.json"),
-            )
-            .unwrap(),
-        )
-        .unwrap();
+        let f = crate::core_fixture::load("native-table-track-ties");
         for c in f["sets"].as_array().unwrap() {
             let input: Vec<usize> = serde_json::from_value(c["input"].clone()).unwrap();
             let expected: Vec<usize> = serde_json::from_value(c["expected"].clone()).unwrap();

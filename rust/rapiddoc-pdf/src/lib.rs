@@ -5,6 +5,9 @@ use rapiddoc_core::document::{Character, Diagnostic, Document, LinkFact, Page};
 use rapiddoc_core::geometry::{page_transform, Affine};
 use rapiddoc_core::{Error, ErrorCode, Limits, PageRange, Rect};
 use std::path::Path;
+#[cfg(test)]
+#[path = "../../test_support/pdfium.rs"]
+mod test_pdfium;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 #[cfg(not(target_arch = "wasm32"))]
@@ -421,3 +424,7 @@ fn extract_document(
     // result 已物化；局部 text/page/document 会在锁释放前按逆序析构。
     Ok(result)
 }
+
+#[cfg(test)]
+#[path = "../../test_support/fixture.rs"]
+mod core_fixture;

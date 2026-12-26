@@ -524,6 +524,7 @@ mod tests {
         bad["table_bboxes"] = json!([]);
         assert!(late_images::split_owned(bad, &mut Work(0)).is_err());
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_calibrated_page_continuation() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -539,6 +540,7 @@ mod tests {
             );
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_calibrated_image_text() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -550,6 +552,7 @@ mod tests {
             assert_eq!(out, c["expected"], "{}", c["label"]);
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_caption_supported_images() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -561,6 +564,7 @@ mod tests {
             assert_eq!(out, c["expected"], "{}", c["label"]);
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_complete_image_chain() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -573,6 +577,7 @@ mod tests {
             assert_eq!(out, c["expected"], "{}", c["label"]);
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_complete_containers() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/migration");
@@ -613,29 +618,21 @@ mod tests {
     }
     #[test]
     fn shared_work_and_recovery() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/migration");
+        let pages = crate::core_fixture::load("limit-pages");
         for (name, f) in [
-            (
-                "native-index-containers",
-                index::extract as fn(&Value, &mut Work) -> Result<Value, Error>,
-            ),
-            ("native-form-selection-canonical", |v, w| {
-                forms::select(&v["source"], w)
-            }),
-            ("native-container-table-page-canonical", prepare_with_work),
+            ("index", index::extract as fn(&Value, &mut Work) -> Result<Value, Error>),
+            ("forms", |v, w| forms::select(&v["source"], w)),
+            ("containers", prepare_with_work),
         ] {
-            let fixtures: Value =
-                serde_json::from_slice(&std::fs::read(root.join(format!("{name}.json"))).unwrap())
-                    .unwrap();
-            for c in fixtures["cases"].as_array().unwrap().iter().step_by(17) {
-                let q = &c["request"];
+            for page in pages["cases"].as_array().unwrap() {
+                let q = if name == "index" { &page["source"] } else { page };
                 let mut w = Work(0);
                 assert!(f(q, &mut w).is_ok());
                 if w.0 > 0 {
                     assert!(
                         f(q, &mut Work(10_000_000 - w.0 + 1)).is_err(),
                         "{}",
-                        c["label"]
+                        name
                     );
                 }
                 assert!(f(q, &mut Work(0)).is_ok());

@@ -129,7 +129,7 @@ pub fn group(v: &Value) -> Result<Value, Error> {
 pub(super) fn group_with_work(p: &mut Value, w: &mut Work) -> Result<(), Error> {
     groups::group(p, w)
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     fn check(name: &str, f: fn(&Value) -> Result<Value, Error>) {

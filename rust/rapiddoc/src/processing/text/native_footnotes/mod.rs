@@ -494,7 +494,7 @@ pub(super) fn classify_lines_with_reference(
         Ok(out)
     }
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     #[test]

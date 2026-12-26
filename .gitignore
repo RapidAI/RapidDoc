@@ -73,3 +73,7 @@ _build/
 /cli_debug/
 /debug_utils/
 /projects/web_demo/web_demo/static/
+
+# lopdf doctest outputs
+/rust/vendor/lopdf-f64/output.pdf
+/rust/vendor/lopdf-f64/output_max_compressed.pdf

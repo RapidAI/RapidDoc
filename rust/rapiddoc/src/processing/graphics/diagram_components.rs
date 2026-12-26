@@ -352,6 +352,7 @@ pub(super) fn detect_source(s: &Value, v: &Value, w: &mut Work) -> Result<Value,
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_complete_diagram_components() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/migration");
@@ -380,11 +381,8 @@ mod tests {
     }
     #[test]
     fn shared_work_and_recovery() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../build/migration/native-diagram-component-specials.json");
-        let f: Value = serde_json::from_slice(&std::fs::read(root).unwrap()).unwrap();
-        for c in f["cases"].as_array().unwrap() {
-            let q = &c["request"];
+        let pages = crate::core_fixture::load("limit-pages");
+        for q in pages["cases"].as_array().unwrap() {
             let mut w = Work(0);
             assert!(detect_with_work(q, &mut w).is_ok());
             assert!(detect_with_work(q, &mut Work(10_000_000 - w.0 + 1)).is_err());

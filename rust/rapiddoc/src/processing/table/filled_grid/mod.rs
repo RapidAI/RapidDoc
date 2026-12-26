@@ -316,6 +316,7 @@ pub(crate) fn detect_with_work(v: &Value, work: &mut Work) -> Result<Value, Erro
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_filled_grid() {
         let f: Value = serde_json::from_slice(

@@ -1,6 +1,7 @@
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn actual_old_formula_pixels_and_tensors() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

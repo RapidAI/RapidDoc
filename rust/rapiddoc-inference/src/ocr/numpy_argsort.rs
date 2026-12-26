@@ -149,32 +149,25 @@ mod tests {
     use super::*;
     #[test]
     fn original_numpy_order_and_padding() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let data: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(root.join("build/migration/recognition-tie-order.json")).unwrap(),
-        )
-        .unwrap();
-        let scalar_data: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(
-                root.join("build/migration/recognition-scalar-order-x86v3-disabled.json"),
-            )
-            .unwrap(),
-        )
-        .unwrap();
+        let data = crate::core_fixture::load("recognition-order");
         let cases = data["cases"].as_array().unwrap();
-        let scalar_orders = scalar_data["indices"].as_array().unwrap();
-        assert!(!cases.is_empty());
-        assert_eq!(cases.len(), scalar_orders.len());
-        for (c, scalar_expected) in cases.iter().zip(scalar_orders) {
+        assert_eq!(cases.len(), 228);
+        for c in cases {
+            let scalar_expected = &c["scalar"];
             let values: Vec<f64> = serde_json::from_value(c["values"].clone()).unwrap();
-            let expected: Vec<usize> = serde_json::from_value(c["indices"].clone()).unwrap();
-            assert_eq!(indices(&values).unwrap(), expected);
+            #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+            let simd = std::is_x86_feature_detected!("avx2");
+            #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+            let simd = false;
+            let expected = if simd { &c["indices"] } else { scalar_expected };
+            assert_eq!(&serde_json::json!(indices(&values).unwrap()), expected);
             let mut fallback = (0..values.len()).collect::<Vec<_>>();
             scalar(&values, &mut fallback);
             assert_eq!(&serde_json::json!(fallback), scalar_expected);
             let sizes: Vec<[usize; 2]> = serde_json::from_value(c["sizes"].clone()).unwrap();
             let batches = crate::recognition_batch::plan(&sizes, 6, 32_000_000).unwrap();
-            assert_eq!(serde_json::to_value(batches).unwrap(), c["batches"]);
+            let expected_batches = if simd { &c["batches"] } else { &c["scalar_batches"] };
+            assert_eq!(&serde_json::to_value(batches).unwrap(), expected_batches);
         }
     }
 }

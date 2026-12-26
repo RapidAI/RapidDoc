@@ -94,10 +94,15 @@ fn identical_crop_transfer_timing() {
     raw.sort_by(f64::total_cmp);
     let result = serde_json::json!({"encoded_seconds":encoded,"raw_seconds":raw,"encoded_median_seconds":(encoded[2]+encoded[3])/2.,"raw_median_seconds":(raw[2]+raw[3])/2.,"sha256":expected,"crops_per_iteration":24,"scope":"Current identical resampling kernel; RGB/BGR PNG round-trip vs raw memory, checksum included; no model execution"});
     let path = root().join("build/recognition-crop-transfer-timing.json");
-    assert!(!path.exists());
-    std::fs::write(path, serde_json::to_vec_pretty(&result).unwrap()).unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    match std::fs::File::create_new(path) {
+        Ok(file) => serde_json::to_writer_pretty(file, &result).unwrap(),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+        Err(e) => panic!("Cannot store crop transfer timing: {e}"),
+    }
     println!("Crop transfer timing: {result}");
 }
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn old_body_and_table_crop_pixels_are_preserved() {
     let f = fixture("model-ocr-execution");
@@ -161,6 +166,7 @@ fn old_body_and_table_crop_pixels_are_preserved() {
     }
     println!("Exact old crop pixel references: {body} body / {tables} table");
 }
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn original_batch_tensor_bits_and_real_ctc_results_are_preserved() {
     let f = fixture("recognition-batch");

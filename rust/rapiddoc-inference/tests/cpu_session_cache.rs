@@ -1,16 +1,15 @@
 use rapiddoc_inference::registry::{cached, Descriptor};
-use serde_json::{json, Value};
+use serde_json::json;
 use std::{path::Path, sync::Arc};
 #[test]
 fn cpu_policy_is_part_of_cache_identity_and_preserves_outputs() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let path = std::fs::read_dir(root.join("build/migration/onnx-fixtures"))
-        .unwrap()
-        .map(|x| x.unwrap().path())
-        .find(|p| p.extension().is_some_and(|s| s == "json"))
-        .unwrap();
-    let f: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-    let base:Descriptor=serde_json::from_value(json!({"runtime":root.join(".venv/Lib/site-packages/onnxruntime/capi/onnxruntime.dll"),"model":root.join(f["model"].as_str().unwrap()),"sha256":f["sha256"],"threads":1})).unwrap();
+    use sha2::{Digest, Sha256};
+    let model = root.join("tests/fixtures/rust_core/scale2.onnx");
+    let sha = format!("{:x}", Sha256::digest(std::fs::read(&model).unwrap()));
+    let base: Descriptor = serde_json::from_value(json!({
+        "runtime":test_ort::library(), "model":model, "sha256":sha, "threads":1
+    })).unwrap();
     let original = cached(&base).unwrap();
     assert!(Arc::ptr_eq(&original, &cached(&base).unwrap()));
     let mut sleeping = base.clone();
@@ -38,22 +37,15 @@ fn cpu_policy_is_part_of_cache_identity_and_preserves_outputs() {
         let out = model
             .lock()
             .unwrap()
-            .run(
-                serde_json::from_value(f["shape"].clone()).unwrap(),
-                serde_json::from_value(f["values"].clone()).unwrap(),
-            )
+            .run(vec![1, 4], vec![1., 2., 3., 4.])
             .unwrap();
-        for (name, v) in out {
-            let expected = &f["outputs"][&name];
-            assert_eq!(serde_json::to_value(v.shape).unwrap(), expected["shape"]);
-            let numbers = expected["values"].as_array().unwrap();
-            assert_eq!(v.values.len(), numbers.len());
-            for (actual, e) in v.values.iter().zip(numbers) {
-                assert!((*actual - e.as_f64().unwrap() as f32).abs() < 1e-5);
-            }
-        }
+        assert_eq!(out["y"].shape, [1, 4]);
+        assert_eq!(out["y"].values, [2., 4., 6., 8.]);
     }
     let mut invalid = base;
     invalid.cpu_dynamic_block_base = Some(i32::MAX as usize + 1);
     assert!(cached(&invalid).is_err());
 }
+
+#[path = "../../test_support/ort.rs"]
+mod test_ort;

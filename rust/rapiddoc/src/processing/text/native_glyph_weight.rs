@@ -327,7 +327,7 @@ pub(super) fn detect_parts(
             .take(),
     )
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     #[test]

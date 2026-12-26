@@ -934,6 +934,7 @@ mod tests {
         malformed["chars"][0] = Value::Null;
         assert!(canonical_bounded(&malformed, 20000).is_err());
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_empty_and_control_cluster_boundaries() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -980,6 +981,7 @@ mod tests {
             );
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_multi_line_cell_html_chains() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1002,6 +1004,7 @@ mod tests {
             );
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_complete_inline_clusters() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

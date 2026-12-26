@@ -53,6 +53,7 @@ mod tests {
         );
     }
 
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_python_visual_order_contracts() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -70,6 +71,7 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_python_grouped_order() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -89,6 +91,7 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_python_xycut() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

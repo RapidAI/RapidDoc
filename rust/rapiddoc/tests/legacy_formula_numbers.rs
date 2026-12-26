@@ -7,6 +7,7 @@ fn fixture() -> Value {
         .join("../../build/migration/legacy-formula-numbers.json");
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn complete_formula_number_fields_match_old_python() {
     let fixture = fixture();
@@ -21,6 +22,7 @@ fn complete_formula_number_fields_match_old_python() {
         assert_eq!(input, c["pages"]);
     }
 }
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn models_formula_numbers_and_paragraphs_match_old_stages() {
     let fixture = fixture();

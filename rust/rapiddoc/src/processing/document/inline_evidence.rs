@@ -329,6 +329,7 @@ pub(super) fn detect_parts(
 mod tests {
     use super::*;
     use crate::test_json::same;
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_style_and_link_evidence() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

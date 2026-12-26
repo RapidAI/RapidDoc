@@ -268,6 +268,7 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_post_container_roles() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -288,6 +289,7 @@ mod tests {
             );
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_post_text_document() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -305,6 +307,7 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn role_source_identity() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

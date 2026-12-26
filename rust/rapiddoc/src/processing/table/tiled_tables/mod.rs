@@ -407,14 +407,7 @@ mod tests {
     use super::*;
     #[test]
     fn old_tiled_tables() {
-        let f: Value = serde_json::from_slice(
-            &std::fs::read(
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../build/migration/native-tiled-tables.json"),
-            )
-            .unwrap(),
-        )
-        .unwrap();
+        let f = crate::core_fixture::load("native-tiled-tables");
         for c in f["cases"].as_array().unwrap() {
             assert_eq!(
                 detect(&c["request"]).unwrap(),

@@ -1,17 +1,10 @@
 use rapiddoc::legacy_model::table_direction;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-fn root() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+#[path = "../../test_support/fixture.rs"]
+mod core_fixture;
 fn fixtures() -> Vec<Value> {
-    ["table-direction.json", "table-direction-portrait.json"]
-        .iter()
-        .map(|p| {
-            serde_json::from_slice(&std::fs::read(root().join("build/migration").join(p)).unwrap())
-                .unwrap()
-        })
-        .collect()
+    serde_json::from_value(core_fixture::load("table-direction")).unwrap()
 }
 #[test]
 fn native_angles_and_portrait_classifier_gate() {
@@ -55,8 +48,8 @@ fn ambiguous_table_model_predictions_do_not_rotate() {
 #[test]
 fn old_table_rotations_and_bgr_model_pixels() {
     for f in fixtures() {
+        let source: Vec<u8> = serde_json::from_value(f["source"].clone()).unwrap();
         for c in f["pixels"].as_array().unwrap() {
-            let source = std::fs::read(root().join(c["source"].as_str().unwrap())).unwrap();
             let out = table_direction::image(
                 &source,
                 c["angle"].as_str().unwrap(),
@@ -95,8 +88,8 @@ fn invalid_direction_inputs_and_limits() {
 #[test]
 fn borrowed_table_images_keep_old_pixels_and_validation() {
     for f in fixtures() {
+        let source: Vec<u8> = serde_json::from_value(f["source"].clone()).unwrap();
         for c in f["pixels"].as_array().unwrap() {
-            let source = std::fs::read(root().join(c["source"].as_str().unwrap())).unwrap();
             let angle = c["angle"].as_str().unwrap();
             let old = table_direction::image(&source, angle, false).unwrap();
             let new = table_direction::oriented_png(&source, angle).unwrap();

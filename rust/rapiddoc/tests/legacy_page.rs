@@ -1,6 +1,7 @@
 use rapiddoc::legacy_page::assemble;
 use serde_json::{json, Value};
 
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn large_integer_numeric_equality_and_decimal_rounding_keep_old_page_fields() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -39,6 +40,7 @@ fn invalid_models_missing_order_and_unmigrated_output_paths_are_explicit() {
     );
 }
 
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn markdown_and_content_list_match_old_union_make() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -54,6 +56,7 @@ fn markdown_and_content_list_match_old_union_make() {
     }
 }
 
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn multiple_model_pages_and_paragraphs_match_unmodified_old_stages() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -69,6 +72,7 @@ fn multiple_model_pages_and_paragraphs_match_unmodified_old_stages() {
     }
 }
 
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn raw_model_outputs_match_complete_old_page_conversion() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -1,6 +1,7 @@
 use rapiddoc::legacy_page::inline::replace;
 use serde_json::Value;
 
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn actual_old_inline_bytes_html_and_permissive_base64_match() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -41,9 +42,7 @@ fn unsafe_extensions_vector_conversion_and_resource_limits_are_explicit() {
 fn original_request_budget_and_malformed_model_are_checked_before_replacement() {
     use rapiddoc::legacy_page::assets::assemble;
     use serde_json::json;
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let png =
-        std::fs::read(root.join("build/migration/legacy-asset-images/RGB-48-40-0.png")).unwrap();
+    let png = include_bytes!("../../../tests/fixtures/rust_core/rgb.png").to_vec();
     let request = json!({"model":"wrong type"});
     assert!(assemble(&request, &png, &[], false, 0.9).is_err());
     let html = format!("src=\"data:image/png;base64,{}\"", "A".repeat(1_100_000));

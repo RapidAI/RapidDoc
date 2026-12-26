@@ -993,6 +993,7 @@ mod tests {
             assert_eq!(a.0, b.0);
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_vector_formula_document() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1008,6 +1009,7 @@ mod tests {
             assert_eq!(actual, c["expected"], "{}", c["label"]);
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_vector_formula_text() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1026,6 +1028,7 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_vector_formula_pipeline() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

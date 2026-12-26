@@ -1,5 +1,6 @@
 use serde_json::{json, Value};
 
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn actual_old_formula_stage() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

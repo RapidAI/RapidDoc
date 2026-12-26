@@ -552,11 +552,7 @@ mod tests {
 
     #[test]
     fn old_opencv_numpy_contrast_rounding_matches() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let data: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(root.join("build/migration/native-contrast.json")).unwrap(),
-        )
-        .unwrap();
+        let data = crate::core_fixture::load("native-contrast");
         for c in data["cases"].as_array().unwrap() {
             let rgb: Vec<_> = c["rgb"]
                 .as_array()
@@ -566,5 +562,16 @@ mod tests {
                 .collect();
             assert_eq!(super::contrast(&rgb), c["expected"].as_f64().unwrap());
         }
+    }
+
+    #[test]
+    fn span_edge_keeps_single_quotes_and_backtick() {
+        let span = json!({"bbox":[10.0, 10.0, 100.0, 22.0]});
+        for ch in ["'", "’", "`"] {
+            let c = json!({"char": ch, "bbox": [98.0, 11.0, 104.0, 21.0]});
+            assert!(inside_char(&c, &span), "trailing {ch}");
+        }
+        let leading = json!({"char": "‘", "bbox": [6.0, 11.0, 12.0, 21.0]});
+        assert!(inside_char(&leading, &span), "leading left single quote");
     }
 }

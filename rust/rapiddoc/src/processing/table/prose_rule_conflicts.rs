@@ -319,6 +319,7 @@ mod tests {
         assert_eq!(actual, expected);
         assert_eq!(calls, vec![0, 1]);
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_prose_conflicts() {
         let f: Value = serde_json::from_slice(

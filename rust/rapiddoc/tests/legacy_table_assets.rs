@@ -1,6 +1,7 @@
 use rapiddoc::legacy_page::assets::{assemble_with_table_images, TableFillImage};
 use serde_json::{json, Value};
 
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn old_table_pages_and_writer_order_match_except_explicit_stable_names() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -44,9 +45,7 @@ fn old_table_pages_and_writer_order_match_except_explicit_stable_names() {
 
 #[test]
 fn invalid_uuid_bbox_images_and_html_expansion_are_bounded() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let png =
-        std::fs::read(root.join("build/migration/legacy-asset-images/RGB-48-40-0.png")).unwrap();
+    let png = include_bytes!("../../../tests/fixtures/rust_core/rgb.png").to_vec();
     let mut request = json!({"model":{"layout_dets":[{"category_id":5,"score":0.9,"original_order":0,"poly":[2,3,20,3,20,22,2,22],"html":"<td>uuid</td>"}]},"page_width":48,"page_height":40,"page_index":7,"scale":1.,"formula_enabled":true});
     for (uuid, bbox, bytes) in [
         ("", [0.; 4], png.clone()),

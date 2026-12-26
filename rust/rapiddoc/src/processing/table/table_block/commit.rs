@@ -295,7 +295,7 @@ pub(crate) fn materialize_source(
     Ok(out)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     #[test]

@@ -1480,3 +1480,7 @@ impl Model {
         consume(outputs)
     }
 }
+
+#[cfg(test)]
+#[path = "../../test_support/fixture.rs"]
+mod core_fixture;

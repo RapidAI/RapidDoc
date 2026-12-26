@@ -576,6 +576,7 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_polygon_layout_outputs() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

@@ -113,9 +113,7 @@ mod tests {
     use super::*;
     #[test]
     fn old_uri_policy() {
-        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../build/migration/pdf-link-annotations.json");
-        let f: serde_json::Value = serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap();
+        let f = crate::core_fixture::load("pdf-uris");
         for c in f["uris"].as_array().unwrap() {
             assert_eq!(
                 serde_json::json!(validate(c["value"].as_str().unwrap())),

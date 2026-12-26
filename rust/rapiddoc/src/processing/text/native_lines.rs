@@ -328,7 +328,7 @@ fn build_chars_impl(raw_chars: &Value, v: &Value) -> Result<Value, Error> {
     Ok(Value::Array(normal))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     use crate::test_json::same;

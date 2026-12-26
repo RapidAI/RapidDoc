@@ -216,7 +216,7 @@ pub(super) fn attach(
     Ok((cell_index == cells.len()).then_some((output, images)))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     #[test]

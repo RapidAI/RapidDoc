@@ -730,7 +730,7 @@ fn c_validate_block(b: &Value) -> Result<(), Error> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     #[test]

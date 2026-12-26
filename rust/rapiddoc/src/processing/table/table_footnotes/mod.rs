@@ -1019,6 +1019,7 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_table_notes() {
         for name in ["native-table-footnotes", "native-table-footnote-boundaries"] {

@@ -531,14 +531,7 @@ pub fn read(
 mod tests {
     use super::*;
     fn fixture() -> serde_json::Value {
-        serde_json::from_slice(
-            &std::fs::read(
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../build/migration/pdf-vector-primitives.json"),
-            )
-            .unwrap(),
-        )
-        .unwrap()
+        crate::core_fixture::load("pdf-vector-primitives")
     }
     #[test]
     fn cpython_hypot_round_and_legacy_line_merging() {

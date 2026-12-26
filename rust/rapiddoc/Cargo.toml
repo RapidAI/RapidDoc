@@ -21,6 +21,7 @@ edition.workspace = true
 license.workspace = true
 
 [features]
+migration-tests = []
 default = ["bundled-runtime"]
 bundled-runtime = ["dep:ureq", "dep:zip", "dep:sha2"]
 cuda = ["rapiddoc-inference/cuda"]
@@ -61,3 +62,224 @@ sha2 = { version = "0.10", optional = true }
 zip = { version = "=9.1.3", default-features = false, features = ["deflate"], optional = true }
 tar = { version = "0.4", optional = true }
 flate2 = { version = "=1.1.10", optional = true }
+
+# Replay against the external Python migration corpus only when requested.
+[[test]]
+name = "detection_pixels"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "document_pages_runtime"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "form_runtime"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "geometry_document_runtime"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "legacy_model"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "legacy_table_selection"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "legacy_unet_html"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "marginal_runtime"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "model_ocr_execution"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_all_candidate_producers"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_bar_geometry"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_bar_graphics"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_bar_groups"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_closed_grids"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_closed_rule_pipeline"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_code_containers"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_code_table_page"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_concentric_graphics"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_diagram_components"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_drawing_graphics"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_filled_grid"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_graphic_arbitration"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_isolated_graphics"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_numeric_candidates"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_ocr_plan"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_page_containers"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_path_graphics"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_prose_rule_conflicts"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_raster_charts"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_raster_diagrams"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_rule_annotation_preparation"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_rule_candidate_expansion"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_rule_interval_pipeline"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_script_output"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_strong_graphics"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_structural_tables"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_table_aligned_numeric"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_table_banded_numeric"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_table_candidate"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_table_candidate_merge"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_table_engine_policy"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_table_footnotes"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_table_multiline"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_table_page_commit"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_table_replacements"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_table_rule"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_table_rule_band"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_table_sparse_hybrid"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_table_text"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_table_text_grid"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_table_vector_grid"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_table_vector_pipeline"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_text_noise"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_tiled_tables"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "table_normalize"
+required-features = ["migration-tests"]

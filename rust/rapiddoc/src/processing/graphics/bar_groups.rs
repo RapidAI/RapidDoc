@@ -290,6 +290,7 @@ pub(super) fn prepare_source(source: &Value, v: &Value, work: &mut Work) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_bar_groups() {
         for name in ["native-bar-groups", "native-bar-group-boundaries"] {

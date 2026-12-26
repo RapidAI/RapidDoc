@@ -39,3 +39,8 @@ ort = { version = "=2.0.0-rc.15", default-features = false, features = [
     "load-dynamic",
     "api-23",
 ] }
+
+# The workspace links more than a hundred test binaries, each with its own PDB on Windows.
+[profile.test]
+debug = 0
+incremental = false

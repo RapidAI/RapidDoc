@@ -7,7 +7,7 @@ fn clipping_keeps_partial_glyph_and_ocr_on_rotated_pages() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let library = std::env::var_os("PDFIUM_LIBRARY_PATH")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| root.join(".venv/Lib/site-packages/pypdfium2_raw/pdfium.dll"));
+        .unwrap_or_else(test_pdfium::library);
     let bytes = std::fs::read(root.join("tests/fixtures/text-clip.pdf")).unwrap();
     for index in 0..2 {
         let page =
@@ -27,3 +27,6 @@ fn clipping_keeps_partial_glyph_and_ocr_on_rotated_pages() {
         );
     }
 }
+
+#[path = "../../test_support/pdfium.rs"]
+mod test_pdfium;

@@ -145,14 +145,7 @@ impl Pending {
 mod tests {
     #[test]
     fn old_pop_difference_traces() {
-        let f: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../build/migration/native-tiled-tables.json"),
-            )
-            .unwrap(),
-        )
-        .unwrap();
+        let f = crate::core_fixture::load("native-tiled-tables");
         for trace in f["set_traces"].as_array().unwrap() {
             let mut s = super::Pending::new(trace["count"].as_u64().unwrap() as usize);
             for step in trace["steps"].as_array().unwrap() {

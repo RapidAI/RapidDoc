@@ -354,6 +354,7 @@ fn apply_detected(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_text_noise() {
         for name in ["native-text-noise", "native-text-noise-edges"] {

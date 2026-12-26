@@ -25,3 +25,6 @@ docvortex-core = { package = "rapiddoc-docvortex-core", version = "=0.1.0", path
 rapiddoc-core = { version = "=0.1.2", path = "../rapiddoc-core" }
 serde.workspace = true
 serde_json.workspace = true
+
+[features]
+migration-tests = []

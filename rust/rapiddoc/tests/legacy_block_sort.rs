@@ -2,6 +2,7 @@ use rapiddoc::legacy_block_sort::sort;
 use rapiddoc_core::ErrorCode;
 use serde_json::{json, Value};
 
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn complete_model_order_pipeline_matches_frozen_python() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -15,6 +16,7 @@ fn complete_model_order_pipeline_matches_frozen_python() {
     }
 }
 
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn old_sort_and_paragraph_chain_matches_including_cpu_ocr() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

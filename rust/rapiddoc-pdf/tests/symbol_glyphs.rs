@@ -7,7 +7,7 @@ use std::path::Path;
 #[test]
 fn symbol_glyphs_match_on_both_text_paths() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let library = root.join(".venv/Lib/site-packages/pypdfium2_raw/pdfium.dll");
+    let library = test_pdfium::library();
     let bytes = std::fs::read(root.join("tests/fixtures/symbol-post2.pdf")).unwrap();
     for (index, expected) in ["Ω×÷≥Ω\u{e000}", "Ω×", "\u{f057}", "\u{f057}"]
         .iter()
@@ -29,3 +29,6 @@ fn symbol_glyphs_match_on_both_text_paths() {
         }
     }
 }
+
+#[path = "../../test_support/pdfium.rs"]
+mod test_pdfium;

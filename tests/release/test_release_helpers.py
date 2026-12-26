@@ -18,6 +18,28 @@ import publish_npm
 VERSION = common.version()
 
 
+def test_sdk_build_stops_on_staged_geos_failure(tmp_path, monkeypatch):
+    import build
+
+    monkeypatch.setattr(sys, "argv", ["build.py", "--version", VERSION])
+    monkeypatch.setattr(build, "check_version", lambda version: None)
+    monkeypatch.setattr(build, "stage", lambda cuda: ("test-platform", tmp_path, None))
+
+    def run(*args, **kwargs):
+        if args == ("cargo", "fetch", "--locked"):
+            return
+        assert args == (
+            "cargo", "test", "--release", "--locked", "-p", "rapiddoc-inference",
+            "--test", "sdk_geos", "--", "--include-ignored",
+        )
+        assert kwargs["env"]["RAPIDDOC_SDK_GEOS_DIR"] == str(tmp_path / "geos")
+        raise RuntimeError("staged GEOS failed")
+
+    monkeypatch.setattr(build, "run", run)
+    with pytest.raises(RuntimeError, match="staged GEOS failed"):
+        build.main()
+
+
 def test_go_compiler_override_does_not_change_rust_environment(monkeypatch):
     import build
 
@@ -182,6 +204,12 @@ def test_crates_preflight_rejects_wrong_registry_versions_and_local_paths(
     assert any("path differs" in issue for issue in crates.readiness())
     manifest.write_text(source.replace('version = "=0.42.0", ', ""))
     assert any("needs a registry version" in issue for issue in crates.readiness())
+
+    manifest.write_text(
+        source + "\n[target.'cfg(windows)'.build-dependencies]\n"
+        'extra = { path = "../extra" }\n'
+    )
+    assert any("extra needs a registry version" in issue for issue in crates.readiness())
 
 
 def test_central_rejects_incomplete_or_conflicting_artifacts(tmp_path):

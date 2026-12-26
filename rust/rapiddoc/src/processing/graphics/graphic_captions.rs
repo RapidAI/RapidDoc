@@ -468,6 +468,7 @@ mod tests {
         assert!(protect(&mut lines, &[], 10., &mut Work(10_000_000)).is_err());
         assert!(protect(&mut lines, &[], 10., &mut Work(0)).is_ok());
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_graphic_captions() {
         let f: Value = serde_json::from_slice(

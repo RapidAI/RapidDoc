@@ -476,7 +476,7 @@ fn render_cell_parts_with_work(v: CellRender<'_>, work: &mut Work) -> Result<Str
     }
     Ok(output)
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     #[test]

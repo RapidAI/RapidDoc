@@ -780,6 +780,7 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_raw_character_engine_evaluation_recovery_and_diagnostics() {
         let f: Value = serde_json::from_slice(

@@ -779,6 +779,7 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_complete_text_lanes() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

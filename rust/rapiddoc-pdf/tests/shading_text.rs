@@ -3,10 +3,8 @@
 fn shading_does_not_prevent_text_extraction() {
     use lopdf::{dictionary, Document, Object, Stream};
     use rapiddoc_core::{Limits, PageRange};
-    use std::path::Path;
 
-    let library = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../.venv/Lib/site-packages/pypdfium2_raw/pdfium.dll");
+    let library = test_pdfium::library();
     let mut pdf = Document::with_version("1.7");
     let pages = pdf.new_object_id();
     let font = pdf.add_object(dictionary! {
@@ -61,3 +59,6 @@ fn shading_does_not_prevent_text_extraction() {
     assert_eq!(extracted.pages[0].paths.len(), 1);
     assert_eq!(extracted.pages[0].object_count, 3);
 }
+
+#[path = "../../test_support/pdfium.rs"]
+mod test_pdfium;

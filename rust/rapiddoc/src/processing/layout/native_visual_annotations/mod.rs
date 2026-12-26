@@ -352,7 +352,7 @@ pub fn recover_bands(v: &Value) -> Result<Value, Error> {
 pub(super) fn sort_proxies(bs: &[Value], w: &mut Work) -> Result<Vec<usize>, Error> {
     xycut::sort(bs, w)
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     #[test]

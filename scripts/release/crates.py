@@ -51,6 +51,12 @@ def published(name):
         raise
 
 
+def _dependency_sections(manifest):
+    for scope in (manifest, *manifest.get("target", {}).values()):
+        for section in ("dependencies", "build-dependencies"):
+            yield scope.get(section, {})
+
+
 def readiness():
     issues = []
     manifests = {
@@ -60,8 +66,8 @@ def readiness():
     for name, manifest in manifests.items():
         if manifest["package"]["name"] != name:
             issues.append(f"{name}: package name differs from release plan")
-        for section in ("dependencies", "build-dependencies"):
-            for dependency, config in manifest.get(section, {}).items():
+        for dependencies in _dependency_sections(manifest):
+            for dependency, config in dependencies.items():
                 if not isinstance(config, dict) or "path" not in config:
                     continue
                 target = config.get("package", dependency)

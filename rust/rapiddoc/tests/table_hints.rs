@@ -37,6 +37,7 @@ fn prepared_candidate_payload_is_identity_without_new_hints() {
         image
     );
 }
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn old_table_formula_and_image_hints() {
     for c in fixture()["plans"].as_array().unwrap() {
@@ -48,6 +49,7 @@ fn old_table_formula_and_image_hints() {
         );
     }
 }
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn old_table_model_payload_and_inclusive_white_pixels() {
     for c in fixture()["payloads"].as_array().unwrap() {
@@ -65,8 +67,13 @@ fn old_table_model_payload_and_inclusive_white_pixels() {
 }
 #[test]
 fn table_hint_errors_and_budgets_are_atomic() {
-    let f = fixture();
-    let c = &f["plans"][0];
+    let source = include_bytes!("../../../tests/fixtures/rust_core/rgb.png").to_vec();
+    let c = json!({"request":{
+        "ocr_result":[[[[1,1],[12,1],[12,8],[1,8]]],["abc"],[0.9]],
+        "fill_images":[], "formulas":[], "skip_text_in_image":true,
+        "inline_left":"$", "inline_right":"$"
+    }});
+    table_hints::payload(&source, &c["request"]).unwrap();
     let mut req = c["request"].clone();
     req["scale"] = json!(0);
     let before = req.clone();
@@ -75,17 +82,6 @@ fn table_hint_errors_and_budgets_are_atomic() {
     req = c["request"].clone();
     req["formulas"] = json!([{"bbox":[1,2]}]);
     assert!(table_hints::plan(&req).is_err());
-    let c = f["payloads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| {
-            c["request"]["ocr_result"]
-                .as_array()
-                .is_some_and(|a| a.len() == 3 && a[0].as_array().is_some_and(|a| !a.is_empty()))
-        })
-        .unwrap();
-    let source = std::fs::read(root().join(c["source"].as_str().unwrap())).unwrap();
     let mut req = c["request"].clone();
     req["ocr_result"][2] = json!([]);
     assert!(table_hints::payload(&source, &req).is_err());

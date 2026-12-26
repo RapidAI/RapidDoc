@@ -688,6 +688,7 @@ mod api_tests {
         assert!(packed_rgb(vec![], 1, 0).is_err());
         assert!(packed_rgb(vec![], usize::MAX, 1).is_err());
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_api_long_edge_pixels() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -695,7 +696,7 @@ mod api_tests {
             &std::fs::read(root.join("build/migration/api-render-caps.json")).unwrap(),
         )
         .unwrap();
-        let library = root.join(".venv/Lib/site-packages/pypdfium2_raw/pdfium.dll");
+        let library = crate::test_pdfium::library();
         for c in reference["cases"].as_array().unwrap() {
             let bytes = std::fs::read(root.join(c["source"].as_str().unwrap())).unwrap();
             assert_eq!(
@@ -736,8 +737,7 @@ mod api_tests {
 
 #[test]
 fn adaptive_scan_dpi_respects_image_resolution_and_form_scale() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let library = root.join(".venv/Lib/site-packages/pypdfium2_raw/pdfium.dll");
+    let library = crate::test_pdfium::library();
     let bytes = include_bytes!("../../../tests/fixtures/small-page-dpi.pdf");
     for (i, expected) in [240., 320., 200., 240., 320., 200.].into_iter().enumerate() {
         let (page, _) = render_mode_pixels(

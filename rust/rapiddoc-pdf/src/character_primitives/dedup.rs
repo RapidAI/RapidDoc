@@ -349,7 +349,7 @@ fn geometry_mode(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     #[test]
@@ -360,7 +360,7 @@ mod tests {
         )
         .unwrap();
         let bytes = std::fs::read(root.join(f["pdf"].as_str().unwrap())).unwrap();
-        let library = root.join(".venv/Lib/site-packages/pypdfium2_raw/pdfium.dll");
+        let library = crate::test_pdfium::library();
         for c in f["cases"].as_array().unwrap() {
             let got = read_visible_geometry(
                 &library,

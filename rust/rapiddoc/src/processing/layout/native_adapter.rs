@@ -679,7 +679,7 @@ mod tests {
     #[test]
     fn actual_dense_table_capacity() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let library = root.join(".venv/Lib/site-packages/pypdfium2_raw/pdfium.dll");
+        let library = crate::test_pdfium::library();
         let bytes = std::fs::read(root.join("demo/pdfs/49－长表格-密集型.pdf")).unwrap();
         let page = prepare_table_page(&library, &bytes, 0, None).unwrap();
         assert_eq!(page["chars"].as_array().unwrap().len(), 20198);
@@ -695,10 +695,11 @@ mod tests {
             "{recovered}"
         );
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_native_host_tables() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let library = root.join(".venv/Lib/site-packages/pypdfium2_raw/pdfium.dll");
+        let library = crate::test_pdfium::library();
         let f: Value = serde_json::from_slice(
             &std::fs::read(root.join("build/migration/native-host-tables.json")).unwrap(),
         )
@@ -737,6 +738,7 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_native_adapter() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

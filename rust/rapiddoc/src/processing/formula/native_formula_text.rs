@@ -348,6 +348,7 @@ mod tests {
             assert_eq!(a.message, b.message);
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_leading_formula_text() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

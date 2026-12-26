@@ -12,14 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod tests {
     #[test]
     fn old_median_cluster_members_and_tolerance_edges() {
-        let f: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../build/migration/native-table-rule-band-extra.json"),
-            )
-            .unwrap(),
-        )
-        .unwrap();
+        let f = crate::core_fixture::load("table-clusters");
         for c in f["clusters"].as_array().unwrap() {
             let values: Vec<f64> = serde_json::from_value(c["values"].clone()).unwrap();
             let result = super::clusters(

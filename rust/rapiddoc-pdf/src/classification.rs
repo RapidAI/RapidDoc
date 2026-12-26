@@ -99,7 +99,7 @@ mod native_tests {
     }
     #[test]
     fn original_classifier_rules() {
-        for c in fixture("native-classification-rules")["cases"]
+        for c in crate::core_fixture::load("native-classification-rules")["cases"]
             .as_array()
             .unwrap()
         {
@@ -124,13 +124,12 @@ mod native_tests {
     }
     #[test]
     fn original_classifier_documents() {
-        let root = root();
-        let library = root.join(".venv/Lib/site-packages/pypdfium2_raw/pdfium.dll");
-        for c in fixture("native-classification-documents")["cases"]
+        let library = crate::test_pdfium::library();
+        for c in crate::core_fixture::load("native-classification-documents")["cases"]
             .as_array()
             .unwrap()
         {
-            let data = std::fs::read(root.join(c["source"].as_str().unwrap())).unwrap();
+            let data: Vec<u8> = serde_json::from_value(c["pdf"].clone()).unwrap();
             assert_eq!(
                 format!("{:x}", Sha256::digest(&data)),
                 c["sha256"].as_str().unwrap()
@@ -140,10 +139,11 @@ mod native_tests {
             assert!(got.get("error").is_none(), "{}: {got}", c["label"]);
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_classifier_user_samples() {
         let root = root();
-        let library = root.join(".venv/Lib/site-packages/pypdfium2_raw/pdfium.dll");
+        let library = crate::test_pdfium::library();
         for c in fixture("api-classification")["cases"].as_array().unwrap() {
             let data = std::fs::read(root.join(c["source"].as_str().unwrap())).unwrap();
             let got = classify(&library, &data, 0, None);

@@ -2,17 +2,13 @@
 use rapiddoc_inference::registry::{cached, Descriptor};
 use sha2::{Digest, Sha256};
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     sync::Arc,
 };
 #[test]
 fn original_model_cache_identity_and_obsolete_disk_descriptor_rejection() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let runtime = if cfg!(windows) {
-        root.join(".venv/Lib/site-packages/onnxruntime/capi/onnxruntime.dll")
-    } else {
-        PathBuf::from(std::env::var("RAPIDDOC_ONNXRUNTIME_LIBRARY").expect("ORT runtime"))
-    };
+    let runtime = test_ort::library();
     let model = root.join("tests/fixtures/table_partition/encoder.onnx");
     let sha = format!("{:x}", Sha256::digest(std::fs::read(&model).unwrap()));
     let raw = serde_json::json!({"runtime":runtime,"model":model,"sha256":sha,"threads":1});
@@ -35,3 +31,6 @@ fn original_model_cache_identity_and_obsolete_disk_descriptor_rejection() {
     optimized.optimization = Some(rapiddoc_inference::onnx::Optimization::Slanet);
     assert!(cached(&optimized).is_err());
 }
+
+#[path = "../../test_support/ort.rs"]
+mod test_ort;

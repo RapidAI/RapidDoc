@@ -373,7 +373,7 @@ pub(super) fn narrow_order(
     }
     Ok(bs)
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     #[test]

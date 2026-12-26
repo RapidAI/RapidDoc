@@ -86,6 +86,7 @@ unsafe extern "C" fn enumerate(_: *mut Info, _: *mut c_void) {
     }
 }
 
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn independent_python_font_and_decoder_reference() {
     let resources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/fonts");

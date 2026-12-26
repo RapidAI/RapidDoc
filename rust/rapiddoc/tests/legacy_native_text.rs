@@ -1,5 +1,6 @@
 use rapiddoc::legacy_page::assets::{assemble, fill_native_text};
 use serde_json::Value;
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn actual_old_native_span_filling_and_complete_pages_match() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -48,8 +49,7 @@ fn actual_old_native_span_filling_and_complete_pages_match() {
 #[test]
 fn extreme_text_height_and_invalid_facts_return_errors_before_crops() {
     use serde_json::json;
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let png = std::fs::read(root.join("build/migration/native-text-images/high.png")).unwrap();
+    let png = include_bytes!("../../../tests/fixtures/rust_core/rgb.png").to_vec();
     let span = |bbox| json!({"type":"text","bbox":bbox,"content":"","score":0.9});
     let request = json!({"spans":[span([0.,0.,1.,1e-300]),span([0.,0.,1.,1e-300]),span([-1e6,-1e6,1e6,1e6])],"blocks":[[-1e6,-1e6,1e6,1e6,null,null,null,"text"]],"discarded_blocks":[],"native_page":{"blocks":[]},"scale":1.,"page_index":7});
     assert!(fill_native_text(&request, &png).is_err());

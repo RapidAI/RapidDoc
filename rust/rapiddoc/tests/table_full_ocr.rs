@@ -10,6 +10,7 @@ fn fixture() -> Value {
     )
     .unwrap()
 }
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn old_full_ocr_half_score_boundaries_and_normalization() {
     for c in fixture()["applies"].as_array().unwrap() {
@@ -21,6 +22,7 @@ fn old_full_ocr_half_score_boundaries_and_normalization() {
         );
     }
 }
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn old_full_ocr_sort_cut_and_drop_policy() {
     for c in fixture()["cases"].as_array().unwrap() {
@@ -44,7 +46,7 @@ fn old_full_ocr_sort_cut_and_drop_policy() {
 }
 #[test]
 fn invalid_full_ocr_results_fail_without_mutation() {
-    let mut req = fixture()["applies"][0]["request"].clone();
+    let mut req = json!({"boxes":[[[1,1],[12,1],[12,8],[1,8]]],"results":[["x",0.8]]});
     req["results"] = json!([]);
     let before = req.clone();
     assert!(table_text::apply_full_ocr(&req).is_err());

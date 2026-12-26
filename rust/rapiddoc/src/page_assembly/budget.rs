@@ -309,7 +309,7 @@ mod host_tests {
         } else {
             // Reproduce the node-budget boundary from the original dense PDF.
             let page = rapiddoc_pdf::legacy_chars::read_page(
-                &root.join(".venv/Lib/site-packages/pypdfium2_raw/pdfium.dll"),
+                &crate::test_pdfium::library(),
                 &std::fs::read(root.join("demo/pdfs/49－长表格-密集型.pdf")).unwrap(),
                 0, None, true, &rapiddoc_core::Limits::pdf_host(),
             ).unwrap();

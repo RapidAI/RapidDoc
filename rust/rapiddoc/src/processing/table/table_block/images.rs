@@ -264,7 +264,7 @@ pub fn pdf(
     Ok(json!(output))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     use sha2::{Digest, Sha256};

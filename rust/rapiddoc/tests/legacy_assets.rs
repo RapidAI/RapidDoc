@@ -2,6 +2,7 @@ use rapiddoc::legacy_page::assets::{assemble, OriginalImage};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn color_profiles_exif_and_transparent_mode_keep_old_metadata_and_names() {
     use image::{ImageDecoder, ImageFormat, ImageReader};
@@ -83,16 +84,12 @@ fn invalid_png_and_configuration_fail_before_asset_output() {
 #[test]
 fn huge_crops_are_rejected_before_pixel_allocation() {
     use rapiddoc_core::ErrorCode;
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let fixture: Value = serde_json::from_slice(
-        &std::fs::read(root.join("build/migration/legacy-assets.json")).unwrap(),
-    )
-    .unwrap();
-    let c = &fixture["cases"][0];
-    let mut request = c["request"].clone();
-    request["model"]["layout_dets"][0]["poly"] =
-        serde_json::json!([0, 0, 3000, 0, 3000, 3000, 0, 3000]);
-    let png = std::fs::read(root.join(c["source"].as_str().unwrap())).unwrap();
+    let request = serde_json::json!({
+        "page_width":48,"page_height":40,"page_index":0,"scale":1.0,"formula_enabled":true,
+        "model":{"layout_dets":[{"category_id":3,"score":0.9,"original_order":0,
+            "poly":[0,0,3000,0,3000,3000,0,3000]}]}
+    });
+    let png = include_bytes!("../../../tests/fixtures/rust_core/rgb.png").to_vec();
     assert_eq!(
         assemble(&request, &png, &[], false, 0.9)
             .err()
@@ -102,6 +99,7 @@ fn huge_crops_are_rejected_before_pixel_allocation() {
     );
 }
 
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn writer_names_order_pixels_and_complete_pages_match_old_python() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

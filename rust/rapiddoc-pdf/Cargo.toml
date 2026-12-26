@@ -45,3 +45,31 @@ lopdf = { package = "rapiddoc-lopdf", version = "=0.42.0", path = "../vendor/lop
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-time = "1.1.0"
 lopdf = { package = "rapiddoc-lopdf", version = "=0.42.0", path = "../vendor/lopdf-f64", default-features = false, features = ["wasm_js"] }
+
+[features]
+migration-tests = []
+
+# Replay against the external Python migration corpus only when requested.
+[[test]]
+name = "character_primitives"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "fixed_font_runtime"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "image_infos"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "legacy_vectors"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "link_annotations"
+required-features = ["migration-tests"]
+
+[[test]]
+name = "native_text_geometry"
+required-features = ["migration-tests"]

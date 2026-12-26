@@ -254,6 +254,7 @@ mod tests {
             .join("../../build/migration/native-table-materialization.json");
         serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap()
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_complete_table_materialization() {
         let f = corpus();

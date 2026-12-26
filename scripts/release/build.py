@@ -37,6 +37,11 @@ def main():
     platform, runtime, ort = stage(a.cuda)
     output = OUT / platform
     run("cargo", "fetch", "--locked")
+    run(
+        "cargo", "test", "--release", "--locked", "-p", "rapiddoc-inference",
+        "--test", "sdk_geos", "--", "--include-ignored",
+        env={**os.environ, "RAPIDDOC_SDK_GEOS_DIR": str(runtime / "geos")},
+    )
     for script in [
         "generate_release_notice_policy.py",
         "sync_migration_notices.py",

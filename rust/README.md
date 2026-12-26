@@ -15,6 +15,13 @@
 
 `vendor/` 是第三方来源边界；来源、许可证和本地改动按已有说明管理，不与业务模块归组。
 
+## 回归测试
+
+在仓库根目录运行 `cargo test`。默认测试使用[仓库内样本](../tests/fixtures/rust_core/README.md)，无需生成 `build/migration` 或准备 GEOS 源码包。构建仍需要 CMake 和本机编译工具链。PDFium、ONNX Runtime 测试可分别通过 `RAPIDDOC_PDFIUM_LIBRARY`、`RAPIDDOC_ONNXRUNTIME_LIBRARY` 指定动态库，也可使用项目虚拟环境或当前 Python 环境中的 `pypdfium2`、`onnxruntime`。离线构建用的 SDK 压缩包见 [rapiddoc 说明](rapiddoc/README.md)。
+
+- 历史 Python 对照用例按 [迁移工具说明](../scripts/migration/README.md) 准备外部数据、模型和运行环境后运行 `cargo test --workspace --features migration-tests`。也可以单独运行，例如 `cargo test -p rapiddoc --features migration-tests --test legacy_model`。缺少所需文件会报错。只检查编译可运行 `cargo check --workspace --tests --features migration-tests`。
+- SDK 构建脚本在准备运行库后调用 `sdk_geos` 测试。单独验证时，将 `RAPIDDOC_SDK_GEOS_DIR` 指向包含 GEOS 动态库与 `geos-3.13.1.tar.bz2` 的暂存目录，运行 `cargo test -p rapiddoc-inference --test sdk_geos -- --include-ignored`。
+
 ## 业务代码从哪里找
 
 ```text

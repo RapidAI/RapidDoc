@@ -122,6 +122,7 @@ mod tests {
         )
         .unwrap()
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_spatial_table_projection() {
         for (i, c) in fixture()["projection"]
@@ -140,6 +141,7 @@ mod tests {
             );
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_tight_space_conditions() {
         for (i, c) in fixture()["spacing"].as_array().unwrap().iter().enumerate() {

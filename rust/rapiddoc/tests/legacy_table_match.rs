@@ -10,6 +10,7 @@ fn fixture() -> Value {
     )
     .unwrap()
 }
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn old_iou_inverse_threshold_distance_and_ties() {
     for c in fixture()["geometry"].as_array().unwrap() {
@@ -21,6 +22,7 @@ fn old_iou_inverse_threshold_distance_and_ties() {
         );
     }
 }
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn old_raw_html_chunks_bold_and_logic_quirks() {
     for c in fixture()["assembled"].as_array().unwrap() {
@@ -32,6 +34,7 @@ fn old_raw_html_chunks_bold_and_logic_quirks() {
         );
     }
 }
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn old_ocr_format_filter_match_and_model_structures() {
     let f = fixture();
@@ -49,8 +52,11 @@ fn old_ocr_format_filter_match_and_model_structures() {
 }
 #[test]
 fn matcher_resources_and_invalid_columns_are_explicit() {
-    let f = fixture();
-    let req = &f["runs"][0]["request"];
+    let req = &json!({
+        "structure":{"tokens":["<tr>","<td></td>","</tr>"],"cell_bboxes":[[0,0,40,40]]},
+        "width":48,"height":40,"ocr_result":[[[[1,1],[12,1],[12,8],[1,8]]],["abc"],[0.9]]
+    });
+    table_match::run(req).unwrap();
     let mut bad = req.clone();
     bad["ocr_result"][2] = json!([]);
     let before = bad.clone();

@@ -469,10 +469,11 @@ mod tests {
         let _budget = crate::legacy_page::budget::document(9);
         super::super::page_containers::prepare_with_work(&f["request"], &mut Work(0)).unwrap();
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_native_pdf_acceptance() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let library = root.join(".venv/Lib/site-packages/pypdfium2_raw/pdfium.dll");
+        let library = crate::test_pdfium::library();
         let f: Value = serde_json::from_slice(
             &std::fs::read(root.join("build/migration/native-pdf-acceptance.json")).unwrap(),
         )
@@ -520,10 +521,11 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_python_native_pdf_files() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let library = root.join(".venv/Lib/site-packages/pypdfium2_raw/pdfium.dll");
+        let library = crate::test_pdfium::library();
         let f: Value = serde_json::from_slice(
             &std::fs::read(root.join("build/migration/native-pdf-document.json")).unwrap(),
         )

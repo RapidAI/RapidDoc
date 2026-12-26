@@ -561,6 +561,7 @@ mod tests {
         }
     }
     use crate::test_json::same;
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_source_line_preparation() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

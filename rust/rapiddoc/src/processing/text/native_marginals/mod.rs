@@ -590,6 +590,7 @@ mod tests {
         }
     }
     use crate::test_json::diff;
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_document_source_prefix() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -603,6 +604,7 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_raw_page_marginals() {
         for name in ["native-marginals", "native-marginal-edges"] {

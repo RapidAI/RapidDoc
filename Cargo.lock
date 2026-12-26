@@ -2543,6 +2543,7 @@ version = "0.1.2"
 dependencies = [
  "cc",
  "fancy-regex",
+ "flate2",
  "image",
  "imageproc",
  "libloading",

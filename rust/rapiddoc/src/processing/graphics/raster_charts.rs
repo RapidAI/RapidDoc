@@ -416,6 +416,7 @@ fn log_for(n: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_raster_charts() {
         for name in ["native-raster-charts", "native-raster-charts-edges"] {

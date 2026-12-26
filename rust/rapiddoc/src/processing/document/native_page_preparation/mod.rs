@@ -70,6 +70,7 @@ pub(super) fn merge_final_text_with_work(v: &Value, w: &mut Work) -> Result<Valu
 #[cfg(test)]
 mod semantic_tests {
     use super::*;
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn existing_python_semantic_merges() {
         let f: Value = serde_json::from_slice(
@@ -448,6 +449,7 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_compact_font_errors() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -461,6 +463,7 @@ mod tests {
             );
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_page_merging() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -473,6 +476,7 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_complete_page_preparation() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -490,6 +494,7 @@ mod tests {
             }
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn prepared_source_identity() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

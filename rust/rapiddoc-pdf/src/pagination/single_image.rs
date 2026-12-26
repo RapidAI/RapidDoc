@@ -542,8 +542,7 @@ mod tests {
 
     #[test]
     fn auto_keeps_rgb_and_rotated_grayscale_pixels_and_page_coordinates() {
-        let library = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.venv/Lib/site-packages/pypdfium2_raw/pdfium.dll");
+        let library = crate::test_pdfium::library();
         let options = LongPagePaginationOptions {
             strategy: LongPageStrategy::Auto,
             ..Default::default()

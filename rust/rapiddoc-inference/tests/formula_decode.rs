@@ -12,6 +12,7 @@ fn fixture() -> (Value, Decoder) {
     .unwrap();
     (f, d)
 }
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn actual_old_formula_repairs_and_tokens() {
     let (f, d) = fixture();
@@ -30,13 +31,17 @@ fn actual_old_formula_repairs_and_tokens() {
 }
 #[test]
 fn formula_decode_limits() {
-    let (_, d) = fixture();
+    let d = Decoder::new(r#"{"fast_tokenizer_file":{
+        "decoder":{"type":"ByteLevel","add_prefix_space":false,"trim_offsets":true,"use_regex":true},
+        "model":{"type":"BPE","vocab":{"x":0},"merges":[]}
+    }}"#).unwrap();
     assert!(repair(&"a".repeat(65_537)).is_err());
     assert!(d.decode(&[vec![0; 8193]]).is_err());
     assert!(Decoder::new("{}").is_err());
     assert!(Decoder::new(&" ".repeat(8_000_001)).is_err());
 }
 
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn actual_old_extra_token_configurations() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

@@ -4,6 +4,9 @@ use rapiddoc_core::document::Document;
 use rapiddoc_core::{Error, ErrorCode, Limits, PageRange, Rect};
 use serde::Serialize;
 use std::path::Path;
+#[cfg(test)]
+#[path = "../../test_support/pdfium.rs"]
+mod test_pdfium;
 // A literal pattern has one compiled instance per call site. Keep matching rules
 // unchanged while avoiding compilation in per-line title/formula predicates.
 macro_rules! cached_regex {
@@ -192,3 +195,7 @@ pub fn parse_pdf_text(
         .join("\n\n");
     Ok(TextOutput { text, document })
 }
+
+#[cfg(test)]
+#[path = "../../test_support/fixture.rs"]
+mod core_fixture;

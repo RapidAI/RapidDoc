@@ -186,7 +186,7 @@ pub fn classify(v: &Value) -> Result<Value, Error> {
         Ok(out)
     }
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     #[test]

@@ -151,14 +151,7 @@ mod tests {
     use super::*;
     #[test]
     fn old_full_rule_candidate_expansion() {
-        let f: Value = serde_json::from_slice(
-            &std::fs::read(
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../build/migration/native-rule-candidate-expansion.json"),
-            )
-            .unwrap(),
-        )
-        .unwrap();
+        let f = crate::core_fixture::load("native-rule-candidate-expansion");
         for c in f["cases"].as_array().unwrap() {
             assert_eq!(
                 expand(&c["request"]).unwrap(),
@@ -170,14 +163,7 @@ mod tests {
     }
     #[test]
     fn shared_budget() {
-        let f: Value = serde_json::from_slice(
-            &std::fs::read(
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../build/migration/native-rule-candidate-expansion.json"),
-            )
-            .unwrap(),
-        )
-        .unwrap();
+        let f = crate::core_fixture::load("native-rule-candidate-expansion");
         let q = &f["cases"][0]["request"];
         let mut work = Work(0);
         assert!(expand_with_work(q, &mut work).is_ok());

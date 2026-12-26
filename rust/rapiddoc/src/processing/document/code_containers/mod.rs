@@ -775,6 +775,7 @@ pub(crate) fn build_source(source: &Value, v: &Value, w: &mut Work) -> Result<Va
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_complete_code_builders() {
         let directory =
@@ -798,11 +799,8 @@ mod tests {
     }
     #[test]
     fn shared_work_and_recovery() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../build/migration/native-code-containers.json");
-        let f: Value = serde_json::from_slice(&std::fs::read(root).unwrap()).unwrap();
-        for c in f["cases"].as_array().unwrap().iter().step_by(13) {
-            let q = &c["request"];
+        let pages = crate::core_fixture::load("limit-pages");
+        for q in pages["cases"].as_array().unwrap() {
             let mut w = Work(0);
             assert!(build_with_work(q, &mut w).is_ok());
             assert!(build_with_work(q, &mut Work(10_000_000 - w.0 + 1)).is_err());

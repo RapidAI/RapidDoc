@@ -56,7 +56,7 @@ pub(super) fn materialize_with_work(v: &Value, w: &mut Work) -> Result<Value, Er
         Ok(out)
     }
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     #[test]

@@ -315,29 +315,3 @@ impl Drop for Context {
         unsafe { (self.finish)(self.context) }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn packaged_geometry_runtime_with_source_archive() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../bindings/python/python/rapid_doc_rust/runtime/geos");
-        assert!(root.join("geos-3.13.1.tar.bz2").exists());
-        let library = std::fs::read_dir(root)
-            .unwrap()
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .find(|p| {
-                p.file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .starts_with("geos_c")
-                    && p.extension().is_some_and(|e| e == "dll")
-            })
-            .unwrap();
-        let context = Context::load(&library).unwrap();
-        let square = [[0., 0.], [10., 0.], [10., 10.], [0., 10.]];
-        assert_eq!(context.overlap(&square, &square, "union").unwrap(), 1.);
-    }
-}

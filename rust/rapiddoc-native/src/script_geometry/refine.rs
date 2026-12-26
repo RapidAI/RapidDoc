@@ -1220,21 +1220,14 @@ mod tests {
     }
     #[test]
     fn original_page_fraction_capacity() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let f: Value = serde_json::from_slice(
-            &std::fs::read(root.join("build/migration/native-page-fractions.json")).unwrap(),
-        )
-        .unwrap();
-        for c in f["cases"].as_array().unwrap() {
-            assert!(fraction_members(&c["request"]).is_err());
-            assert_eq!(
-                fraction_members_page(&c["request"]).unwrap(),
-                c["expected"],
-                "{}",
-                c["label"]
-            );
-        }
+        let request = json!({
+            "page_size":[600,800], "angle":0, "drawing_lines":[], "tight_bboxes":{},
+            "chars":vec![json!({"char":"a","bbox":[0,0,1,1]});1501]
+        });
+        assert!(fraction_members(&request).is_err());
+        assert_eq!(fraction_members_page(&request).unwrap(), json!([]));
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_fraction_members() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1249,6 +1242,7 @@ mod tests {
             );
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_fraction_line_pipeline() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1276,6 +1270,7 @@ mod tests {
         }
         assert_eq!(changed, 20);
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_refine_tokens_and_complete_runs() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

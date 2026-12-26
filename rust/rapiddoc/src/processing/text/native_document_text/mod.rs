@@ -326,7 +326,7 @@ pub(super) fn prepare_owned(mut v: Value, w: &mut Work) -> Result<Value, Error> 
         Ok(out)
     }
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     #[test]

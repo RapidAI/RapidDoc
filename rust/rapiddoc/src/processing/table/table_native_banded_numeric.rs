@@ -520,7 +520,7 @@ pub(in crate::processing) fn generate_with_work(
         .transpose()?;
     Ok(json!({"candidate":candidate,"diagnostics":d,"html":html}))
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     fn fixture() -> Value {

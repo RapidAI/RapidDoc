@@ -255,6 +255,7 @@ mod tests {
         assert_eq!(box_distance(&a, &c), 5.);
     }
 
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_path_graphics() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

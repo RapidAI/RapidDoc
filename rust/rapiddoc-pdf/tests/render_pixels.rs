@@ -5,7 +5,7 @@ use std::path::Path;
 #[test]
 fn layout_render_pixels_are_exact_public_png_pixels() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let library = root.join(".venv/Lib/site-packages/pypdfium2_raw/pdfium.dll");
+    let library = test_pdfium::library();
     for file in ["demo/pdfs/示例1-论文模板.pdf", "demo/pdfs/small_ocr.pdf"] {
         let bytes = std::fs::read(root.join(file)).unwrap();
         for dpi in [72., 200.] {
@@ -67,3 +67,6 @@ fn layout_render_pixels_are_exact_public_png_pixels() {
         }
     }
 }
+
+#[path = "../../test_support/pdfium.rs"]
+mod test_pdfium;

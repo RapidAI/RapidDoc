@@ -871,16 +871,7 @@ fn error(code: ErrorCode, message: &str) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
-
-    fn library() -> PathBuf {
-        let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.venv/Lib/site-packages/pypdfium2_raw/pdfium.dll");
-        if workspace.is_file() {
-            return workspace;
-        }
-        std::env::var_os("RAPIDDOC_PDFIUM_LIBRARY").map_or(workspace, PathBuf::from)
-    }
+    use crate::test_pdfium::library;
 
     fn source(long_height: i64, content: &[u8]) -> Vec<u8> {
         let mut doc = Document::with_version("1.5");

@@ -333,6 +333,7 @@ pub(super) mod tests {
         }
         None
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_document_pages() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

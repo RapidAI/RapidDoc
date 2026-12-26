@@ -1281,28 +1281,27 @@ mod tests {
             },
         );
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_page_policies() {
         facts("native-table-page-policies", apply_page_policies);
         facts("native-table-page-policy-boundaries", apply_page_policies);
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_complete_candidate_detection() {
         facts("native-complete-table-candidates", detect_complete_page);
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_trailing_table_grid() {
         facts("native-trailing-table-grid", trailing_table_grid);
     }
     #[test]
     fn page_policies_share_complete_detector_budget() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/migration");
-        let f: Value = serde_json::from_slice(
-            &std::fs::read(root.join("native-table-page-policies.json")).unwrap(),
-        )
-        .unwrap();
-        for c in f["cases"].as_array().unwrap() {
-            let q = &c["request"];
+        let pages = crate::core_fixture::load("limit-pages");
+        for page in pages["cases"].as_array().unwrap() {
+            let q = &json!({"source":page["source"], "candidates":[], "operation":"all"});
             let mut w = Work(0);
             let cs = q["candidates"].as_array().unwrap().clone();
             let op = q["operation"].as_str().unwrap();
@@ -1313,11 +1312,7 @@ mod tests {
             );
             assert!(apply_page_policies(q).is_ok());
         }
-        let f: Value = serde_json::from_slice(
-            &std::fs::read(root.join("native-complete-table-candidates.json")).unwrap(),
-        )
-        .unwrap();
-        let q = &f["cases"][0]["request"];
+        let q = &pages["cases"][0];
         let mut w = Work(0);
         assert!(page_impl(q, true, true, true, &mut w).is_ok());
         assert!(page_impl(q, true, true, true, &mut Work(10_000_000 - w.0 + 1)).is_err());
@@ -1341,22 +1336,27 @@ mod tests {
             );
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_page_rows_caption_and_tracks() {
         facts("native-rule-page", inspect);
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_full_rule_interval_generator() {
         facts("native-rule-interval-pipeline", detect_rules);
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_combined_ruled_page() {
         facts("native-ruled-table-page", detect_ruled_page);
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_supplemental_rule_tables() {
         facts("native-supplemental-rule-tables", detect_supplemental);
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_structural_page() {
         facts("native-structural-table-page", detect_structural_page);
@@ -1365,25 +1365,30 @@ mod tests {
             detect_structural_page,
         );
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_shaded_table_pipeline() {
         facts("native-shaded-table-pipeline", detect_supplemental);
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_form_table_pipeline() {
         facts("native-form-table-pipeline", detect_supplemental);
         facts("native-blank-answer-positive", detect_supplemental);
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_numeric_candidate_segments() {
         facts("native-numeric-candidate-segments", detect_supplemental);
         facts("native-numeric-candidate-page", detect_structural_page);
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_text_numeric_candidates() {
         facts("native-text-numeric-candidates", detect_supplemental);
         facts("native-text-numeric-page", detect_structural_page);
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_final_candidate_producers() {
         facts("native-final-candidate-producers", detect_supplemental);
@@ -1398,6 +1403,7 @@ mod tests {
             );
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_numeric_region_bounds() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1418,25 +1424,16 @@ mod tests {
             );
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_all_candidate_producer_branches() {
         facts("native-all-candidate-producers", detect_structural_page);
     }
     #[test]
     fn final_producer_shared_budget_and_recovery() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../build/migration/native-final-candidate-producers.json");
-        let corpus: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let pages = crate::core_fixture::load("limit-pages");
         for kind in ["aligned_numeric", "captioned_mixed"] {
-            let q = &corpus["cases"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|c| {
-                    c["request"]["kind"] == kind
-                        && !c["expected"]["candidates"].as_array().unwrap().is_empty()
-                })
-                .unwrap()["request"];
+            let q = &json!({"source":pages["cases"][0]["source"], "kind":kind, "excluded_bboxes":[]});
             let mut work = Work(0);
             assert!(supplemental::detect(q, &mut work).is_ok());
             assert!(supplemental::detect(q, &mut Work(10_000_000 - work.0 + 1)).is_err());
@@ -1448,10 +1445,8 @@ mod tests {
         let q = json!({"source":{"page_size":[400,600],"lines":[],"drawing_lines":[]}});
         assert!(detect_rules_with_work(&q, &mut Work(10_000_000)).is_err());
         assert!(detect_rules(&q).is_ok());
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../build/migration/native-rule-interval-pipeline.json");
-        let f: Value = serde_json::from_slice(&std::fs::read(root).unwrap()).unwrap();
-        let q = &f["cases"][0]["request"];
+        let pages = crate::core_fixture::load("limit-pages");
+        let q = &pages["cases"][0];
         let mut work = Work(0);
         assert!(detect_rules_with_work(q, &mut work).is_ok());
         assert!(detect_rules_with_work(q, &mut Work(10_000_000 - work.0 + 1)).is_err());
@@ -1482,14 +1477,17 @@ mod tests {
             assert!(detect_supplemental(&q).is_ok());
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_closed_rule_generator() {
         facts("native-closed-rule-tables", detect);
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_connected_grid_expansion() {
         facts("native-connected-table-grids", expand);
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn original_physical_page_orchestration() {
         facts("native-physical-table-page", detect_page);
@@ -1502,15 +1500,8 @@ mod tests {
     }
     #[test]
     fn shared_budget() {
-        let corpus: Value = serde_json::from_slice(
-            &std::fs::read(
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../build/migration/native-closed-rule-tables.json"),
-            )
-            .unwrap(),
-        )
-        .unwrap();
-        let q = &corpus["cases"][0]["request"];
+        let pages = crate::core_fixture::load("limit-pages");
+        let q = &pages["cases"][0];
         let mut work = Work(0);
         assert!(detect_with_work(q, &mut work).is_ok());
         assert!(detect_with_work(q, &mut Work(10_000_000 - work.0 + 1)).is_err());

@@ -9,6 +9,7 @@ fn fixture() -> Value {
     )
     .unwrap()
 }
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn old_table_native_geometry() {
     for c in fixture()["geometry"].as_array().unwrap() {
@@ -20,6 +21,7 @@ fn old_table_native_geometry() {
         );
     }
 }
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn old_native_table_line_and_character_results() {
     let f = fixture();
@@ -40,9 +42,13 @@ fn old_native_table_line_and_character_results() {
 }
 #[test]
 fn native_table_rejects_invalid_inputs_without_mutation() {
-    let f = fixture();
-    let c = &f["cases"][0];
-    let png = std::fs::read(root().join(c["source"].as_str().unwrap())).unwrap();
+    let png = include_bytes!("../../../tests/fixtures/rust_core/rgb.png").to_vec();
+    let c = json!({"request":{
+        "scale":1, "word_boxes":false, "native_page":{"blocks":[]},
+        "table":{"poly":[0,0,48,0,48,40,0,40]}, "useful_list":[0,0,0,0,48,40,48,40],
+        "boxes":[[[1,1],[12,1],[12,8],[1,8]]]
+    }});
+    table_native::extract(&png, &c["request"]).unwrap();
     for (key, bad) in [
         ("scale", json!(0)),
         ("word_boxes", json!("yes")),

@@ -187,6 +187,7 @@ pub fn numeric_indices(v: &Value) -> Result<Value, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_script_geometry_and_unicode_flags() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -87,6 +87,7 @@ pub(super) fn select_source(source: &Value, v: &Value, work: &mut Work) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_graphic_arbitration() {
         for name in [

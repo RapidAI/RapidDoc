@@ -320,7 +320,7 @@ fn finish_page_core(mut out: Value, v: &Value, plan: &Value, w: &mut Work) -> Re
         super::page_containers::finish_calibrated_page_owned(out, w, &detached, None)
     }
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     use crate::test_json::diff;

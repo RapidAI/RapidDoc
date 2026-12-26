@@ -522,7 +522,7 @@ pub(super) fn restore_with_work(v: &Value, work: &mut Work) -> Result<Value, Err
     Ok(result)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     #[test]

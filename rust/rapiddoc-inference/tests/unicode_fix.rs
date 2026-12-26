@@ -1,4 +1,5 @@
 use serde_json::Value;
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn actual_ftfy_unicode_and_mojibake() {
     assert_eq!(unicode_normalization::UNICODE_VERSION, (16, 0, 0));
@@ -26,6 +27,7 @@ fn ftfy_budgets() {
     );
 }
 
+#[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
 #[test]
 fn actual_formula_unicode_postprocessing() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

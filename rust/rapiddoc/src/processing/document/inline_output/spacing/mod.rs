@@ -217,7 +217,7 @@ pub(super) fn apply(v: &Value, w: &mut Work) -> Result<Value, Error> {
     }
     finished(json!(bs))
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     #[test]

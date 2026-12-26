@@ -180,6 +180,7 @@ pub(crate) fn inspect_with_work(v: &Value, work: &mut Work) -> Result<Value, Err
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_closed_grids() {
         let f: Value = serde_json::from_slice(

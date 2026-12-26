@@ -503,7 +503,7 @@ fn deduplicate(chars: Vec<Char>) -> Vec<Char> {
     out
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     #[test]

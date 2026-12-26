@@ -762,6 +762,7 @@ mod tests {
         }
         assert_eq!(json_bytes(&value), expected);
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_single_line_cell_html_chains() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/migration");
@@ -807,6 +808,7 @@ mod tests {
             assert_eq!(html, c["expected_html"].as_str().unwrap(), "{}", c["label"]);
         }
     }
+    #[cfg_attr(not(feature = "migration-tests"), ignore = "migration: external Python references")]
     #[test]
     fn old_table_script_preparation() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

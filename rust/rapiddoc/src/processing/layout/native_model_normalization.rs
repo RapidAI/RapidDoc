@@ -209,7 +209,7 @@ pub(super) fn normalize_with_work(pages: &mut Value, w: &mut Work) -> Result<(),
     }
     Ok(())
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "migration-tests"))]
 mod tests {
     use super::*;
     #[test]
