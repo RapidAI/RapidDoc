@@ -5,6 +5,10 @@
 
 use rapiddoc_inference::{
     formula::{has_repeating_tail, is_quad_spacing_loop, should_stop_early, REPEAT_HISTORY},
+    layout_rectify::{
+        build_page_homography, keystone_deg, mat3_inv, plan_page_correction, rectify_rgb_image,
+        split_roll, transform_point_projective, transform_quad_projective, Quad,
+    },
 };
 
 #[test]
@@ -128,4 +132,74 @@ fn p1_1_should_stop_early_at_checkpoint_via_compact_table() {
     assert!(should_stop_early(&table, &hist, 1021, 1));
     // Same history when NOT crossing a 256 boundary should not trigger checkpoint check.
     assert!(!should_stop_early(&table, &hist, 1025, 1));
+}
+fn rotated_quad(cx: f64, cy: f64, w: f64, h: f64, deg: f64) -> Quad {
+    let rad = deg.to_radians();
+    let (c, s) = (rad.cos(), rad.sin());
+    let corners = [
+        (-w * 0.5, -h * 0.5),
+        (w * 0.5, -h * 0.5),
+        (w * 0.5, h * 0.5),
+        (-w * 0.5, h * 0.5),
+    ];
+    corners.map(|(dx, dy)| [cx + dx * c - dy * s, cy + dx * s + dy * c])
+}
+
+#[test]
+fn p1_3_rectify_plan_aligned_veto_and_skew_roundtrip() {
+    assert_eq!(split_roll(92.5), (1, 2.5));
+    assert_eq!(split_roll(-88.0), (3, 2.0));
+    assert!(keystone_deg(1000, 1000, 0.2, 0.0) > 5.0);
+
+    // 1. Aligned horizontal layout blocks should veto spurious small roll prediction during rectification.
+    let aligned_quads = vec![
+        rotated_quad(200.0, 100.0, 240.0, 50.0, 0.0),
+        rotated_quad(200.0, 250.0, 240.0, 50.0, 0.0),
+        rotated_quad(200.0, 400.0, 240.0, 50.0, 0.0),
+    ];
+    let aligned_labels = vec!["text", "text", "text"];
+    let rgb = vec![240u8; 400 * 500 * 3];
+
+    let plan_skew = plan_page_correction(400, 500, &[6.0, 0.96, 0.0, 0.0, 0.0])
+        .expect("skew above threshold should produce a plan");
+    assert!(plan_skew.homography.is_some());
+    assert_eq!(plan_skew.rot90_k, 0);
+    // Aligned horizontal layout vetoes the homography inside rectify_rgb_image.
+    assert!(rectify_rgb_image(&rgb, 400, 500, plan_skew, &aligned_quads, &aligned_labels).is_none());
+
+    // Aligned layout with 95° roll: plan provides rot90_k = 3 fallback when rectify_rgb_image vetoes homography.
+    let plan_quarter = plan_page_correction(400, 500, &[95.0, 0.96, 0.0, 0.0, 0.0])
+        .expect("95 deg roll should produce a plan with rot90 fallback");
+    assert_eq!(plan_quarter.rot90_k, 3);
+    assert!(rectify_rgb_image(&rgb, 400, 500, plan_quarter, &aligned_quads, &aligned_labels).is_none());
+
+    // 2. Truly skewed page: quads rotated by -8° so +8° roll rectifies them.
+    let scaled_quads = vec![
+        rotated_quad(200.0, 125.0, 220.0, 50.0, -8.0),
+        rotated_quad(200.0, 250.0, 220.0, 50.0, -8.0),
+        rotated_quad(200.0, 375.0, 220.0, 50.0, -8.0),
+    ];
+    let plan_real = plan_page_correction(400, 500, &[8.0, 0.97, 0.0, 0.0, 0.0])
+        .expect("8 deg roll should produce a plan");
+    let rectified = rectify_rgb_image(&rgb, 400, 500, plan_real, &scaled_quads, &aligned_labels)
+        .expect("expected skew rectification to succeed");
+    assert_eq!(rectified.rgb.len(), rectified.width * rectified.height * 3);
+    assert!(rectified.scale_ratio > 0.0);
+
+    // Forward + inverse homography round-trip on an interior quad.
+    let sample_quad = scaled_quads[1];
+    let projected = transform_quad_projective(sample_quad, rectified.matrix)
+        .expect("quad projection must succeed");
+    let inv = mat3_inv(rectified.matrix).expect("matrix must be invertible");
+    for (orig, proj) in sample_quad.iter().zip(projected.iter()) {
+        let restored = transform_point_projective(*proj, inv).expect("inverse projection");
+        assert!(
+            (restored[0] - orig[0]).abs() < 1e-4 && (restored[1] - orig[1]).abs() < 1e-4,
+            "roundtrip mismatch: orig={orig:?} restored={restored:?}"
+        );
+    }
+
+    // 3. Low confidence is always skipped.
+    assert!(build_page_homography(400, 500, &[0.0, 0.99, 0.0, 0.0, 0.0], 0.3, 0.3, 0.005).is_none());
+    assert!(plan_page_correction(400, 500, &[10.0, 0.5, 0.0, 0.0, 0.0]).is_none());
 }

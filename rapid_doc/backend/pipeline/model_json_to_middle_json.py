@@ -15,7 +15,12 @@ from rapid_doc.utils.char_utils import full_to_half
 from rapid_doc.utils.config_reader import get_formula_enable
 from rapid_doc.backend.pipeline.model_init import AtomModelSingleton
 from rapid_doc.backend.pipeline.para_split import para_split
-from rapid_doc.backend.pipeline.page_orientation import upright_page, restore_page_coordinates
+from rapid_doc.backend.pipeline.page_orientation import (
+    rectified_page,
+    restore_page_coordinates,
+    restore_rectified_coordinates,
+    upright_page,
+)
 from rapid_doc.utils.block_pre_proc import prepare_block_bboxes, process_groups
 from rapid_doc.utils.block_sort import sort_blocks_by_bbox
 from rapid_doc.utils.cut_image import cut_image_batch
@@ -459,10 +464,23 @@ def result_to_middle_json(
             image_dict = images_list[page_index]
             page_ocr_enabled = ocr_enable[page_index] if isinstance(ocr_enable, tuple) else ocr_enable
 
+            rectify_info = (
+                page_dict.pop("_layout_rectify", None)
+                or page_model_info.get("page_info", {}).get("_layout_rectify")
+            )
             turns = page_model_info.get("page_info", {}).get("_layout_quarter_turns", 0)
             image_context = nullcontext()
-            if turns:
-                rotated_pages[page_index] = (tuple(map(int, page_dict["size"])), turns)
+            if rectify_info is not None:
+                orig_size = tuple(map(int, page_dict["size"]))
+                orig_scale = float(image_dict["scale"])
+                image, page_dict, new_scale = rectified_page(
+                    image_dict["img_pil"], page_dict, rectify_info, orig_scale
+                )
+                rotated_pages[page_index] = ("rectify", orig_size, rectify_info["matrix"], orig_scale, new_scale)
+                image_context = image
+                image_dict = {**image_dict, "img_pil": image, "scale": new_scale}
+            elif turns:
+                rotated_pages[page_index] = ("turns", tuple(map(int, page_dict["size"])), turns)
                 image, page_dict = upright_page(image_dict["img_pil"], page_dict, turns)
                 image_context = image
                 image_dict = {**image_dict, "img_pil": image}
@@ -514,8 +532,15 @@ def result_to_middle_json(
     # 表格跨页合并
     cross_page_table_merge(middle_json["pdf_info"])
 
-    for page_index, (original_size, turns) in rotated_pages.items():
-        restore_page_coordinates(middle_json["pdf_info"][page_index], original_size, turns)
+    for page_index, spec in rotated_pages.items():
+        if spec[0] == "rectify":
+            _, original_size, matrix, orig_scale, rect_scale = spec
+            restore_rectified_coordinates(
+                middle_json["pdf_info"][page_index], original_size, matrix, orig_scale, rect_scale
+            )
+        else:
+            _, original_size, turns = spec
+            restore_page_coordinates(middle_json["pdf_info"][page_index], original_size, turns)
     
     
     return middle_json

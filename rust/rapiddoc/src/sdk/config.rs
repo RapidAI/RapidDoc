@@ -193,9 +193,20 @@ impl Config {
         } else {
             json!(1)
         };
+        let page_rectification = l
+            .get("page_rectification")
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| {
+                std::env::var("RAPIDDOC_PAGE_RECTIFICATION")
+                    .ok()
+                    .filter(|v| !v.trim().is_empty())
+                    .map(|v| matches!(v.trim().to_lowercase().as_str(), "true" | "1" | "yes" | "on"))
+                    .unwrap_or(true)
+            });
         let mut request = json!({
             "start_page":options.start_page,"end_page":options.end_page,"window":self.pdf_pages_batch,
-            "doc_orientation_classify":options.doc_orientation_classify.unwrap_or(self.doc_orientation_classify),"docvortex_mode":mode,"native_only":native_only,
+            "doc_orientation_classify":options.doc_orientation_classify.unwrap_or(self.doc_orientation_classify),
+            "page_rectification":page_rectification,"docvortex_mode":mode,"native_only":native_only,
             "docvortex_min_text_coverage":l["docvortex_min_text_coverage"].as_f64().unwrap_or(0.),
             "docvortex_layout_diagnostics":l["docvortex_layout_diagnostics"].as_bool().unwrap_or(false),
             "native_text":method!="ocr","auto_classify":method=="auto","clamp_page_range":true,

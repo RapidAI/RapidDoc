@@ -176,6 +176,8 @@ class RapidLayoutOutput:
     orders: Optional[List[int]] = None
     elapse: Optional[float] = None
     quarter_turns: int = 0
+    rectify_matrix: Optional[np.ndarray] = None
+    rectify_scale_ratio: float = 1.0
 
     def vis(self, save_path: Union[str, Path, None] = None) -> Optional[np.ndarray]:
         if self.img is None or self.boxes is None:

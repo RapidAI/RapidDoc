@@ -9,7 +9,8 @@ from ...inference_engine.base import InferSession
 from ...utils.typings import RapidLayoutOutput, PP_DOCLAYOUT_PLUS_L_layout_merge_bboxes_mode, PP_DOCLAYOUTV2_layout_merge_bboxes_mode
 from .post_process import PPPostProcess
 from .pre_process import PPPreProcess
-from .v4 import decode_v4, page_quarter_turns
+from .rectify import EXCLUDED_MODERATION_LABELS, plan_page_correction, rectify_page_image
+from .v4 import decode_v4, decode_v4_projected, page_quarter_turns
 from ...utils.typings import ModelType
 
 class PPDocLayoutModelHandler(BaseModelHandler):
@@ -72,10 +73,61 @@ class PPDocLayoutModelHandler(BaseModelHandler):
                 self.pp_postprocess.conf_thres, self.layout_shape_mode,
             )
             if orient_pages is not None:
-                turns = [
-                    (i, k) for i, enabled in enumerate(orient_pages)
-                    if enabled and (k := page_quarter_turns(batch_preds[5][i]))
-                ]
+                labels = self.pp_postprocess.labels
+                excluded_ids = [idx for idx, name in enumerate(labels) if name in EXCLUDED_MODERATION_LABELS]
+                rows, counts = batch_preds[0], batch_preds[1]
+                row_offsets = np.cumsum([0, *[int(c) for c in counts]])
+                turns = []
+                for i, enabled in enumerate(orient_pages):
+                    if not enabled:
+                        continue
+                    correction = plan_page_correction(ori_img_list[i].shape, batch_preds[5][i])
+                    if correction is None:
+                        continue
+                    if correction.homography is not None:
+                        page_rows = rows[row_offsets[i]:row_offsets[i + 1]]
+                        threshold = self.pp_postprocess.conf_thres
+                        valid_rows = [
+                            row for row in page_rows
+                            if np.isfinite(row).all() and 0 <= row[0] < len(labels) and row[0] == np.floor(row[0])
+                            and row[1] > (threshold.get(int(row[0]), 0.5) if isinstance(threshold, dict) else threshold)
+                        ]
+                        raw_quads = (
+                            np.asarray([r[2:] for r in valid_rows], dtype=np.float64).reshape(-1, 4, 2)
+                            if valid_rows else None
+                        )
+                        raw_labels = (
+                            np.asarray([int(r[0]) for r in valid_rows], dtype=np.int64)
+                            if valid_rows else None
+                        )
+                        rectified = rectify_page_image(
+                            ori_img_list[i],
+                            correction,
+                            quads=raw_quads,
+                            labels=raw_labels,
+                            excluded_label_ids=excluded_ids,
+                        )
+                        if rectified is not None and rectified.correction.homography is not None:
+                            projected = decode_v4_projected(
+                                batch_preds,
+                                i,
+                                rectified.np_image,
+                                rectified.matrix,
+                                labels,
+                                self.pp_postprocess.conf_thres,
+                                self.layout_shape_mode,
+                            )
+                            if projected.boxes:
+                                projected.rectify_matrix = rectified.matrix
+                                projected.rectify_scale_ratio = rectified.scale_ratio
+                                projected.quarter_turns = rectified.correction.rot90_k
+                                outputs[i] = projected
+                                continue
+                        fallback_k = rectified.correction.rot90_k if rectified is not None else correction.rot90_k
+                        if fallback_k:
+                            turns.append((i, fallback_k))
+                    elif correction.rot90_k:
+                        turns.append((i, correction.rot90_k))
                 if turns:
                     rotated = [np.ascontiguousarray(np.rot90(ori_img_list[i], k)) for i, k in turns]
                     corrected = decode_v4(

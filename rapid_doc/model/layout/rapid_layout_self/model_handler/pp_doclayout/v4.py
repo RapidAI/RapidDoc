@@ -272,3 +272,21 @@ def decode_v4(outputs, images, labels, threshold, shape_mode):
         ))
         start = end
     return results
+
+
+def decode_v4_projected(outputs, page_index, rectified_image, matrix, labels, threshold, shape_mode):
+    """直接将第 page_index 页的 V4 原始四角点投影到矫正画布上解码，无需二次版面推理。"""
+    from .rectify import project_v4_rows
+
+    rows, counts, queries, relative, successor, _ = outputs
+    start = int(sum(counts[:page_index]))
+    count = int(counts[page_index])
+    page_rows = rows[start : start + count]
+    page_queries = queries[page_index, :count]
+    projected_rows, keep = project_v4_rows(page_rows, matrix)
+    if len(projected_rows) == 0:
+        return RapidLayoutOutput(img=rectified_image, boxes=[], class_names=[], scores=[], orders=[])
+    return _decode_page(
+        projected_rows, page_queries[keep], relative[page_index], successor[page_index],
+        rectified_image, labels, threshold, shape_mode,
+    )

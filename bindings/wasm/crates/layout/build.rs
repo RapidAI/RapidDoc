@@ -4,7 +4,7 @@ fn main() {
     let target = env::var("OUT_DIR").unwrap();
     let out = Path::new(&target);
     assembly(out);
-    for f in ["layout/geos.rs", "layout/v4.rs", "runtime/named.rs"] {
+    for f in ["layout/geos.rs", "runtime/named.rs"] {
         println!("cargo:rerun-if-changed={}", base.join(f).display())
     }
     let read = |name: &str| {
@@ -66,13 +66,6 @@ fn main() {
         &init,
     );
     fs::write(out.join("geos.rs"), g).unwrap();
-    // Exclude the native ORT provider comparison hook. Decode stays unchanged.
-    let mut v = read("layout/v4.rs");
-    v.replace_range(
-        v.find("pub(crate) struct Check").unwrap()..v.find("pub(crate) fn decode").unwrap(),
-        "",
-    );
-    fs::write(out.join("v4.rs"), v).unwrap();
     let n = read("runtime/named.rs");
     let start = n.find("pub(crate) enum OutputRef").unwrap();
     fs::write(
@@ -82,9 +75,12 @@ fn main() {
     .unwrap();
     println!(
         "cargo:rustc-link-search=native={}",
-        Path::new(if env::var("PROFILE").unwrap()=="release" {"../../target/geos-release/lib"}else{"../../target/geos/lib"})
-            .canonicalize()
-            .unwrap()
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(if env::var("PROFILE").unwrap() == "release" {
+                "../../target/geos-release/lib"
+            } else {
+                "../../target/geos/lib"
+            })
             .display()
     );
     println!("cargo:rustc-link-lib=static=geos_c");

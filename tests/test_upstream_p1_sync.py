@@ -2,6 +2,14 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from rapid_doc.backend.pipeline.analyze_utils import (
+    _run_ocr_det_batch,
+    _run_ocr_rec_postprocess,
+)
+from rapid_doc.backend.pipeline.page_orientation import (
+    rectified_page,
+    restore_rectified_coordinates,
+)
 from rapid_doc.model.formula.fix_utils import (
     REPEAT_HISTORY,
     has_repeating_tail,
@@ -10,6 +18,16 @@ from rapid_doc.model.formula.fix_utils import (
 from rapid_doc.model.formula.rapid_formula_self.inference_engine.onnxruntime.rapidformula_cuda import (
     _stop,
 )
+from rapid_doc.model.layout.rapid_layout_self.model_handler.pp_doclayout.rectify import (
+    build_page_homography,
+    keystone_deg,
+    plan_page_correction,
+    project_v4_rows,
+    rectify_page_image,
+    split_roll,
+    transform_points_projective,
+)
+from rapid_doc.utils.enum_class import CategoryId
 
 
 # =============================================================================
@@ -63,3 +81,149 @@ def test_p1_1_cuda_stop_checkpoint_via_compact_table():
     assert _stop(history, iteration=1, prev_len=1021, table=table) is True
     # Already past the checkpoint boundary without crossing a new 256 boundary.
     assert _stop(history, iteration=1, prev_len=1025, table=table) is False
+
+
+
+# =============================================================================
+# P1-3: PP-DocLayoutV4 perspective/skew/shear rectification + quad projection
+# =============================================================================
+
+def _rotated_quad(cx: float, cy: float, w: float, h: float, deg: float) -> np.ndarray:
+    rad = np.radians(deg)
+    c, s = np.cos(rad), np.sin(rad)
+    corners = np.array(
+        [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]],
+        dtype=np.float64,
+    )
+    rot = np.array([[c, -s], [s, c]], dtype=np.float64)
+    return corners @ rot.T + np.array([cx, cy])
+
+
+def test_p1_3_plan_correction_aligned_veto_and_quarter_fallback():
+    assert split_roll(92.5) == (1, 2.5)
+    assert split_roll(-88.0) == (3, 2.0)
+    assert keystone_deg((1000, 1000), 0.2, 0.0) > 5.0
+
+    img = np.full((500, 400, 3), 240, dtype=np.uint8)
+    aligned_quads = np.stack(
+        [
+            _rotated_quad(200, 100, 240, 50, 0.0),
+            _rotated_quad(200, 250, 240, 50, 0.0),
+            _rotated_quad(200, 400, 240, 50, 0.0),
+        ]
+    )
+    labels = np.array([2, 2, 2], dtype=np.int64)
+
+    # Aligned page vetoes spurious 6° roll during rectification.
+    plan_skew = plan_page_correction((500, 400), [6.0, 0.96, 0.0, 0.0, 0.0])
+    assert plan_skew is not None and plan_skew.homography is not None and plan_skew.rot90_k == 0
+    assert rectify_page_image(img, plan_skew, aligned_quads, labels=labels) is None
+
+    # Aligned page with 95° roll falls back to lossless rot90 (homography vetoed, rot90_k=3 kept).
+    plan_quarter = plan_page_correction((500, 400), [95.0, 0.96, 0.0, 0.0, 0.0])
+    assert plan_quarter is not None and plan_quarter.rot90_k == 3
+    rect_q = rectify_page_image(img, plan_quarter, aligned_quads, labels=labels)
+    assert rect_q is not None
+    assert rect_q.correction.homography is None
+    assert rect_q.correction.rot90_k == 3
+    assert rect_q.np_image.shape[:2] == (400, 500)
+
+    # Low confidence is always skipped.
+    assert plan_page_correction((500, 400), [12.0, 0.5, 0.0, 0.0, 0.0]) is None
+    assert build_page_homography((500, 400), [0.0, 0.99, 0.0, 0.0, 0.0]) is None
+
+
+def test_p1_3_rectify_project_and_restore_roundtrip():
+    img = np.full((500, 400, 3), 240, dtype=np.uint8)
+    skewed_quads = np.stack(
+        [
+            _rotated_quad(200, 125, 220, 50, -8.0),
+            _rotated_quad(200, 250, 220, 50, -8.0),
+            _rotated_quad(200, 375, 220, 50, -8.0),
+        ]
+    )
+    labels = np.array([2, 2, 2], dtype=np.int64)
+
+    plan = plan_page_correction(img.shape, [8.0, 0.97, 0.0, 0.0, 0.0])
+    assert plan is not None and plan.homography is not None
+    rect = rectify_page_image(img, plan, skewed_quads, labels=labels)
+    assert rect is not None
+    assert rect.original_size == (400, 500)
+    assert rect.np_image.ndim == 3 and rect.np_image.shape[2] == 3
+
+    # Project synthetic V4 (N, 10) rows directly through rect.matrix (zero 2nd forward pass).
+    q = skewed_quads[1]
+    rows = np.array([[2.0, 0.95, *q.reshape(-1)]], dtype=np.float32)
+    projected_rows, keep = project_v4_rows(rows, rect.matrix)
+    assert keep.tolist() == [True]
+    assert projected_rows.shape == rows.shape
+    proj_quad = projected_rows[0, 2:10].reshape(4, 2)
+    expected_quad, valid = transform_points_projective(q, rect.matrix)
+    assert valid.all()
+    assert np.allclose(proj_quad, expected_quad, atol=1e-3)
+
+    # Restore rectified logical coordinates back to original page logical coordinates.
+    orig_scale = 2.0
+    orig_size = (200, 250)
+    pil_orig = Image.fromarray(img)
+    rect_info = {
+        "img": rect.np_image,
+        "matrix": rect.matrix,
+        "scale_ratio": rect.scale_ratio,
+    }
+    rect_pil, rect_page_dict, rect_scale = rectified_page(
+        pil_orig, {"size": list(orig_size), "ori_image_list": ["dummy"]}, rect_info, orig_scale
+    )
+    try:
+        assert rect_page_dict["ori_image_list"] == []
+        orig_pt = np.array([[100.0, 125.0]], dtype=np.float64)
+        rect_px, valid_pt = transform_points_projective(orig_pt * orig_scale, rect.matrix)
+        assert valid_pt.all()
+        rect_pt = [float(rect_px[0, 0] / rect_scale), float(rect_px[0, 1] / rect_scale)]
+        page_info = {
+            "page_size": rect_page_dict["size"],
+            "para_blocks": [
+                {
+                    "lines": [
+                        {
+                            "bbox": [rect_pt[0] - 4, rect_pt[1] - 3, rect_pt[0] + 4, rect_pt[1] + 3],
+                            "bbox_fs": [rect_pt[0] - 4, rect_pt[1] - 3, rect_pt[0] + 4, rect_pt[1] + 3],
+                            "polygon_points": [rect_pt],
+                        }
+                    ]
+                }
+            ],
+        }
+        restore_rectified_coordinates(page_info, orig_size, rect.matrix, orig_scale, rect_scale)
+        assert page_info["page_size"] == list(orig_size)
+        restored_pt = page_info["para_blocks"][0]["lines"][0]["polygon_points"][0]
+        assert abs(restored_pt[0] - orig_pt[0, 0]) < 1e-3
+        assert abs(restored_pt[1] - orig_pt[0, 1]) < 1e-3
+    finally:
+        rect_pil.close()
+        pil_orig.close()
+
+
+def test_p1_3_page_rectification_default_on_and_opt_out(monkeypatch):
+    from rapid_doc.backend.pipeline.batch_analyze import BatchAnalyze
+
+    monkeypatch.delenv("RAPIDDOC_PAGE_RECTIFICATION", raising=False)
+    monkeypatch.delenv("USE_DOC_ORIENTATION_CLASSIFY", raising=False)
+
+    # Default: V4 page_rectification is ON, legacy external orientation classifier stays OFF.
+    default_ba = BatchAnalyze(None, 1, True, True)
+    assert default_ba.page_rectification is True
+    assert default_ba.use_doc_orientation_classify is False
+
+    # Explicit layout_config["page_rectification"] = False disables it.
+    disabled_ba = BatchAnalyze(None, 1, True, True, layout_config={"page_rectification": False})
+    assert disabled_ba.page_rectification is False
+
+    # Env var RAPIDDOC_PAGE_RECTIFICATION=false disables it when layout_config omits the key.
+    monkeypatch.setenv("RAPIDDOC_PAGE_RECTIFICATION", "false")
+    env_off_ba = BatchAnalyze(None, 1, True, True)
+    assert env_off_ba.page_rectification is False
+
+    # Explicit layout_config overrides env var.
+    override_ba = BatchAnalyze(None, 1, True, True, layout_config={"page_rectification": True})
+    assert override_ba.page_rectification is True

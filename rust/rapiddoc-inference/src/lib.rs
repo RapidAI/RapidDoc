@@ -47,8 +47,11 @@ pub mod layout_geos;
 pub mod layout_polygons;
 #[path = "layout/post.rs"]
 pub mod layout_post;
+#[path = "layout/rectify.rs"]
+pub mod layout_rectify;
 #[path = "layout/v4.rs"]
 mod layout_v4;
+pub use layout_v4::LayoutV4Rectification;
 pub mod magika;
 pub mod model_store;
 #[path = "runtime/named.rs"]
@@ -341,6 +344,44 @@ impl Model {
         };
         self.run_named_checked(inputs, Some(check), |outputs| {
             layout_v4::decode(outputs, &labels, width, height, threshold, mode, geos)
+        })
+    }
+
+    /// 运行 PP-DocLayoutV4，按需执行整页透视/倾斜/剪切矫正并直接投影四角点，无需二次版面推理。
+    #[allow(clippy::too_many_arguments)]
+    pub fn layout_v4_rgb_with_rectification(
+        &mut self,
+        rgb: &[u8],
+        width: usize,
+        height: usize,
+        threshold: f32,
+        mode: &str,
+        geos: Option<&Path>,
+        allow_rectify: bool,
+    ) -> Result<(Vec<serde_json::Value>, LayoutV4Rectification), Error> {
+        let dictionary = self.character_dictionary()?;
+        let labels: Vec<_> = dictionary.lines().collect();
+        let inputs = self.layout_inputs_rgb(rgb, width, height)?;
+        let check = layout_v4::Check {
+            labels: &labels,
+            width,
+            height,
+            threshold,
+            mode,
+            geos,
+        };
+        self.run_named_checked(inputs, Some(check), |outputs| {
+            layout_v4::decode_with_rectification(
+                outputs,
+                Some(rgb),
+                &labels,
+                width,
+                height,
+                threshold,
+                mode,
+                geos,
+                allow_rectify,
+            )
         })
     }
 

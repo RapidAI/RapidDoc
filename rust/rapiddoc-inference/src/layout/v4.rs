@@ -1,7 +1,20 @@
-use crate::{error, layout_geos::Context, named::OutputRef};
+use crate::{error, layout_geos::Context, layout_rectify, named::OutputRef};
 use rapiddoc_core::{Error, ErrorCode};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
+
+pub enum LayoutV4Rectification {
+    None,
+    QuarterTurns(u8),
+    Homography {
+        rgb: Vec<u8>,
+        width: usize,
+        height: usize,
+        matrix: layout_rectify::Mat3,
+        scale_ratio: f64,
+        rot90_k: u8,
+    },
+}
 
 // PaddleX S2R uses direct-successor edges and relative-order votes.
 fn find_cycle(
@@ -245,6 +258,7 @@ fn has_two_column_children(
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) struct Check<'a> {
     pub labels: &'a [&'a str],
     pub width: usize,
@@ -254,6 +268,7 @@ pub(crate) struct Check<'a> {
     pub geos: Option<&'a Path>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Check<'_> {
     pub fn compare(
         &self,
@@ -286,6 +301,7 @@ impl Check<'_> {
     }
 }
 
+#[cfg(any(test, not(target_arch = "wasm32")))]
 fn same_region(a: &Value, b: &Value) -> bool {
     fn close(a: &Value, b: &Value, tol: f64) -> bool {
         match (a, b) {
@@ -303,80 +319,22 @@ fn same_region(a: &Value, b: &Value) -> bool {
         && close(&a["polygon_points"], &b["polygon_points"], 0.1)
 }
 
-pub(crate) fn decode(
-    outputs: BTreeMap<String, OutputRef<'_>>,
+fn finalize_candidates(
+    candidates: &[Candidate],
+    queries: &[usize],
+    relative: &[f32],
+    successor: &[f32],
+    query_stride: usize,
     labels: &[&str],
     width: usize,
     height: usize,
-    threshold: f32,
     mode: &str,
     geos: Option<&Path>,
-) -> Result<(Vec<Value>, u8), Error> {
-    let bad_outputs = || error(ErrorCode::InvalidInput, "Invalid PP-DocLayoutV4 outputs");
-    let Some(OutputRef::Float32 {
-        shape: [row_count, 10],
-        values: rows,
-    }) = outputs.get("fetch_name_0")
-    else {
-        return Err(bad_outputs());
-    };
-    let Some(OutputRef::Int32 {
-        shape: [1],
-        values: [count],
-    }) = outputs.get("fetch_name_1")
-    else {
-        return Err(bad_outputs());
-    };
-    let Some(OutputRef::Int64 {
-        shape: [1, query_count],
-        values: queries,
-    }) = outputs.get("fetch_name_2")
-    else {
-        return Err(bad_outputs());
-    };
-    let matrix = |name| match outputs.get(name) {
-        Some(OutputRef::Float32 { shape, values }) if *shape == [1, *query_count, *query_count] => {
-            Ok(*values)
-        }
-        _ => Err(bad_outputs()),
-    };
-    let relative = matrix("fetch_name_3")?;
-    let successor = matrix("fetch_name_4")?;
-    let Some(OutputRef::Float32 {
-        shape: [1, 5],
-        values: [roll, confidence, ..],
-    }) = outputs.get("fetch_name_5")
-    else {
-        return Err(bad_outputs());
-    };
-    let turns = page_quarter_turns(*roll, *confidence);
-    if *count < 0
-        || i64::from(*count) != *row_count
-        || *row_count > *query_count
-        || !(1..=300).contains(query_count)
-        || queries
-            .iter()
-            .take(*count as usize)
-            .any(|&q| !(0..*query_count).contains(&q))
-        || !threshold.is_finite()
-        || !(0. ..=1.).contains(&threshold)
-    {
-        return Err(bad_outputs());
-    }
-    let (candidates, queries): (Vec<_>, Vec<_>) = rows
-        .as_chunks::<10>()
-        .0
-        .iter()
-        .take(*count as usize)
-        .zip(*queries)
-        .filter_map(|(row, &query)| {
-            Candidate::parse(row, labels.len(), threshold).map(|row| (row, query as usize))
-        })
-        .collect();
+) -> Result<Vec<Value>, Error> {
     if candidates.is_empty() {
-        return Ok((Vec::new(), turns));
+        return Ok(Vec::new());
     }
-    let ranks = reading_order(&queries, relative, successor, *query_count as usize);
+    let ranks = reading_order(queries, relative, successor, query_stride);
     let geometry = Context::load(geos.ok_or_else(|| {
         error(
             ErrorCode::RuntimeUnavailable,
@@ -495,7 +453,209 @@ pub(crate) fn decode(
             }));
         }
     }
+    Ok(regions)
+}
+
+pub(crate) fn decode(
+    outputs: BTreeMap<String, OutputRef<'_>>,
+    labels: &[&str],
+    width: usize,
+    height: usize,
+    threshold: f32,
+    mode: &str,
+    geos: Option<&Path>,
+) -> Result<(Vec<Value>, u8), Error> {
+    let (regions, rect) = decode_with_rectification(
+        outputs, None, labels, width, height, threshold, mode, geos, false,
+    )?;
+    let turns = match rect {
+        LayoutV4Rectification::QuarterTurns(k) => k,
+        LayoutV4Rectification::Homography { rot90_k, .. } => rot90_k,
+        LayoutV4Rectification::None => 0,
+    };
     Ok((regions, turns))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn decode_with_rectification(
+    outputs: BTreeMap<String, OutputRef<'_>>,
+    rgb: Option<&[u8]>,
+    labels: &[&str],
+    width: usize,
+    height: usize,
+    threshold: f32,
+    mode: &str,
+    geos: Option<&Path>,
+    allow_rectify: bool,
+) -> Result<(Vec<Value>, LayoutV4Rectification), Error> {
+    let bad_outputs = || error(ErrorCode::InvalidInput, "Invalid PP-DocLayoutV4 outputs");
+    let Some(OutputRef::Float32 {
+        shape: [row_count, 10],
+        values: rows,
+    }) = outputs.get("fetch_name_0")
+    else {
+        return Err(bad_outputs());
+    };
+    let Some(OutputRef::Int32 {
+        shape: [1],
+        values: [count],
+    }) = outputs.get("fetch_name_1")
+    else {
+        return Err(bad_outputs());
+    };
+    let Some(OutputRef::Int64 {
+        shape: [1, query_count],
+        values: queries,
+    }) = outputs.get("fetch_name_2")
+    else {
+        return Err(bad_outputs());
+    };
+    let matrix = |name| match outputs.get(name) {
+        Some(OutputRef::Float32 { shape, values }) if *shape == [1, *query_count, *query_count] => {
+            Ok(*values)
+        }
+        _ => Err(bad_outputs()),
+    };
+    let relative = matrix("fetch_name_3")?;
+    let successor = matrix("fetch_name_4")?;
+    let Some(OutputRef::Float32 {
+        shape: [1, 5],
+        values: warp,
+    }) = outputs.get("fetch_name_5")
+    else {
+        return Err(bad_outputs());
+    };
+    let turns = page_quarter_turns(warp[0], warp[1]);
+    if *count < 0
+        || i64::from(*count) != *row_count
+        || *row_count > *query_count
+        || !(1..=300).contains(query_count)
+        || queries
+            .iter()
+            .take(*count as usize)
+            .any(|&q| !(0..*query_count).contains(&q))
+        || !threshold.is_finite()
+        || !(0. ..=1.).contains(&threshold)
+    {
+        return Err(bad_outputs());
+    }
+    let (candidates, queries): (Vec<_>, Vec<_>) = rows
+        .as_chunks::<10>()
+        .0
+        .iter()
+        .take(*count as usize)
+        .zip(*queries)
+        .filter_map(|(row, &query)| {
+            Candidate::parse(row, labels.len(), threshold).map(|row| (row, query as usize))
+        })
+        .collect();
+    if allow_rectify {
+        if let (Some(src_rgb), Some(correction)) = (
+            rgb,
+            layout_rectify::plan_page_correction(width, height, warp),
+        ) {
+            if correction.homography.is_some() {
+                let raw_quads: Vec<_> = candidates.iter().map(|c| c.quad).collect();
+                let raw_labels: Vec<&str> = candidates.iter().map(|c| labels[c.class]).collect();
+                if let Some(rectified) = layout_rectify::rectify_rgb_image(
+                    src_rgb,
+                    width,
+                    height,
+                    correction.clone(),
+                    &raw_quads,
+                    &raw_labels,
+                ) {
+                    let mut proj_candidates = Vec::with_capacity(candidates.len());
+                    let mut proj_queries = Vec::with_capacity(queries.len());
+                    for (cand, &q) in candidates.iter().zip(&queries) {
+                        if let Some(quad) =
+                            layout_rectify::transform_quad_projective(cand.quad, rectified.matrix)
+                        {
+                            let bounds = [
+                                quad.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min),
+                                quad.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min),
+                                quad.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max),
+                                quad.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max),
+                            ];
+                            proj_candidates.push(Candidate {
+                                class: cand.class,
+                                score: cand.score,
+                                quad,
+                                bounds,
+                            });
+                            proj_queries.push(q);
+                        }
+                    }
+                    let regions = finalize_candidates(
+                        &proj_candidates,
+                        &proj_queries,
+                        relative,
+                        successor,
+                        *query_count as usize,
+                        labels,
+                        rectified.width,
+                        rectified.height,
+                        mode,
+                        geos,
+                    )?;
+                    if !regions.is_empty() {
+                        return Ok((
+                            regions,
+                            LayoutV4Rectification::Homography {
+                                rgb: rectified.rgb,
+                                width: rectified.width,
+                                height: rectified.height,
+                                matrix: rectified.matrix,
+                                scale_ratio: rectified.scale_ratio,
+                                rot90_k: rectified.correction.rot90_k,
+                            },
+                        ));
+                    }
+                }
+                let fallback_k = correction.rot90_k;
+                let regions = finalize_candidates(
+                    &candidates,
+                    &queries,
+                    relative,
+                    successor,
+                    *query_count as usize,
+                    labels,
+                    width,
+                    height,
+                    mode,
+                    geos,
+                )?;
+                return Ok((
+                    regions,
+                    if fallback_k != 0 {
+                        LayoutV4Rectification::QuarterTurns(fallback_k)
+                    } else {
+                        LayoutV4Rectification::None
+                    },
+                ));
+            }
+        }
+    }
+    let regions = finalize_candidates(
+        &candidates,
+        &queries,
+        relative,
+        successor,
+        *query_count as usize,
+        labels,
+        width,
+        height,
+        mode,
+        geos,
+    )?;
+    Ok((
+        regions,
+        if turns != 0 {
+            LayoutV4Rectification::QuarterTurns(turns)
+        } else {
+            LayoutV4Rectification::None
+        },
+    ))
 }
 
 fn page_quarter_turns(roll: f32, confidence: f32) -> u8 {

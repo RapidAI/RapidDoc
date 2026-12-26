@@ -30,7 +30,7 @@ def document(monkeypatch, *, empty=False):
         return [[region(CategoryId.TableBody, "table", 30, 0),
                  region(CategoryId.InterlineEquation_YOLO, "display_formula", 160, 1)]]
 
-    layout = SimpleNamespace(model_type=ModelType.PP_DOCLAYOUTV4, batch_predict=predict)
+    layout = SimpleNamespace(model_type=ModelType.PP_DOCLAYOUTV4, docvortex_mode="off", batch_predict=predict)
     model = SimpleNamespace(layout_model=layout, device="cpu", ocr_model=None)
     monkeypatch.setattr(pipeline_analyze.ModelSingleton, "get_model", lambda *a, **kw: model)
     return stream.getvalue()

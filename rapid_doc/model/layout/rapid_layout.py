@@ -179,7 +179,16 @@ class RapidLayoutModel(object):
         orientation = {"orient_pages": orient_pages} if orient_pages is not None else {}
         all_results = self.model(img_contents=images, batch_size=batch_size, tqdm_enable=True, **orientation)
         for img_idx, results in enumerate(all_results):
-            if results.quarter_turns:
+            if results.rectify_matrix is not None:
+                images[img_idx] = results.img
+                page_dicts[img_idx]["_layout_rectify"] = {
+                    "img": results.img,
+                    "matrix": results.rectify_matrix,
+                    "scale_ratio": results.rectify_scale_ratio,
+                }
+                if results.quarter_turns:
+                    page_dicts[img_idx]["rotate_label"] = str(results.quarter_turns * 90)
+            elif results.quarter_turns:
                 # The OCR and assembly stages consume the same upright frame as layout.
                 images[img_idx] = results.img
                 page_dicts[img_idx]["_layout_quarter_turns"] = results.quarter_turns

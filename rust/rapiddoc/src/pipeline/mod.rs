@@ -91,6 +91,7 @@ pub struct Request {
     pub table_formula_enabled: bool,
     pub seal_enabled: bool,
     pub doc_orientation_classify: bool,
+    pub page_rectification: bool,
     pub layout_shape: String,
     pub layout_model_type: String,
     pub rule_table_engine: String,
@@ -120,7 +121,7 @@ pub struct Request {
 }
 impl Request {
     pub(crate) fn uses_layout_orientation(&self) -> bool {
-        self.doc_orientation_classify
+        self.page_rectification
             && self.layout_model_type == "pp_doclayoutv4"
             && self.docvortex_mode == "off"
     }
@@ -146,6 +147,7 @@ impl Default for Request {
             table_formula_enabled: true,
             seal_enabled: true,
             doc_orientation_classify: false,
+            page_rectification: true,
             layout_shape: "auto".into(),
             layout_model_type: "pp_doclayoutv4".into(),
             rule_table_engine: "docvortex".into(),
@@ -762,7 +764,7 @@ impl Engine {
                     None
                 };
                 let layout_rotated = correction.is_some();
-                if let Some((image, turns)) = correction {
+                if let Some((image, restore_spec, turns_label)) = correction {
                     let size = facts["size"]
                         .as_array_mut()
                         .filter(|size| size.len() == 2)
@@ -777,11 +779,21 @@ impl Engine {
                             .ok_or_else(|| error("Invalid layout height"))?
                             as i64,
                     ];
-                    layout_rotations.insert(index, (original_size, turns));
-                    if turns % 2 != 0 {
-                        size.swap(0, 1);
+                    match &restore_spec {
+                        orientation::PageRestore::QuarterTurns(turns) => {
+                            if turns % 2 != 0 {
+                                size.swap(0, 1);
+                            }
+                        }
+                        orientation::PageRestore::Homography { rect_scale, .. } => {
+                            size[0] = json!((f64::from(image.width) / *rect_scale).round() as i64);
+                            size[1] = json!((f64::from(image.height) / *rect_scale).round() as i64);
+                        }
                     }
-                    facts["rotate_label"] = json!((u16::from(turns) * 90).to_string());
+                    layout_rotations.insert(index, (original_size, restore_spec));
+                    if turns_label != 0 {
+                        facts["rotate_label"] = json!((u16::from(turns_label) * 90).to_string());
+                    }
                     rendered = image;
                 }
                 timings.phase(
@@ -1310,8 +1322,8 @@ impl Engine {
             all_pages.extend(batch);
         }
         let mut pages = crate::document_output::merge_range(all_pages, range.clone(), r.window)?;
-        for (index, (size, turns)) in layout_rotations {
-            orientation::restore_page(&mut pages[index - range.start], size, turns);
+        for (index, (size, restore_spec)) in layout_rotations {
+            orientation::restore_page_with(&mut pages[index - range.start], size, &restore_spec);
         }
         let initialized = self.models.initialization_time() - initialization_base
             + timings.duration("model_initialization");
@@ -1355,7 +1367,7 @@ impl Engine {
         native_text: bool,
         r: &Request,
         resolve: &mut Resolver<'_>,
-        correction: &mut Option<(rapiddoc_pdf::render::RenderedPage, u8)>,
+        correction: &mut Option<(rapiddoc_pdf::render::RenderedPage, orientation::PageRestore, u8)>,
     ) -> Result<(Value, Option<Value>), Error> {
         let mut ignored = r.markdown_ignore_labels.clone();
         if ignored.is_none() && r.docvortex_mode != "off" {
@@ -1376,32 +1388,66 @@ impl Engine {
         let mut model_layout = |engine: &mut Self, filter| -> Result<Value, Error> {
             let regions = engine.models.with_lazy("layout_model", resolve, |m| {
                 if r.layout_model_type == "pp_doclayoutv4" {
-                    let (regions, turns) = m.layout_v4_rgb_with_orientation(
+                    let can_orient = r.uses_layout_orientation()
+                        && !native_text
+                        && r.use_det_mode != "txt"
+                        && facts["chars"].as_array().is_some_and(Vec::is_empty);
+                    let (regions, rect) = m.layout_v4_rgb_with_rectification(
                         pixels,
                         image.width as usize,
                         image.height as usize,
                         r.threshold,
                         &r.layout_shape,
                         r.geos_library.as_deref(),
+                        can_orient,
                     )?;
-                    if turns != 0
-                        && r.uses_layout_orientation()
-                        && !native_text
-                        && r.use_det_mode != "txt"
-                        && facts["chars"].as_array().is_some_and(Vec::is_empty)
-                    {
-                        let (upright, pixels) = orientation::rotate_quarters(image, pixels, turns)?;
-                        let (corrected, _) = m.layout_v4_rgb_with_orientation(
-                            pixels.as_raw(),
-                            upright.width as usize,
-                            upright.height as usize,
-                            r.threshold,
-                            &r.layout_shape,
-                            r.geos_library.as_deref(),
-                        )?;
-                        if !corrected.is_empty() {
-                            *correction = Some((upright, turns));
-                            return Ok(corrected);
+                    if can_orient {
+                        match rect {
+                            rapiddoc_inference::LayoutV4Rectification::Homography {
+                                rgb,
+                                width: rw,
+                                height: rh,
+                                matrix,
+                                scale_ratio,
+                                rot90_k,
+                            } => {
+                                let rect_scale = image.scale * scale_ratio;
+                                let rect_page =
+                                    orientation::encode_rectified_page(&rgb, rw, rh, rect_scale)?;
+                                *correction = Some((
+                                    rect_page,
+                                    orientation::PageRestore::Homography {
+                                        matrix,
+                                        orig_scale: image.scale,
+                                        rect_scale,
+                                    },
+                                    rot90_k,
+                                ));
+                                return Ok(regions);
+                            }
+                            rapiddoc_inference::LayoutV4Rectification::QuarterTurns(turns)
+                                if turns != 0 =>
+                            {
+                                let (upright, pixels) =
+                                    orientation::rotate_quarters(image, pixels, turns)?;
+                                let (corrected, _) = m.layout_v4_rgb_with_orientation(
+                                    pixels.as_raw(),
+                                    upright.width as usize,
+                                    upright.height as usize,
+                                    r.threshold,
+                                    &r.layout_shape,
+                                    r.geos_library.as_deref(),
+                                )?;
+                                if !corrected.is_empty() {
+                                    *correction = Some((
+                                        upright,
+                                        orientation::PageRestore::QuarterTurns(turns),
+                                        turns,
+                                    ));
+                                    return Ok(corrected);
+                                }
+                            }
+                            _ => {}
                         }
                     }
                     Ok(regions)

@@ -14,9 +14,10 @@ mod layout_geos {
 mod named {
     include!(concat!(env!("OUT_DIR"), "/named.rs"));
 }
-mod v4 {
-    include!(concat!(env!("OUT_DIR"), "/v4.rs"));
-}
+#[path = "../../../../../rust/rapiddoc-inference/src/layout/rectify.rs"]
+mod layout_rectify;
+#[path = "../../../../../rust/rapiddoc-inference/src/layout/v4.rs"]
+mod v4;
 fn error(code: ErrorCode, value: impl std::fmt::Display) -> Error {
     Error {
         code,

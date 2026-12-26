@@ -109,6 +109,14 @@ class BatchAnalyze:
         self.layout_base_batch_size = self.layout_config.get("batch_num", 1)
         self.use_doc_orientation_classify = (str(os.getenv("USE_DOC_ORIENTATION_CLASSIFY", "false"))
                                              .strip().lower() in ("true", "1", "yes", "on"))
+        if "page_rectification" in self.layout_config:
+            self.page_rectification = bool(self.layout_config["page_rectification"])
+        else:
+            env_rectify = os.getenv("RAPIDDOC_PAGE_RECTIFICATION")
+            if env_rectify is not None and env_rectify.strip() != "":
+                self.page_rectification = env_rectify.strip().lower() in ("true", "1", "yes", "on")
+            else:
+                self.page_rectification = True
         # 公式配置
         self.formula_level = self.formula_config.get("formula_level", 0)
         self.formula_base_batch_size = self.formula_config.get("batch_num", 1)
@@ -160,7 +168,7 @@ class BatchAnalyze:
         # 图片方向矫正
         img_ori_orientation_list = []
         orient_pages = None
-        if (self.use_doc_orientation_classify
+        if (self.page_rectification
                 and self.model.layout_model.model_type == ModelType.PP_DOCLAYOUTV4
                 and self.model.layout_model.docvortex_mode == "off"):
             orient_pages = [
