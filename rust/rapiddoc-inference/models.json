@@ -50,7 +50,7 @@
     "rapid_formula_pdf": {
       "filename": "rapid_formula_pdf.onnx",
       "url": "https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/formula/RapidFormula-PDF/rapid_formula_pdf.onnx",
-      "sha256": "3577235461974dc34ea0105c90cf288202b47f51aeff87fd6c1e81481fbf08a4"
+      "sha256": "34540a45b8dcf2855f68ce2244f4c86fe273bca1299e20f800be251d10a2f301"
     },
     "pp_formulanet_plus_m": {
       "filename": "pp_formulanet_plus_m.onnx",

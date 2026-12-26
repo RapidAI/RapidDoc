@@ -49,6 +49,24 @@ await withSite(async (page) => {
           pageIndex: 1,
           bboxes: [[360.0, 385.0, 560.0, 420.0]],
         },
+        {
+          name: "legacy_operator",
+          url: "/demo1.pdf",
+          pageIndex: 3,
+          bboxes: [[282.96, 279.36, 398.88, 310.32]],
+        },
+        {
+          name: "glyph_conflict",
+          url: "/demo1.pdf",
+          pageIndex: 2,
+          bboxes: [[434.16, 497.52, 453.24, 510.12]],
+        },
+        {
+          name: "split_superscript",
+          url: "/demo2.pdf",
+          pageIndex: 2,
+          bboxes: [[340.2, 134.28, 533.52, 162.36]],
+        },
       ];
 
       const preds = [];
@@ -92,6 +110,13 @@ await withSite(async (page) => {
       `WASM_PARITY|${p.name}|nodes=${p.nodes}|ok=${p.ok}|min=${p.min_conf.toFixed(4)}|ms=${p.ms}|latex=${p.latex}`,
     );
     assert.equal(p.born_digital, true, p.name);
+    if (p.name === "legacy_operator#0") assert.match(p.latex, /i - 1/);
+    if (p.name === "glyph_conflict#0" || p.name === "split_superscript#0") {
+      assert.equal(p.ok, false);
+      assert.equal(p.latex, "");
+      assert.equal(p.reason, p.name === "glyph_conflict#0" ? "glyph_conflict" : "operator_script");
+      continue;
+    }
     assert.equal(p.ok, true, `${p.name} failed: ${JSON.stringify(p)}`);
   }
 
@@ -102,7 +127,7 @@ await withSite(async (page) => {
   );
   assert.equal(
     results.preds[1].latex,
-    String.raw`\frac{1}{\sqrt{2 \pi}} \int_{\mathbf{R}} e^{- \frac{x^{2}}{2}} = 1 \text{。}`,
+    String.raw`\frac{1}{\sqrt{2 \pi}} \int\limits_{\mathbf{R}} e^{- \frac{x^{2}}{2}} = 1 \text{。}`,
   );
   assert.equal(
     results.preds[2].latex,

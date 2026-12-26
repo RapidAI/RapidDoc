@@ -637,6 +637,10 @@ def _process_single_table(
     # 获取表格文本框
     bgr_image = None
     probe = table_res_dict.pop('_formula_direction_probe', None)
+    # A failed PDF formula or an expanded retry can change the text visible to detection.
+    probe_boxes = table_res_dict.pop('_formula_probe_boxes', None)
+    if probe_boxes is not None and probe_boxes != [hint['bbox'] for hint in adjusted_mfdetrec_res or ()]:
+        probe = None
     if probe is None:
         bgr_image = cv2.cvtColor(table_res_dict["table_img"], cv2.COLOR_RGB2BGR)
         probe = _probe_table_direction(

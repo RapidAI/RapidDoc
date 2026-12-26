@@ -572,6 +572,9 @@ fn rapid_formula_pdf_real_pdfs_parity() {
                 [360.0, 385.0, 560.0, 420.0],
             ],
         ),
+        ("demo/pdfs/demo1.pdf", 3, &[[282.96, 279.36, 398.88, 310.32]]),
+        ("demo/pdfs/demo1.pdf", 2, &[[434.16, 497.52, 453.24, 510.12]]),
+        ("demo/pdfs/demo2.pdf", 2, &[[340.2, 134.28, 533.52, 162.36]]),
     ];
 
     for &(rel_path, page_idx, bboxes) in cases {
@@ -614,7 +617,20 @@ fn rapid_formula_pdf_real_pdfs_parity() {
                 "RUST_PARITY|{}|p{}|r{}|nodes={}|ok={}|min={:.4}|latex={}",
                 rel_path, page_idx, i, nodes.len(), pred.ok, pred.min_conf, pred.latex
             );
-            assert!(pred.ok, "{rel_path} p{page_idx} r{i} failed: {:?}", pred);
+            let rejection = match (rel_path, page_idx) {
+                ("demo/pdfs/demo1.pdf", 2) if bboxes[0][0] > 400.0 => Some("glyph_conflict"),
+                ("demo/pdfs/demo2.pdf", 2) => Some("operator_script"),
+                _ => None,
+            };
+            if let Some(reason) = rejection {
+                assert!(!pred.ok && pred.latex.is_empty());
+                assert_eq!(pred.reason, reason);
+            } else {
+                assert!(pred.ok, "{rel_path} p{page_idx} r{i} failed: {:?}", pred);
+                if rel_path == "demo/pdfs/demo1.pdf" && page_idx == 3 {
+                    assert!(pred.latex.contains("i - 1"));
+                }
+            }
         }
     }
 }

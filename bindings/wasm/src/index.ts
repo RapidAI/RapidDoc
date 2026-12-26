@@ -179,7 +179,7 @@ export async function* parsePdfPages(
     regions?: {
       table?: boolean;
       formula?: boolean;
-      /** Born-digital PDF formula fast-path (default true when formula is enabled). */
+      /** Try PDF glyphs for inline and display formulas, with visual fallback for risky results. */
       formulaPdfFastpath?: boolean;
       /** Pure RapidFormula-PDF mode without loading the visual fallback model. */
       formulaPdfOnly?: boolean;
@@ -219,6 +219,8 @@ export type TableToken = { bbox: [number, number, number, number]; text: string 
 export type PdfFormulaInput = {
   nodes: unknown[];
   bmps: Uint8Array;
+  /** Retain usable output when no visual fallback is available. */
+  pdfOnly?: boolean;
 };
 export type PdfFormulaResult = {
   latex: string;
@@ -234,6 +236,18 @@ export type ImageResults = {
   formula: string[];
   formula_pdf: PdfFormulaResult;
 };
+type ImageOptions = {
+  signal?: AbortSignal;
+  modelBaseUrl?: string;
+  onProgress?: Report;
+  tableTokens?: TableToken[];
+  pdfFormula?: PdfFormulaInput;
+};
+type ImageArgs<T extends keyof ImageResults, Extra = unknown> =
+  "formula_pdf" extends T
+    ? [options: ImageOptions & Extra & { pdfFormula: PdfFormulaInput }]
+    : [options?: ImageOptions & Extra];
+
 /** Reuse one model for consecutive crops. Dispose when the document finishes. */
 export function createImageAnalyzer(config: { webgpu?: string } = {}) {
   let idle: Worker | undefined;
@@ -247,16 +261,15 @@ export function createImageAnalyzer(config: { webgpu?: string } = {}) {
   async function analyzeImage<T extends keyof ImageResults>(
     input: File | Uint8Array,
     task: T,
-    options: {
-      signal?: AbortSignal;
-      modelBaseUrl?: string;
-      onProgress?: Report;
-      tableTokens?: TableToken[];
-      pdfFormula?: PdfFormulaInput;
-    } = {},
+    ...args: ImageArgs<T>
   ): Promise<ImageResults[T]> {
-    const { signal, onProgress } = options;
+    const options: ImageOptions = args[0] ?? {};
+    const { signal, onProgress, pdfFormula } = options;
     signal?.throwIfAborted();
+    if (task === "formula_pdf" &&
+        (!Array.isArray(pdfFormula?.nodes) || !(pdfFormula.bmps instanceof Uint8Array))) {
+      throw new TypeError("formula_pdf requires pdfFormula.nodes and pdfFormula.bmps");
+    }
     if ((input instanceof Uint8Array ? input.length : input.size) > 32_000_000)
       throw Object.assign(Error("PNG exceeds input budget"), {
         code: "resource_limit",
@@ -316,17 +329,11 @@ export function createImageAnalyzer(config: { webgpu?: string } = {}) {
 export async function analyzeImage<T extends keyof ImageResults>(
   input: File | Uint8Array,
   task: T,
-  options: {
-    webgpu?: string;
-    signal?: AbortSignal;
-    modelBaseUrl?: string;
-    onProgress?: Report;
-    tableTokens?: TableToken[];
-  } = {},
+  ...args: ImageArgs<T, { webgpu?: string }>
 ): Promise<ImageResults[T]> {
-  const analyzer = createImageAnalyzer({ webgpu: options.webgpu });
+  const analyzer = createImageAnalyzer({ webgpu: args[0]?.webgpu });
   try {
-    return await analyzer.analyzeImage(input, task, options);
+    return await analyzer.analyzeImage(input, task, ...args);
   } finally {
     analyzer.dispose();
   }

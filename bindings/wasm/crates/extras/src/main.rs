@@ -229,7 +229,7 @@ pub extern "C" fn decode(kind: u32, a: usize, b: usize) -> usize {
                 let min_conf = info["min_conf"]
                     .as_f64()
                     .unwrap_or(pdf_formula::DEFAULT_MIN_CONF);
-                let pred = pdf_formula::decode_pdf_formula_logits(
+                let pred = pdf_formula::decode_pdf_formula_with_policy(
                     &p.pdf_nodes,
                     p.pdf_n_slots,
                     p.pdf_seq_len,
@@ -247,6 +247,7 @@ pub extern "C" fn decode(kind: u32, a: usize, b: usize) -> usize {
                     slot_l,
                     n_slot_cls,
                     min_conf,
+                    !info["pdf_only"].as_bool().unwrap_or(false),
                 );
                 json!(pred)
             }

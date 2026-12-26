@@ -44,7 +44,8 @@
   "scripts": {
     "check:native": "python build/native_inputs.py",
     "build": "python build/browser.py && tsc",
-    "test": "node tests/cache.mjs && node tests/browser.mjs",
+    "test": "npm run test:image-options && node tests/cache.mjs && node tests/browser.mjs",
+    "test:image-options": "tsc --strict --target ES2022 --module ESNext --moduleResolution Bundler --outDir target/test-image tests/image-options.ts && node target/test-image/tests/image-options.js",
     "test:package": "node tests/package.mjs",
     "test:ocr": "node tests/ocr.mjs",
     "test:cache": "node tests/cache.mjs",
@@ -58,7 +59,7 @@
     "test:export": "node tests/export.mjs",
     "build:release": "python build/browser.py --release && tsc --outDir target/release-site/dist",
     "prepack": "python build/notices.py",
-    "test:release": "node tests/package.mjs --release",
+    "test:release": "npm run test:image-options && node tests/package.mjs --release",
     "test:preview": "node tests/preview.mjs",
     "check:release": "node tests/release.mjs"
   },

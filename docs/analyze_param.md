@@ -242,14 +242,20 @@ ocr_config = {
 
 #### 4、formula_config 公式识别参数说明如下：
 
-默认对电子版 PDF 开启 `RapidFormula-PDF` 矢量快路径（`pdf_fastpath=True`）：电子版 PDF 优先走基于 PDFium 底层字形与矢量线的 `RapidFormula-PDF`（支持中英文、LaTeX 与 Word 公式），扫描页、双层隐藏 OCR 页、旋转页、图片型公式或低置信度结果自动回退到 `model_type` 指定的视觉模型（默认 `RapidFormula-M`）。DirectML 与 WebGPU 下 `RapidFormula-PDF` 固定使用 CPU，CUDA / NPU / OpenVINO / CoreML 沿用设备配置。传入 `custom_model` 时自动停用 `pdf_fastpath`。
+默认混合模式（`pdf_fastpath=True`）对电子版 PDF 的行内和行间公式都优先使用 `RapidFormula-PDF`。扫描页、双层隐藏 OCR 页、旋转页、含前景图片或隐藏文字的公式框、需要遮盖编号的公式等交给视觉模型（默认 `RapidFormula-M`）。图片仅擦边或满足底图判定时，不会仅因重叠触发回退。
+
+字形冲突、重音或上下标缺失、定界符错配、矩阵行宽不一致和置信度不足等风险会触发视觉回退。对于跨行截断的公式片段，若括号序列与 PDF 原文一致且未发现其他风险，则保留片段，不自动补全缺失内容。
+
+纯 PDF 模式（`model_type="rapid_formula_pdf"`）不加载视觉模型。遇到疑似连字、函数名歧义等情况会尽量保留 LaTeX，结果可能包含误识别。页面不符合条件、符号丢失或严重结构错误等情况仍可能没有输出。
+
+Python 在遇到符合条件的公式时才加载默认 PDF 公式模型。自动加载失败会记录告警并使用视觉模型。显式指定 PDF 模型路径或选择纯 PDF 模式时，初始化失败会报错。DirectML 与 WebGPU 下 `RapidFormula-PDF` 固定使用 CPU，CUDA / NPU / OpenVINO / CoreML 沿用设备配置。传入 `custom_model` 时自动停用 `pdf_fastpath`。
 
 |        参数名        |   说明    |         默认值          |                备注                 |
 |:-----------------:|:-------:|:--------------------:|:---------------------------------:|
 |   custom_model    |  自定义模型  | None | 传入后自动关闭 `pdf_fastpath` |
 |    model_type     |   模型    | RAPID_FORMULA_M | 可选 `RAPID_FORMULA_M`、`RAPID_FORMULA_PDF`（纯电子版轻量模式，不加载视觉模型）、`PP_FORMULANET_PLUS_S/M/L` |
 |    engine_type    |  推理引擎   | ONNXRUNTIME |                                   |
-|   pdf_fastpath    | 电子版 PDF 公式矢量快路径 | True | 电子版优先走 `RapidFormula-PDF`，未命中或扫描件自动回退视觉模型；设为 `False` 关闭 |
+|   pdf_fastpath    | 电子版 PDF 公式矢量快路径 | True | 混合模式对行内及行间公式优先使用 `RapidFormula-PDF`，设为 `False` 全部使用视觉模型 |
 | pdf_model_dir_or_path | `RapidFormula-PDF` 模型路径 | None | 不设置自动下载 `rapid_formula_pdf.onnx` 并校验 SHA256 |
 |   disabled_mode   | 关闭公式模型或纯 `RAPID_FORMULA_PDF` 未命中时的回退方式 | text | 可选 `text`（原生文本/OCR，空则截图）、`image`（仅截图）、`both`（图文均保留）；仅作用于正文行间公式（表格内公式由表格自身文本/OCR 处理） |
 |   formula_level   | 公式识别等级  |          0           | 公式识别等级，默认为0，全识别。1:仅识别行间公式，行内公式不识别 |

@@ -211,9 +211,41 @@ fn candidate_html(result: Result<Value, Error>) -> Result<TableCandidate, Error>
     }
 }
 
+// The direction probe ran before PDF recognition, masking every formula.
+// A miss must be visible to native text extraction and to a fresh OCR pass.
+fn retain_recognized_formulas(
+    formulas: &mut Value,
+    probes: &mut BTreeMap<usize, (Value, String)>,
+) {
+    let rows = formulas.as_array_mut().expect("obstacles returns arrays");
+    let before = rows.len();
+    rows.retain(|row| row["latex"].as_str().is_some_and(|s| !s.trim().is_empty()));
+    if rows.len() != before {
+        probes.clear();
+    }
+}
+
 #[cfg(test)]
 mod candidate_tests {
     use super::*;
+    #[test]
+    fn pdf_only_table_masks_keep_hits_and_invalidate_stale_detection() {
+        let dets = [
+            json!({"category_id": 13}), json!({"category_id": 14, "latex": " "}),
+            json!({"category_id": 8, "latex": "x"}), json!({"category_id": 200}),
+        ];
+        let (mut formulas, checkboxes) = crate::processing::table_native_rule::obstacles(&dets);
+        let saved = BTreeMap::from([(0, (json!([]), "0".to_owned()))]);
+        let mut probes = saved.clone();
+        retain_recognized_formulas(&mut formulas, &mut probes);
+        assert_eq!(formulas, json!([dets[2]]));
+        assert_eq!(checkboxes, json!([dets[3]]));
+        assert!(probes.is_empty());
+        probes = saved.clone();
+        retain_recognized_formulas(&mut formulas, &mut probes);
+        assert_eq!(probes, saved);
+    }
+
     #[test]
     fn html_rejection_cannot_hide_model_or_resource_errors() {
         for code in [ErrorCode::Unsupported, ErrorCode::InvalidInput] {
@@ -1382,9 +1414,11 @@ impl Engine {
             return Ok(Vec::new());
         }
         let dets = array(&page.plan["model"]["layout_dets"])?;
-        let (formulas, checkboxes) = crate::processing::table_native_rule::obstacles(dets);
-        let mut context = page.facts.clone();
-        context["ori_image_list"] = json!([]);
+        let (mut formulas, checkboxes) = crate::processing::table_native_rule::obstacles(dets);
+        if r.formula_pdf_only {
+            retain_recognized_formulas(&mut formulas, &mut page.table_formula_probes);
+        }
+        let mut context: Option<Value> = None;
         let mut filled = vec![];
         let mut geometry = None;
         let started = std::time::Instant::now();
@@ -1468,10 +1502,15 @@ impl Engine {
                 "formula_enabled":r.formula_enabled && r.table_formula_enabled,
                 "image_enabled":true, "extract_original_image":false
             });
-            request["page"] = context;
+            let ctx = context.take().unwrap_or_else(|| {
+                let mut facts = page.facts.clone();
+                facts["ori_image_list"] = json!([]);
+                facts
+            });
+            request["page"] = ctx;
             let mut hints = op("plan_table_hints", request)?;
             timings.add("table_hints", started, 1);
-            context = hints["page"].take();
+            context = Some(hints["page"].take());
             let source = image(&page.images, &task["source"])?.clone();
             let hint_table = hints["table"].clone();
             let started = std::time::Instant::now();

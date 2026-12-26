@@ -54,9 +54,11 @@ def prepare_table_formula_crops(formulas, tables, pages, scales, manager, table_
             manager, ocr_model, table_config, masks,
         )
         table['_formula_direction_probe'] = probe
+        table['_formula_probe_boxes'] = [hint['bbox'] for hint in masks]
         label = probe[1]
         if label in ('90', '270'):
             for formula in entries:
+                formula['rotated'] = True
                 formula['formula_img'] = get_rotate_image(formula['formula_img'], label)
                 if 'unmasked_formula_img' in formula:
                     formula['unmasked_formula_img'] = get_rotate_image(formula['unmasked_formula_img'], label)

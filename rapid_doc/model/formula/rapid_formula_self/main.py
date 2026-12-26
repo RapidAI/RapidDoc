@@ -19,6 +19,11 @@ class RapidFormula:
 
         cfg.engine_type = EngineType(cfg.engine_type)
         cfg.model_type = ModelType(cfg.model_type)
+        if cfg.model_type == ModelType.RAPID_FORMULA_PDF:
+            raise ValueError(
+                "rapid_formula_pdf requires PDF glyphs. Use RapidDoc with "
+                "formula_config={'model_type': 'rapid_formula_pdf'} for PDF input."
+            )
         if not cfg.model_dir_or_path:
             cfg.model_dir_or_path = ModelProcessor.get_model_path(cfg.model_type, cfg.engine_type)
 

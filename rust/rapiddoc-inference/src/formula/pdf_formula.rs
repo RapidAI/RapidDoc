@@ -988,6 +988,19 @@ fn node_symbol(nd: &DecodedNode) -> String {
     String::new()
 }
 
+fn should_override_text_node(nd: &DecodedNode) -> bool {
+    if nd.kind != "text" {
+        return false;
+    }
+    let sym = nd.latex_sym;
+    if sym.is_empty() || sym == "<PASSTHROUGH>" {
+        return false;
+    }
+    let ch = nd.ch.as_str();
+    is_missing_char(ch)
+        || (sym != ch && !is_cjk_char(ch) && (!ch.is_ascii() || sym.starts_with('\\')))
+}
+
 fn wrap_font(tok: String, font_cmd: &str) -> String {
     if font_cmd.is_empty() || tok.is_empty() {
         return tok;
@@ -1216,7 +1229,10 @@ pub fn tree_to_latex(
                     break;
                 }
                 let kind = self.nodes[idx].kind;
-                if (kind == "text" || kind == "cjk") && !self.has_structural_children(idx) {
+                if (kind == "text" || kind == "cjk")
+                    && !self.has_structural_children(idx)
+                    && !should_override_text_node(&self.nodes[idx])
+                {
                     let mut run_chars = String::new();
                     let mut last_node = idx;
                     let mut prev_box: Option<[f32; 4]> = None;
@@ -1226,7 +1242,9 @@ pub fn tree_to_latex(
                             break;
                         }
                         let n_kind = self.nodes[ni].kind;
-                        if n_kind != "text" && n_kind != "cjk" {
+                        if (n_kind != "text" && n_kind != "cjk")
+                            || should_override_text_node(&self.nodes[ni])
+                        {
                             break;
                         }
                         if ni != idx && self.has_structural_children(ni) {
@@ -1474,6 +1492,10 @@ pub fn tree_to_latex(
                     self.attach_scripts(idx, "{}".into())
                 }
                 "text" | "cjk" => {
+                    if should_override_text_node(&self.nodes[idx]) {
+                        let tok = node_symbol(&self.nodes[idx]);
+                        return self.attach_scripts(idx, tok);
+                    }
                     let ch = &self.nodes[idx].ch;
                     let seg = if !ch.is_empty() && !is_missing_char(ch) {
                         format!("\\text{{{}}}", escape_text_char(ch))
@@ -1566,6 +1588,272 @@ fn argmax_last(values: &[f32], stride: usize, index: usize) -> usize {
     best_k
 }
 
+fn majority(logits: &[f32], stride: usize, pos: usize, best: usize) -> bool {
+    let row = &logits[pos * stride..(pos + 1) * stride];
+    let peak = f64::from(row[best]);
+    row.iter().map(|&x| (f64::from(x) - peak).exp()).sum::<f64>() <= 2.0
+}
+
+fn literal_kind_majority(row: &[f32], best: usize, ch: &str, sym: &str) -> bool {
+    if best > 1 || row.len() < 2 || ch.len() != 1
+        || !(ch.as_bytes()[0].is_ascii_alphanumeric() || ",.;:".contains(ch))
+        || !(sym == ch || sym == "<PASSTHROUGH>")
+    {
+        return false;
+    }
+    // KINDS[0..2] are char and text. Only pool these for the same literal.
+    let weight = |x: &f32| (f64::from(*x) - f64::from(row[best])).exp();
+    row[2..].iter().all(|&x| x < row[0].min(row[1]))
+        && 2.0 * (weight(&row[0]) + weight(&row[1])) >= row.iter().map(weight).sum::<f64>()
+}
+
+fn glyph_conflict(ch: &str, sym: &str, font: &str) -> bool {
+    let face = font.rsplit('+').next().unwrap_or(font).to_ascii_uppercase();
+    if ch.len() == 1 && ch.as_bytes()[0].is_ascii_alphabetic()
+        && matches!(sym, "+" | "-" | "=")
+        && face.starts_with("ADVPS")
+    {
+        return false;
+    }
+    if ch == "∫" {
+        return !matches!(sym, "<PASSTHROUGH>" | r"\int" | r"\iint" | r"\iiint");
+    }
+    if matches!(ch, "∑" | "∏" | "ℏ" | "∇" | "∪" | "∩" | "⇒" | "⇔") && sym != "<PASSTHROUGH>" {
+        return Some(sym) != unicode_to_latex(ch);
+    }
+    if matches!(ch, "≳" | "≲" | "⩽" | "⩾") && matches!(sym, "&" | "<" | ">" | "=") {
+        return true;
+    }
+    if sym.len() == 1 && (sym.as_bytes()[0].is_ascii_alphabetic() || matches!(sym, "<" | ">"))
+        && face.starts_with("MSAM")
+    {
+        return true;
+    }
+    if !sym.is_empty() && sym.bytes().all(|b| b.is_ascii_digit()) {
+        if matches!(ch, "⩽" | "⩾" | "≤" | "≥" | "≠" | "\u{0338}" | "∇" | "±" | "×" | "÷")
+            || ["CMSY", "MSAM", "MSBM"].iter().any(|name| face.starts_with(name))
+        {
+            return true;
+        }
+    }
+    ch.len() == 1
+        && sym.len() == 1
+        && ch != sym
+        && (ch.as_bytes()[0].is_ascii_alphanumeric() || "+-=()[]<>".contains(ch))
+        && (sym.as_bytes()[0].is_ascii_alphanumeric() || "+-=()[]<>.,".contains(sym))
+}
+
+// Keep the same rejection policy in Python, native Rust and browser inference.
+static OUTPUT_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"\\(?:(?:left|right)\s*(?:[.|/<>]|\\(?:\||[lr]?[vV]ert|[lr](?:angle|floor|ceil)|backslash|uparrow|downarrow))",
+        r"|[a-zA-Z]+|.)|[\[\](),_^]"
+    )).unwrap()
+});
+
+// Verify the serialized formula as well as the decoded tree: a visited
+// node (e.g. a stacked derivative mark) can still disappear in the writer.
+fn output_risk(latex: &str, nodes: &[DecodedNode], parents: &[isize], relations: &[&str], allow_fallback: bool) -> Option<&'static str> {
+    static TRUNCATED_SCRIPT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[_^]\{\s*\[[^\[\]{}]*\}").unwrap());
+    static SPLIT_NEGATION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/\s*\\in(?:[^a-zA-Z]|$)").unwrap());
+    static SPLIT_FUNCTION: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?:^| )a \\(?:sin|cos|tan) (?:\\left)?\(").unwrap()
+    });
+    let mut unmatched = false;
+    let mut delimiters = Vec::new();
+    let mut stack: Vec<(&str, bool)> = Vec::new();
+    let mut counts = HashMap::<&str, i32>::new();
+    for m in OUTPUT_TOKEN.find_iter(latex) {
+        let raw = m.as_str();
+        let sided = (raw.starts_with(r"\left") || raw.starts_with(r"\right"))
+            && (raw.ends_with(['.', '|', '/', '<', '>']) || raw.as_bytes()[1..].contains(&b'\\'));
+        let token = match raw {
+            r"\widehat" => r"\hat",
+            r"\widetilde" => r"\tilde",
+            s if sided && (s.ends_with('|') || s.ends_with("vert") || s.ends_with("Vert")) => {
+                if s.starts_with(r"\left") { r"\left|" } else { r"\right|" }
+            }
+            s => s,
+        };
+        if sided || matches!(token, "(" | ")" | "[" | "]" | r"\{" | r"\}") {
+            delimiters.push(token.trim_start_matches('\\'));
+        }
+        match token {
+            _ if matches!(token, "(" | "[" | r"\{") || (sided && token.starts_with(r"\left")) => stack.push((token, false)),
+            "," => {
+                if let Some(top) = stack.last_mut() {
+                    top.1 = true;
+                }
+            }
+            _ if matches!(token, ")" | "]" | r"\}") || (sided && token.starts_with(r"\right")) => {
+                let Some((open, comma)) = stack.pop() else {
+                    unmatched = true;
+                    continue;
+                };
+                let a = open.strip_prefix(r"\left").unwrap_or(open).trim_start();
+                let b = token.strip_prefix(r"\right").unwrap_or(token).trim_start();
+                if a != "." && b != "."
+                    && !matches!((a, b), ("(", ")") | ("[", "]") | (r"\{", r"\}")
+                        | (r"\langle" | "|", r"\rangle" | "|") | (r"\lfloor", r"\rfloor")
+                        | (r"\lceil", r"\rceil") | ("<", ">") | ("/", "/") | (r"\backslash", r"\backslash"))
+                    && !(comma && matches!(open, "(" | "[") && matches!(token, ")" | "]"))
+                {
+                    return Some("unbalanced_delimiter");
+                }
+            }
+            _ => {}
+        }
+        *counts.entry(token).or_default() += 1;
+    }
+    let mut integrals = 0;
+    for ((node, &parent), &rel) in nodes.iter().zip(parents).zip(relations) {
+        if rel == "extend" {
+            continue;
+        }
+        let expected = match node.ch.as_str() {
+            "∫" | "∬" | "∭" => {
+                integrals += match node.ch.as_str() { "∫" => 1, "∬" => 2, _ => 3 };
+                None
+            }
+            "∮" | "∑" | "∏" | "ℏ" | "∇" | "∪" | "∩" | "⇒" | "⇔" | "≠" | "±" | "×" | "÷" => unicode_to_latex(&node.ch),
+            "˙" | "\u{0307}" | "¨" | "\u{0308}" | "ˆ" | "\u{0302}" | "˜" | "\u{0303}" => accent_cmd(&node.ch),
+            _ => match node.kind {
+                "under" => Some(r"\underline"),
+                "over" => Some(r"\overline"),
+                "rad" => Some(r"\sqrt"),
+                "brace_over" => Some(r"\overbrace"),
+                "brace_under" => Some(r"\underbrace"),
+                _ => None,
+            },
+        };
+        if let Some(cmd) = expected {
+            let count = counts.entry(cmd).or_default();
+            *count -= 1;
+            if *count < 0 {
+                return Some("missing_symbol");
+            }
+        }
+        // Standalone scripts on an empty virtual base are intentionally unwrapped.
+        if matches!(rel, "sup" | "sub") && parent >= 0 && nodes[parent as usize].kind != "empty" {
+            let count = counts.entry(if rel == "sup" { "^" } else { "_" }).or_default();
+            *count -= 1;
+            if *count < 0 {
+                return Some("missing_script");
+            }
+        }
+    }
+    let count = |cmd: &str| counts.get(cmd).copied().unwrap_or(0);
+    if integrals > 0 && integrals != count(r"\int") + 2 * count(r"\iint") + 3 * count(r"\iiint") {
+        return Some("missing_symbol");
+    }
+    if allow_fallback && (unmatched || !stack.is_empty()) {
+        // Line-wrapped fragments can have exactly the same partial fences in the PDF.
+        let source = nodes.iter().map(|n| n.ch.as_str())
+            .filter(|s| matches!(*s, "(" | ")" | "[" | "]" | "{" | "}"));
+        if delimiters.is_empty() || !source.eq(delimiters) || TRUNCATED_SCRIPT.is_match(latex) {
+            return Some("unbalanced_delimiter");
+        }
+    }
+    if allow_fallback && SPLIT_NEGATION.is_match(latex) {
+        return Some("ambiguous_negation");
+    }
+    if allow_fallback && SPLIT_FUNCTION.is_match(latex) {
+        return Some("ambiguous_function");
+    }
+    None
+}
+
+fn ragged_matrix(nodes: &[DecodedNode], parents: &[isize], relations: &[&str]) -> bool {
+    let mut right = vec![None; nodes.len()];
+    let mut down = vec![None; nodes.len()];
+    for (i, (&parent, &rel)) in parents.iter().zip(relations).enumerate() {
+        if parent >= 0 {
+            match rel {
+                "cellr" => right[parent as usize] = Some(i),
+                "celld" => down[parent as usize] = Some(i),
+                _ => {}
+            }
+        }
+    }
+    for (i, node) in nodes.iter().enumerate() {
+        if node.env.ends_with("matrix") || node.env == "array" {
+            let mut width = None;
+            let mut row = Some(i);
+            while let Some(head) = row {
+                let cols = std::iter::successors(Some(head), |&col| right[col]).count();
+                if width.replace(cols).is_some_and(|w| w != cols) {
+                    return true;
+                }
+                row = down[head];
+            }
+        }
+    }
+    false
+}
+
+fn structure_risk(
+    nodes: &[DecodedNode],
+    parents: &[isize],
+    relations: &[&str],
+    real: usize,
+    allow_fallback: bool,
+) -> Option<&'static str> {
+    if relations.contains(&"celld") {
+        if allow_fallback && !relations.contains(&"cellr") && nodes.iter().all(|n| matches!(n.env, "" | "aligned" | "gathered")) {
+            return Some("ambiguous_stack");
+        }
+        if allow_fallback && nodes.iter().any(|n| n.kind == "cjk" || is_protected_cjk(&n.ch)) {
+            return Some("mixed_text_grid");
+        }
+        if ragged_matrix(nodes, parents, relations) {
+            return Some("ragged_matrix");
+        }
+    }
+    let mut required = vec![0u8; nodes.len()];
+    for (child, &parent) in parents.iter().enumerate() {
+        if parent < 0 {
+            continue;
+        }
+        let p = parent as usize;
+        match relations[child] {
+            "num" => required[p] |= 1,
+            "den" => required[p] |= 2,
+            "radicand" => required[p] |= 4,
+            "overbase" => required[p] |= 8,
+            "underbase" => required[p] |= 16,
+            "accentee" => required[p] |= 32,
+            "sup" | "sub" if p < real && child < real => {
+                let (base, script) = (&nodes[p], &nodes[child]);
+                if matches!(base.kind, "char" | "text") && matches!(script.kind, "char" | "text") {
+                    if matches!(node_symbol(base).as_str(), "+" | "-" | "=") {
+                        return Some("operator_script");
+                    }
+                    if (relations[child] == "sup" && script.bbox[1] >= base.bbox[3])
+                        || (relations[child] == "sub" && script.bbox[3] <= base.bbox[1])
+                    {
+                        return Some("script_geometry");
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    for ((node, bits), &rel) in nodes.iter().zip(required).zip(relations) {
+        if rel == "extend" {
+            continue;
+        }
+        match node.kind {
+            "bar" | "atop" if bits & 3 != 3 => return Some("incomplete_fraction"),
+            "rad" if bits & 4 == 0 => return Some("incomplete_radical"),
+            "over" | "brace_over" if bits & 8 == 0 => return Some("incomplete_accent"),
+            "under" | "brace_under" if bits & 16 == 0 => return Some("incomplete_accent"),
+            "accent" | "botaccent" if bits & 32 == 0 => return Some("incomplete_accent"),
+            _ => {}
+        }
+    }
+    None
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn decode_pdf_formula_logits(
     nodes: &[PdfFormulaNode],
@@ -1586,6 +1874,20 @@ pub fn decode_pdf_formula_logits(
     n_slot_cls: usize,
     min_conf: f64,
 ) -> PdfFormulaPrediction {
+    decode_pdf_formula_with_policy(
+        nodes, n_slots, seq_len, arc_l, rel_l, n_rels, kind_l, n_kinds, fcmd_l, n_fcmds,
+        env_l, n_envs, sym_l, n_syms, slot_l, n_slot_cls, min_conf, true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn decode_pdf_formula_with_policy(
+    nodes: &[PdfFormulaNode], n_slots: usize, seq_len: usize,
+    arc_l: &[f32], rel_l: &[f32], n_rels: usize, kind_l: &[f32], n_kinds: usize,
+    fcmd_l: &[f32], n_fcmds: usize, env_l: &[f32], n_envs: usize,
+    sym_l: &[f32], n_syms: usize, slot_l: &[f32], n_slot_cls: usize,
+    min_conf: f64, allow_fallback: bool,
+) -> PdfFormulaPrediction {
     let n_nodes = nodes.len();
     let mut used_slots = Vec::new();
     for k in 0..n_slots {
@@ -1605,6 +1907,9 @@ pub fn decode_pdf_formula_logits(
         decode_tree_with_confidence(arc_l, rel_l, seq_len, n_rels, &active, true);
 
     let mut pred_nodes = Vec::with_capacity(n_nodes + used_slots.len());
+    let mut conflict = false;
+    let mut ambiguous = false;
+    let mut invalid_logits = false;
     let mut seq_to_local = HashMap::with_capacity(n_nodes + used_slots.len());
     for (j, nd) in nodes.iter().enumerate() {
         let pos = off + j;
@@ -1620,6 +1925,14 @@ pub fn decode_pdf_formula_logits(
                 kind = "cjk";
             }
             latex_sym = "<PASSTHROUGH>";
+        } else if !nd.is_rule && r_map.get(&pos).and_then(|&r| RELATIONS.get(r)) != Some(&"extend") {
+            conflict |= glyph_conflict(&nd.ch, latex_sym, &nd.font);
+            let kinds = &kind_l[pos * n_kinds..(pos + 1) * n_kinds];
+            let syms = &sym_l[pos * n_syms..(pos + 1) * n_syms];
+            invalid_logits |= kinds.iter().chain(syms).any(|x| !x.is_finite());
+            ambiguous |= allow_fallback && (!majority(sym_l, n_syms, pos, s_id)
+                || (!majority(kind_l, n_kinds, pos, k_id)
+                    && !literal_kind_majority(kinds, k_id, &nd.ch, latex_sym)));
         }
         pred_nodes.push(DecodedNode {
             ch: nd.ch.clone(),
@@ -1662,14 +1975,26 @@ pub fn decode_pdf_formula_logits(
     }
 
     let (latex, diag) = tree_to_latex(&pred_nodes, &parents, &relations);
-    let ok = diag.ok && !latex.trim().is_empty() && min_p >= min_conf;
-    let reason = if ok {
-        "ok"
-    } else if diag.ok {
-        "low_conf"
-    } else {
+    let reason = if latex.trim().is_empty() {
+        "empty"
+    } else if !diag.ok {
         diag.reason
+    } else if !min_p.is_finite() || min_p < min_conf {
+        "low_conf"
+    } else if let Some(reason) = structure_risk(&pred_nodes, &parents, &relations, n_nodes, allow_fallback) {
+        reason
+    } else if conflict {
+        "glyph_conflict"
+    } else if invalid_logits {
+        "invalid_logits"
+    } else if ambiguous {
+        "ambiguous_glyph"
+    } else if let Some(reason) = output_risk(&latex, &pred_nodes, &parents, &relations, allow_fallback) {
+        reason
+    } else {
+        "ok"
     };
+    let ok = reason == "ok";
 
     PdfFormulaPrediction {
         latex: if ok { latex } else { String::new() },
@@ -1712,6 +2037,18 @@ impl crate::Model {
         bmp_size: usize,
         min_conf: f64,
         max_nodes: usize,
+    ) -> Result<PdfFormulaPrediction, Error> {
+        self.recognize_pdf_formula_with_policy(nodes, bmps, bmp_size, min_conf, max_nodes, true)
+    }
+
+    pub fn recognize_pdf_formula_with_policy(
+        &mut self,
+        nodes: &[PdfFormulaNode],
+        bmps: &[u8],
+        bmp_size: usize,
+        min_conf: f64,
+        max_nodes: usize,
+        allow_fallback: bool,
     ) -> Result<PdfFormulaPrediction, Error> {
         use ort::{session::SessionInputValue, value::Tensor};
         let n_nodes = nodes.len();
@@ -1812,9 +2149,9 @@ impl crate::Model {
         let n_syms = *sym_shape.last().unwrap_or(&(CANONICAL_SYMBOLS.len() as i64)) as usize;
         let n_slot_cls = *slot_shape.last().unwrap_or(&2) as usize;
 
-        Ok(decode_pdf_formula_logits(
+        Ok(decode_pdf_formula_with_policy(
             nodes, n_slots, l, arc_l, rel_l, n_rels, kind_l, n_kinds, fcmd_l, n_fcmds, env_l,
-            n_envs, sym_l, n_syms, slot_l, n_slot_cls, min_conf,
+            n_envs, sym_l, n_syms, slot_l, n_slot_cls, min_conf, allow_fallback,
         ))
     }
 }
@@ -1833,6 +2170,82 @@ mod tests {
             env: "",
             latex_sym: sym,
         }
+    }
+
+    #[test]
+    fn pdf_risk_rejects_ambiguity_and_incomplete_structures() {
+        assert!(!majority(&[0.0, 0.0, 0.0], 3, 0, 0));
+        assert!(majority(&[5.0, 0.0, 0.0], 3, 0, 0));
+        assert!(glyph_conflict("K", "-", "CustomMath"));
+        assert!(glyph_conflict("ℏ", "}", "MSBM10"));
+        assert!(glyph_conflict("O", "O", "MSAM10"));
+        assert!(glyph_conflict(">", ">", "MSAM10"));
+        assert!(glyph_conflict("≳", "&", "txsym"));
+        assert!(!glyph_conflict("K", "-", "AdvPS44A44B"));
+        assert!(glyph_conflict("5", "5", "XYZ+CMSY10"));
+        assert!(glyph_conflict("⩽", "6", "MSAM10"));
+        assert!(!glyph_conflict("5", "5", "CMR10"));
+        let nodes = [
+            mk_node("√", 0., "rad", r"\sqrt"),
+            mk_node("-", 1., "rad", "<PASSTHROUGH>"),
+            mk_node("x", 2., "char", "x"),
+        ];
+        assert_eq!(structure_risk(&nodes, &[-1, 0, 0], &["root", "extend", "radicand"], 3, true), None);
+        assert_eq!(
+            structure_risk(&nodes[..2], &[-1, 0], &["root", "extend"], 2, true),
+            Some("incomplete_radical")
+        );
+    }
+
+    #[test]
+    fn serialized_marks_delimiters_and_matrix_rows() {
+        assert_eq!(output_risk(r"f(x) \in (0,1]", &[], &[], &[], true), None);
+        assert_eq!(output_risk(r"\left\{ x \right.", &[], &[], &[], true), None);
+        assert_eq!(output_risk(r"a \tan ( x )", &[], &[], &[], true), Some("ambiguous_function"));
+        let standalone = [mk_node("", 0., "empty", ""), mk_node("P", 1., "char", "P")];
+        assert_eq!(output_risk("P", &standalone, &[-1, 0], &["root", "sub"], true), None);
+        for latex in ["x)", "[x", r"\{x)", "f(x]", r"\left\lfloor x \right]"] {
+            assert_eq!(output_risk(latex, &[], &[], &[], true), Some("unbalanced_delimiter"));
+        }
+        let mark = [mk_node("˙", 0., "accent", "^")];
+        assert_eq!(structure_risk(&mark, &[-1], &["root"], 1, true), Some("incomplete_accent"));
+        assert_eq!(output_risk("W", &mark, &[-1], &["root"], true), Some("missing_symbol"));
+        assert_eq!(output_risk(r"\dot{\hat{W}}", &mark, &[-1], &["root"], true), None);
+        let mut cells = vec![mk_node("x", 0., "char", "x"); 4];
+        cells[0].env = "bmatrix";
+        assert_eq!(output_risk("x", &cells[..2], &[-1, 0], &["root", "sup"], true), Some("missing_script"));
+        assert!(ragged_matrix(&cells[..3], &[-1, 0, 0], &["root", "cellr", "celld"]));
+        assert!(!ragged_matrix(&cells, &[-1, 0, 0, 2], &["root", "cellr", "celld", "cellr"]));
+    }
+
+    #[test]
+    fn equivalent_notation_fragments_and_fallback_policy() {
+        for tex in [r"\left. \frac{df}{dx} \right|_{x=0}", r"\left| x \right.",
+                    r"\left. f \right\vert", r"\left\| A \right.", r"\left\langle x \right|",
+                    r"\left| x \right\rangle", r"\left. f \right\rfloor"] {
+            assert_eq!(output_risk(tex, &[], &[], &[], true), None);
+        }
+        let pair = |a, b| [mk_node(a, 0., "char", ""), mk_node(b, 1., "char", "")];
+        let check = |tex, nodes: &[DecodedNode], fallback| {
+            output_risk(tex, nodes, &[-1, 0], &["root", "right"], fallback)
+        };
+        assert_eq!(check(r"\widehat{AB} + \widetilde{AB}", &pair("ˆ", "˜"), true), None);
+        assert_eq!(check(r"\iint x", &pair("∫", "∫"), true), None);
+        assert_eq!(check(r"\int x", &pair("∫", "∫"), false), Some("missing_symbol"));
+        assert_eq!(check("( x", &pair("(", "x"), true), None);
+        assert_eq!(check("G^{[}", &pair("G", "["), true), Some("unbalanced_delimiter"));
+        assert_eq!(check("G^{[1]}", &pair("[", "]"), true), None);
+        assert_eq!(check(r"y / \in B", &pair("/", "∈"), true), Some("ambiguous_negation"));
+        assert_eq!(check(r"y / \int f", &pair("/", "∫"), true), None);
+        assert_eq!(check(r"y / \in B", &pair("/", "∈"), false), None);
+        assert_eq!(check("x )", &pair("x", "y"), true), Some("unbalanced_delimiter"));
+        assert_eq!(check("x )", &pair("x", "y"), false), None);
+        assert_eq!(check("(x]", &pair("(", "]"), false), Some("unbalanced_delimiter"));
+        let logits = [0.48_f32.ln(), 0.47_f32.ln(), 0.05_f32.ln()];
+        assert!(!majority(&logits, 3, 0, 0));
+        assert!(literal_kind_majority(&logits, 0, "x", "x"));
+        assert!(!literal_kind_majority(&[0.48_f32.ln(), 0.05_f32.ln(), 0.47_f32.ln()], 0, "x", "x"));
+        assert!(!literal_kind_majority(&logits, 0, "+", "+"));
     }
 
     #[test]
@@ -1914,5 +2327,16 @@ mod tests {
         // 9. Named operator & text hyphen cleanup
         let cleaned = cleanup_latex(r"\mathrm{s} \mathrm{i} \mathrm{n} \text{-} x");
         assert_eq!(cleaned, r"\sin - x");
+
+        // 10. Garbled custom-encoded font char tagged as 'text' uses decoded canonical latex_sym
+        let nodes = vec![
+            mk_node("\u{00f0}", 0.0, "text", "("),
+            mk_node("S", 6.0, "text", "S"),
+            mk_node("\u{201c}", 12.0, "text", "<PASSTHROUGH>"),
+            mk_node("中", 18.0, "text", "x"),
+        ];
+        let (latex, diag) = tree_to_latex(&nodes, &[-1, 0, 1, 2], &["root", "right", "right", "right"]);
+        assert!(diag.ok);
+        assert_eq!(latex, "( \\text{S\u{201c}中}");
     }
 }

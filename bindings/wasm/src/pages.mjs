@@ -43,8 +43,8 @@ self.onmessage = async ({
       const info = await model.analyze(png);
       if (info.turns) throw Error("Unsupported automatic page rotation");
       const request = { ...info, index: i, scale };
-      const regionCoords = new Map(
-        (info.regions ?? []).map((r) => [r.order, r.coordinate]),
+      const regionByOrder = new Map(
+        (info.regions ?? []).map((r) => [r.order, r]),
       );
       async function execute(jobs, assets) {
         const results = new Array(jobs.length).fill(null);
@@ -53,7 +53,8 @@ self.onmessage = async ({
           for (let j = 0; j < jobs.length; j++) {
             const job = jobs[j];
             if (job.kind === "formula" && !job.previous) {
-              const coord = regionCoords.get(job.order) ?? job.bbox;
+              const region = regionByOrder.get(job.order);
+              const coord = region?.coordinate ?? job.bbox;
               if (Array.isArray(coord) && coord.length >= 4) {
                 pdfCandidates.push({ index: j, bbox: coord.slice(0, 4) });
               }
@@ -88,7 +89,7 @@ self.onmessage = async ({
                 analyzer ??= (await import("../index.js")).createImageAnalyzer({ webgpu });
                 const pred = await analyzer.analyzeImage(bmps, "formula_pdf", {
                   modelBaseUrl: base,
-                  pdfFormula: { nodes: region.nodes, bmps },
+                  pdfFormula: { nodes: region.nodes, bmps, pdfOnly: formulaPdfOnly },
                   onProgress: (progress) => postMessage({ progress }),
                 });
                 if (pred?.ok && pred.latex) {

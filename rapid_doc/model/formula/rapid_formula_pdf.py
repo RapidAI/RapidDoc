@@ -314,6 +314,17 @@ def _rect_intersects(
     return not (a[2] < b[0] or a[0] > b[2] or a[3] < b[1] or a[1] > b[3])
 
 
+def _image_blocks_formula(box, behind, region):
+    # Edge contact/rounding isn't image content. A large image painted before
+    # the text and fully enclosing this region is likely page stationery.
+    dx = min(box[2], region[2]) - max(box[0], region[0])
+    dy = min(box[3], region[3]) - max(box[1], region[1])
+    if min(dx, dy) <= 0.25:
+        return False
+    return not (behind and box[0] <= region[0] and box[1] <= region[1]
+                and box[2] >= region[2] and box[3] >= region[3])
+
+
 def _get_font_info(textpage: Any, char_idx: int) -> Tuple[str, int]:
     flags = ctypes.c_int(0)
     n_bytes = pdfium_c.FPDFText_GetFontInfo(textpage, char_idx, None, 0, ctypes.byref(flags))
@@ -405,14 +416,22 @@ def _collect_paths_from_container(
     strokes: List[Tuple[float, float, float, float]],
     other_paths: List[Tuple[float, float, float, float]],
     depth: int = 0,
+    blocked=None,
+    form_bounds=None,
+    transform=(1.0, 1.0, 0.0, 0.0),
+    images=None,
 ) -> None:
     if depth > 4:
+        if blocked is not None and form_bounds is not None:
+            blocked.append(form_bounds)
         return
     count = (
         pdfium_c.FPDFFormObj_CountObjects(container)
         if is_form
         else pdfium_c.FPDFPage_CountObjects(container)
     )
+    sx, sy, tx, ty = transform
+    seen_content = False
     for idx in range(count):
         obj = (
             pdfium_c.FPDFFormObj_GetObject(container, idx)
@@ -420,20 +439,51 @@ def _collect_paths_from_container(
             else pdfium_c.FPDFPage_GetObject(container, idx)
         )
         otype = pdfium_c.FPDFPageObj_GetType(obj)
+        if otype in (FPDF_PAGEOBJ_TEXT, FPDF_PAGEOBJ_FORM):
+            seen_content = True
         if otype == FPDF_PAGEOBJ_FORM:
-            _collect_paths_from_container(obj, True, page_w, page_h, rules, strokes, other_paths, depth + 1)
+            # PDFium returns child paths in form-local bottom-left coordinates.
+            bounds = form_bounds or _obj_bounds_tl(obj, page_h)
+            mat = pdfium_c.FS_MATRIX()
+            if (not pdfium_c.FPDFPageObj_GetMatrix(obj, ctypes.byref(mat))
+                    or mat.b or mat.c or mat.a <= 0 or mat.d <= 0):
+                if blocked is not None and bounds is not None:
+                    blocked.append(bounds)
+                continue
+            _collect_paths_from_container(
+                obj, True, page_w, page_h, rules, strokes, other_paths, depth + 1,
+                blocked, bounds, (sx * mat.a, sy * mat.d, sx * mat.e + tx, sy * mat.f + ty),
+                images,
+            )
+        elif otype == FPDF_PAGEOBJ_IMAGE and images is not None and not is_form:
+            box = _obj_bounds_tl(obj, page_h)
+            if box is not None:
+                area = max(0, min(page_w, box[2]) - max(0, box[0])) * max(0, min(page_h, box[3]) - max(0, box[1]))
+                images.append((box, not seen_content and area >= 0.20 * page_w * page_h))
+        elif blocked is not None and (
+            otype == FPDF_PAGEOBJ_IMAGE or (
+                otype == FPDF_PAGEOBJ_TEXT
+                and pdfium_c.FPDFTextObj_GetTextRenderMode(obj) == FPDF_TEXTRENDERMODE_INVISIBLE
+            )
+        ):
+            bounds = form_bounds or _obj_bounds_tl(obj, page_h)
+            if bounds is not None:
+                blocked.append(bounds)
         elif otype == FPDF_PAGEOBJ_PATH:
             bounds = _obj_bounds_tl(obj, page_h)
             if bounds is None or not _is_visible_path(obj):
                 continue
             x0, y0, x1, y1 = bounds
+            if is_form:
+                x0, x1 = sx * x0 + tx, sx * x1 + tx
+                y0, y1 = (page_h - (sy * (page_h - y) + ty) for y in (y0, y1))
             w = x1 - x0
             h = y1 - y0
             if w >= 2.0 and 0.0 <= h <= 3.5 and w > h * 2.2:
                 lw = ctypes.c_float(0.0)
                 pdfium_c.FPDFPageObj_GetStrokeWidth(obj, ctypes.byref(lw))
                 y_mid = (y0 + y1) * 0.5
-                half_h = max(h * 0.5, float(lw.value) * 0.5, 0.25)
+                half_h = max(h * 0.5, float(lw.value) * sy * 0.5, 0.25)
                 rules.append({
                     "char": "-",
                     "font": "RULE",
@@ -509,6 +559,8 @@ def _recover_vector_radicals(
 
 def _extract_page_primitives_full(
     page: pdfium.PdfPage,
+    blocked: Optional[List[Tuple[float, float, float, float]]] = None,
+    images=None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Tuple[float, float, float, float]]]:
     """Extract glyphs, thin horizontal rules, and unexplained visible vector paths."""
     pw, ph = page.get_size()
@@ -520,9 +572,7 @@ def _extract_page_primitives_full(
         i = 0
         while i < n_chars:
             cp = pdfium_c.FPDFText_GetUnicode(textpage, i)
-            if cp == 0:
-                i += 1
-                continue
+            # A zero codepoint can still carry visible ink (e.g. CMEX left fence).
             char_idx = i
             if 0xD800 <= cp <= 0xDBFF and (i + 1) < n_chars:
                 cp2 = pdfium_c.FPDFText_GetUnicode(textpage, i + 1)
@@ -537,7 +587,8 @@ def _extract_page_primitives_full(
             c = chr(cp)
             # Never call c.isspace() on 0x09..0x0D: pdfLaTeX Type1 fonts (CMMI/CMEX)
             # encode real math glyphs (\alpha=0x0B, \beta=0x0C, \|=0x0D) there.
-            if cp in (0x20, 0xA0):
+            # Variation selectors modify the preceding glyph, not another atom.
+            if cp in (0x20, 0xA0) or 0xFE00 <= cp <= 0xFE0F or 0xE0100 <= cp <= 0xE01EF:
                 continue
             try:
                 left, bottom, right, top = textpage.get_charbox(char_idx, loose=False)
@@ -556,7 +607,7 @@ def _extract_page_primitives_full(
             font_name, flags = _get_font_info(textpage, char_idx)
             if not font_name and cp in (0x09, 0x0A, 0x0D):
                 continue
-            if _is_legacy_symbol_font(font_name):
+            if cp == 0 or _is_legacy_symbol_font(font_name):
                 c = ""
             glyphs.append({
                 "char": c,
@@ -572,7 +623,7 @@ def _extract_page_primitives_full(
     rules: List[Dict[str, Any]] = []
     strokes: List[Tuple[float, float, float, float]] = []
     other_paths: List[Tuple[float, float, float, float]] = []
-    _collect_paths_from_container(page, False, pw, ph, rules, strokes, other_paths)
+    _collect_paths_from_container(page, False, pw, ph, rules, strokes, other_paths, blocked=blocked, images=images)
     covered_radicals = _recover_vector_radicals(glyphs, rules, strokes)
 
     def _inside_any(box: Tuple[float, float, float, float], regions: Sequence[Tuple[float, float, float, float]]) -> bool:
@@ -693,13 +744,26 @@ def extract_region_nodes(
     nodes.extend(dict(r) for r in rules if inside(r["bbox"]))
     nodes.sort(key=lambda t: (round(t["bbox"][0], 1), round(t["bbox"][1], 1)))
 
+    # Some PDFs paint the same glyph twice at identical coordinates.
+    seen = {}
+    unique = []
     for nd in nodes:
         c = nd["char"]
+        if c and not nd["is_rule"]:
+            key = (c, nd["font"], tuple(nd["bbox"]))
+            if key in seen:
+                # PDFium can expand a ligature into two letters with one box.
+                # An "ff" ligature is indistinguishable from two paints of f.
+                if c == "f":
+                    seen[key]["ambiguous_ligature"] = True
+                continue
+            seen[key] = nd
         nd["is_cjk"] = (not nd["is_rule"]) and is_cjk_char(c)
         nd["is_missing"] = (not nd["is_rule"]) and is_missing_char(c)
+        unique.append(nd)
 
-    bmps = render_glyph_bitmaps(page, nodes, bmp_size=bmp_size)
-    return nodes, bmps
+    bmps = render_glyph_bitmaps(page, unique, bmp_size=bmp_size)
+    return unique, bmps
 
 
 # ---------------------------------------------------------------------------
@@ -1228,6 +1292,17 @@ def tree_to_latex(
                 out += f"^{{{sup_s}}}"
         return out
 
+    def _should_override_text_node(nd: Dict[str, Any]) -> bool:
+        if nd.get("kind") != "text":
+            return False
+        sym = nd.get("latex_sym", "<PASSTHROUGH>")
+        if not sym or sym == "<PASSTHROUGH>":
+            return False
+        ch = nd.get("char", "")
+        return is_missing_char(ch) or (
+            sym != ch and not is_cjk_char(ch) and (not ch.isascii() or sym.startswith("\\"))
+        )
+
     def emit_chain(start_idx: int) -> str:
         parts: List[str] = []
         cur: Optional[int] = start_idx
@@ -1235,14 +1310,14 @@ def tree_to_latex(
             nd = nodes[cur]
             kind = nd.get("kind", "char")
 
-            if kind in ("text", "cjk") and not _has_structural_children(cur):
+            if kind in ("text", "cjk") and not _has_structural_children(cur) and not _should_override_text_node(nd):
                 run_chars: List[str] = []
                 last_node = cur
                 prev_box = None
                 nxt: Optional[int] = cur
                 while nxt is not None and nxt not in visited:
                     n_nd = nodes[nxt]
-                    if n_nd.get("kind") not in ("text", "cjk"):
+                    if n_nd.get("kind") not in ("text", "cjk") or _should_override_text_node(n_nd):
                         break
                     if nxt != cur and _has_structural_children(nxt):
                         break
@@ -1396,6 +1471,8 @@ def tree_to_latex(
             return _attach_scripts(idx, "{}")
 
         if kind in ("text", "cjk"):
+            if _should_override_text_node(nd):
+                return _attach_scripts(idx, _node_symbol(nd))
             ch = nd.get("char", "")
             seg = rf"\text{{{_escape_text_char(ch)}}}" if (ch and not is_missing_char(ch)) else ""
             return _attach_scripts(idx, seg)
@@ -1429,6 +1506,203 @@ def tree_to_latex(
 # ---------------------------------------------------------------------------
 # ONNX Runtime inference engine
 # ---------------------------------------------------------------------------
+
+# Compare emitted commands, not substrings (\int must not match \infty).
+_OUTPUT_TOKEN = re.compile(
+    r"\\(?:(?:left|right)\s*(?:[.|/<>]|\\(?:\||[lr]?[vV]ert|[lr](?:angle|floor|ceil)|backslash|uparrow|downarrow))"
+    r"|[a-zA-Z]+|.)|[\[\](),_^]"
+)
+_MARK_ALIASES = {r"\widehat": r"\hat", r"\widetilde": r"\tilde"}
+_INTEGRALS = {"∫": 1, "∬": 2, "∭": 3}
+_FENCE_PAIRS = {("(", ")"), ("[", "]"), (r"\{", r"\}"),
+                (r"\left\langle", r"\right\rangle"), (r"\left\langle", r"\right|"),
+                (r"\left|", r"\right\rangle"), (r"\left|", r"\right|"),
+                (r"\left\lfloor", r"\right\rfloor"), (r"\left\lceil", r"\right\rceil"),
+                (r"\left<", r"\right>"), (r"\left/", r"\right/"),
+                (r"\left\backslash", r"\right\backslash")}
+_MARK_COMMANDS = {"under": r"\underline", "over": r"\overline", "rad": r"\sqrt",
+                  "brace_over": r"\overbrace", "brace_under": r"\underbrace"}
+_CHECK_SYMBOLS = frozenset("∫∬∭∮∑∏ℏ∇∪∩⇒⇔≠±×÷")
+
+
+def _output_risk(latex, nodes, parents, relations, *, allow_fallback=True):
+    stack = []
+    delimiters = []
+    unmatched = False
+    counts = defaultdict(int)
+    for token in _OUTPUT_TOKEN.findall(latex):
+        # A sided bar can pair with an invisible delimiter or an angle bracket.
+        sided = token.startswith((r"\left", r"\right")) and (
+            token.endswith((".", "|", "/", "<", ">")) or "\\" in token[1:])
+        if sided:
+            token = "".join(token.split())
+            if token.endswith(("|", "vert", "Vert")):
+                token = r"\left|" if token.startswith(r"\left") else r"\right|"
+        if sided or token in ("(", ")", "[", "]", r"\{", r"\}"):
+            delimiters.append(token.lstrip("\\"))
+        if token in ("(", "[", r"\{") or (sided and token.startswith(r"\left")):
+            stack.append((token, False))
+        elif token == "," and stack:
+            stack[-1] = (stack[-1][0], True)
+        elif token in (")", "]", r"\}") or (sided and token.startswith(r"\right")):
+            if not stack:
+                unmatched = True
+                continue
+            opening, comma = stack.pop()
+            # Mixed delimiters are valid for half-open intervals.
+            if (opening != r"\left." and token != r"\right."
+                    and (opening, token) not in _FENCE_PAIRS
+                    and not (comma and opening in ("(", "[") and token in (")", "]"))):
+                return "unbalanced_delimiter"
+        counts[_MARK_ALIASES.get(token, token)] += 1
+
+    source_integrals = 0
+    for node, parent, rel in zip(nodes, parents, relations):
+        if rel == "extend":
+            continue
+        kind, ch = node["kind"], node["char"]
+        expected = _MARK_COMMANDS.get(kind)
+        if ch in _INTEGRALS:
+            source_integrals += _INTEGRALS[ch]
+        elif ch in _CHECK_SYMBOLS:
+            expected = UNICODE_TO_LATEX[ch]
+        elif ch in ("˙", "̇", "¨", "̈", "ˆ", "̂", "˜", "̃"):
+            expected = ACCENT_CMDS[ch]
+        if expected:
+            counts[expected] -= 1
+            if counts[expected] < 0:
+                return "missing_symbol"
+        # The writer unwraps standalone scripts on an empty virtual base.
+        if rel in ("sup", "sub") and parent >= 0 and nodes[parent]["kind"] != "empty":
+            key = "^" if rel == "sup" else "_"
+            counts[key] -= 1
+            if counts[key] < 0:
+                return "missing_script"
+    if source_integrals and source_integrals != counts[r"\int"] + 2 * counts[r"\iint"] + 3 * counts[r"\iiint"]:
+        return "missing_symbol"
+    if allow_fallback and (stack or unmatched):
+        # A crop may contain only part of a line-wrapped formula. Never invent
+        # a mate when the output reproduces the exact visible delimiter sequence.
+        source = [n["char"] for n in nodes if n["char"] in ("(", ")", "[", "]", "{", "}")]
+        # A truncated citation in a script is not a line-wrapped expression.
+        if not source or source != delimiters or re.search(r"[_^]\{\s*\[[^\[\]{}]*\}", latex):
+            return "unbalanced_delimiter"
+    # Some fonts encode a negated membership sign as two overlaid glyphs.
+    if allow_fallback and re.search(r"/\s*\\in(?![a-zA-Z])", latex):
+        return "ambiguous_negation"
+    if allow_fallback and re.search(r"(?:^| )a \\(?:sin|cos|tan) (?:\\left)?\(", latex):
+        return "ambiguous_function"
+    return ""
+
+
+def _ragged_matrix(nodes, parents, relations):
+    right, down = {}, {}
+    for i, (parent, rel) in enumerate(zip(parents, relations)):
+        if rel == "cellr":
+            right[parent] = i
+        elif rel == "celld":
+            down[parent] = i
+    for i, node in enumerate(nodes):
+        if node["env"].endswith("matrix") or node["env"] == "array":
+            widths = set()
+            row = i
+            while row is not None:
+                col, width = row, 1
+                while col in right:
+                    col = right[col]
+                    width += 1
+                widths.add(width)
+                row = down.get(row)
+            if len(widths) > 1:
+                return True
+    return False
+
+
+def _formula_risk(nodes, parents, relations, n_real, sym_logits, kind_logits, *, allow_fallback=True):
+    """Mirror pdf_formula.rs. Reject suspect output without rewriting the math."""
+    children = defaultdict(set)
+    # A vertical stack without column or matrix evidence can be a fraction
+    # whose rule was painted outside the PDF text layer.
+    if "celld" in relations:
+        if allow_fallback and "cellr" not in relations and all(node["env"] in ("", "aligned", "gathered") for node in nodes):
+            return "ambiguous_stack"
+        if allow_fallback and any(node["kind"] == "cjk" or _is_protected_cjk(node["char"]) for node in nodes):
+            return "mixed_text_grid"
+        if _ragged_matrix(nodes, parents, relations):
+            return "ragged_matrix"
+    for child, (parent, rel) in enumerate(zip(parents, relations)):
+        if parent >= 0:
+            children[parent].add(rel)
+        if rel in ("sup", "sub") and 0 <= parent < n_real and child < n_real:
+            base, script = nodes[parent], nodes[child]
+            if base["kind"] in ("char", "text") and script["kind"] in ("char", "text"):
+                if _node_symbol(base) in ("+", "-", "="):
+                    return "operator_script"
+                y, sy = base["bbox"], script["bbox"]
+                if (rel == "sup" and sy[1] >= y[3]) or (rel == "sub" and sy[3] <= y[1]):
+                    return "script_geometry"
+
+    for i, node in enumerate(nodes):
+        if relations[i] == "extend":
+            continue  # An extension stroke has no radicand of its own.
+        if node["kind"] in ("bar", "atop") and not {"num", "den"} <= children[i]:
+            return "incomplete_fraction"
+        if node["kind"] == "rad" and "radicand" not in children[i]:
+            return "incomplete_radical"
+        if ((node["kind"] in ("over", "brace_over") and "overbase" not in children[i])
+                or (node["kind"] in ("under", "brace_under") and "underbase" not in children[i])
+                or (node["kind"] in ("accent", "botaccent") and "accentee" not in children[i])):
+            return "incomplete_accent"
+        if i >= n_real or node.get("is_rule"):
+            continue
+        ch = node["char"]
+        sym = node["latex_sym"]
+        if ch == "∫" and _node_symbol(node) not in (r"\int", r"\iint", r"\iiint"):
+            return "glyph_conflict"
+        if ch in ("∑", "∏", "ℏ", "∇", "∪", "∩", "⇒", "⇔") and _node_symbol(node) != UNICODE_TO_LATEX[ch]:
+            return "glyph_conflict"
+        face = node["font"].split("+")[-1].upper()
+        # AMS symbol fonts encode relations and arrows at ASCII positions.
+        if ch in ("≳", "≲", "⩽", "⩾") and sym in ("&", "<", ">", "="):
+            return "glyph_conflict"
+        if len(sym) == 1 and sym.isascii() and (sym.isalpha() or sym in "<>") and face.startswith("MSAM"):
+            return "glyph_conflict"
+        if sym.isascii() and sym.isdigit() and (
+            ch in ("⩽", "⩾", "≤", "≥", "≠", "\u0338", "∇", "±", "×", "÷")
+            or face.startswith(("CMSY", "MSAM", "MSBM"))
+        ):
+            return "glyph_conflict"
+        if (len(ch) == len(sym) == 1 and ch.isascii() and sym.isascii()
+                and ch != sym and (ch.isalnum() or ch in "+-=()[]<>")
+                and (sym.isalnum() or sym in "+-=()[]<>.,")):
+            # Embedded AdvPS symbol fonts use ASCII letters for operators.
+            if ch.isalpha() and sym in "+-=" and face.startswith("ADVPS"):
+                continue
+            return "glyph_conflict"
+
+    # Only score actual glyphs. CJK characters are copied from the PDF.
+    use = [i for i in range(n_real) if not nodes[i].get("is_rule")
+           and not _is_protected_cjk(nodes[i]["char"]) and relations[i] != "extend"]
+    if use:
+        for is_kind, logits in ((False, sym_logits), (True, kind_logits)):
+            rows = logits[use].astype(np.float64)
+            if not np.isfinite(rows).all():
+                return "invalid_logits"
+            weights = np.exp(rows - rows.max(axis=1, keepdims=True))
+            mass = weights.sum(axis=1)
+            if allow_fallback:
+                for row in np.flatnonzero(mass > 2.0):
+                    node = nodes[use[row]]
+                    ch = node["char"]
+                    # Only pool char/text for a literal with identical spelling.
+                    if (is_kind and node["kind"] in ("char", "text") and len(ch) == 1 and ch.isascii()
+                            and (ch.isalnum() or ch in ",.;:") and _node_symbol(node) == ch
+                            and weights[row, :2].min() > weights[row, 2:].max(initial=0)
+                            and weights[row, :2].sum() * 2 >= mass[row]):
+                        continue
+                    return "ambiguous_glyph"
+    return ""
+
 
 class RapidFormulaPdfModel:
     """Self-contained RapidFormula-PDF ONNX inference engine for born-digital PDFs."""
@@ -1480,12 +1754,15 @@ class RapidFormulaPdfModel:
         *,
         display: bool = True,
         pad: float = 1.5,
+        allow_fallback: bool = True,
     ) -> Tuple[str, bool, Dict[str, Any]]:
         """Recognize one formula region on an open PDFium page (caller holds PyPDFium2Parser.lock)."""
         nodes, bmps = extract_region_nodes(page, glyphs, rules, bbox_pt, pad=pad, bmp_size=self.bmp_size)
         n_nodes = len(nodes)
         if n_nodes == 0:
             return "", False, {"reason": "no_glyphs", "n_nodes": 0}
+        if allow_fallback and any(nd.get("ambiguous_ligature") for nd in nodes):
+            return "", False, {"reason": "ambiguous_ligature", "n_nodes": n_nodes}
         if not any(not nd.get("is_rule") for nd in nodes):
             return "", False, {"reason": "rules_only", "n_nodes": n_nodes}
         if n_nodes > self.max_nodes:
@@ -1564,15 +1841,39 @@ class RapidFormulaPdfModel:
             relations.append(RELATIONS[r_map.get(pos, 0)])
 
         latex, diag = tree_to_latex(pred_nodes, parents, relations, display=display)
-        ok = bool(diag.get("ok")) and bool(latex.strip()) and (min_p >= self.min_conf)
+        reason = diag.get("reason", "unvisited_nodes")
+        if diag.get("ok") and latex.strip():
+            reason = "low_conf"
+            if math.isfinite(min_p) and min_p >= self.min_conf:
+                reason = _formula_risk(
+                    pred_nodes, parents, relations, n_nodes, sym_l[off:], kind_l[off:],
+                    allow_fallback=allow_fallback,
+                ) or _output_risk(latex, pred_nodes, parents, relations, allow_fallback=allow_fallback) or "ok"
+        elif not latex.strip():
+            reason = "empty"
+        ok = reason == "ok"
         info = {
             **diag,
+            "ok": ok,
             "n_nodes": n_nodes,
             "min_conf": round(min_p, 4),
             "mean_conf": round(mean_p, 4),
-            "reason": "ok" if ok else ("low_conf" if diag.get("ok") else diag.get("reason", "unvisited_nodes")),
+            "reason": reason,
         }
         return latex, ok, info
+
+    @staticmethod
+    def eligible(entry: Dict[str, Any], *, allow_fallback: bool = True) -> bool:
+        page = entry.get("pdf_page")
+        return (
+            isinstance(page, dict)
+            and page.get("_source_pdf_bytes") is not None
+            and page.get("_source_page_index") is not None
+            and not (entry.get("ocr_enable") or entry.get("formula_tag") or entry.get("rotated"))
+            and not page.get("rotation")
+            and page.get("rotate_label") not in ("90", "180", "270")
+            and not (page.get("_layout_quarter_turns") or page.get("_layout_rectify"))
+        )
 
     def predict_pdf_entries(
         self,
@@ -1587,19 +1888,11 @@ class RapidFormulaPdfModel:
         eligible_total = 0
 
         for idx, entry in enumerate(entries):
-            if entry.get("ocr_enable") or entry.get("formula_tag") or entry.get("rotated"):
+            if not self.eligible(entry, allow_fallback=allow_fallback):
                 continue
-            pdf_page = entry.get("pdf_page")
-            if not isinstance(pdf_page, dict):
-                continue
-            pdf_bytes = pdf_page.get("_source_pdf_bytes")
-            page_index = pdf_page.get("_source_page_index")
-            if pdf_bytes is None or page_index is None:
-                continue
-            if pdf_page.get("rotation") or pdf_page.get("rotate_label") in ("90", "180", "270"):
-                continue
-            if pdf_page.get("_layout_quarter_turns"):
-                continue
+            pdf_page = entry["pdf_page"]
+            pdf_bytes = pdf_page["_source_pdf_bytes"]
+            page_index = pdf_page["_source_page_index"]
 
             doc_key = id(pdf_bytes)
             bucket = grouped.setdefault(doc_key, {"pdf_bytes": pdf_bytes, "pages": defaultdict(list)})
@@ -1631,12 +1924,18 @@ class RapidFormulaPdfModel:
                                     pbar.update(len(page_items))
                                     continue
                                 pw, ph = page.get_size()
-                                glyphs, rules, unhandled_paths = _extract_page_primitives_full(page)
+                                blocked, images = [], []
+                                glyphs, rules, unhandled_paths = _extract_page_primitives_full(page, blocked, images)
 
                                 for idx, entry in page_items:
                                     bbox_pt = _entry_to_bbox_pt(entry, pw, ph)
                                     if bbox_pt is None:
                                         results[idx] = ("", False, "invalid_bbox")
+                                        pbar.update(1)
+                                        continue
+                                    if (any(_rect_intersects(box, bbox_pt) for box in blocked)
+                                            or any(_image_blocks_formula(box, behind, bbox_pt) for box, behind in images)):
+                                        results[idx] = ("", False, "image_or_hidden_text")
                                         pbar.update(1)
                                         continue
                                     if allow_fallback and unhandled_paths and _has_unhandled_vector_path(unhandled_paths, bbox_pt):
@@ -1646,7 +1945,7 @@ class RapidFormulaPdfModel:
                                     cat_id = entry.get("formula_res", {}).get("category_id")
                                     is_disp = cat_id != CategoryId.InlineEquation
                                     latex, ok, info = self.predict_region(
-                                        page, glyphs, rules, bbox_pt, display=is_disp
+                                        page, glyphs, rules, bbox_pt, display=is_disp, allow_fallback=allow_fallback
                                     )
                                     results[idx] = (latex if ok else "", ok, str(info.get("reason", "")))
                                     pbar.update(1)

@@ -1,5 +1,7 @@
 import time
 
+from loguru import logger
+
 from rapid_doc.model.formula.rapid_formula_pdf import RapidFormulaPdfModel, use_pdf_formula_fastpath
 from rapid_doc.model.formula.rapid_formula_self import ModelType, RapidFormula, RapidFormulaInput, EngineType
 from rapid_doc.utils.config_reader import get_device
@@ -21,14 +23,18 @@ class RapidFormulaModel(object):
         )
 
         self.pdf_engine = None
+        self.pdf_pending = False
         if use_pdf:
             pdf_model_path = raw_cfg.get("pdf_model_dir_or_path")
             if pdf_model_path is None and is_pdf_only:
                 pdf_model_path = raw_cfg.get("model_dir_or_path")
-            self.pdf_engine = RapidFormulaPdfModel(
-                model_dir_or_path=pdf_model_path,
-                engine_cfg=raw_cfg.get("engine_cfg") or cfg.engine_cfg,
-            )
+            self._pdf_cfg = raw_cfg.get("engine_cfg") or cfg.engine_cfg
+            if is_pdf_only or pdf_model_path is not None:
+                self.pdf_engine = RapidFormulaPdfModel(
+                    model_dir_or_path=pdf_model_path, engine_cfg=self._pdf_cfg,
+                )
+            else:
+                self.pdf_pending = True
 
         if is_pdf_only:
             self.latex_engine = None
@@ -42,6 +48,15 @@ class RapidFormulaModel(object):
         self.latex_engine = RapidFormula(cfg=cfg)
 
     def predict_pdf_entries(self, entries):
+        # BatchAnalyze serializes recognition. Never require a second model
+        # download on image-only runs, or repeat a failed download per page.
+        if self.pdf_pending and any(RapidFormulaPdfModel.eligible(e) for e in entries):
+            self.pdf_pending = False
+            try:
+                self.pdf_engine = RapidFormulaPdfModel(engine_cfg=self._pdf_cfg)
+            except Exception as exc:
+                logger.warning("RapidFormula-PDF unavailable, using visual recognition: {}", exc)
+                return [("", False, "model_unavailable") for _ in entries]
         if self.pdf_engine is None:
             return [("", False, "disabled") for _ in entries]
         return self.pdf_engine.predict_pdf_entries(entries, allow_fallback=self.latex_engine is not None)

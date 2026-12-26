@@ -35,6 +35,201 @@ def test_fastpath_config_switch():
     assert not use_pdf_formula_fastpath({"pdf_fastpath": True, "custom_model": MagicMock()})
 
 
+def test_glyph_and_structure_risk():
+    import numpy as np
+    from rapid_doc.model.formula.rapid_formula_pdf import _formula_risk
+
+    logits = np.array([[8., 0., 0.]])
+    node = dict(kind="char", font="MSAM10", char="O", latex_sym="O", env="")
+
+    def risk(n, scores=logits):
+        return _formula_risk([n], [-1], ["root"], 1, scores, logits)
+
+    assert risk(node) == "glyph_conflict"
+    assert risk(dict(node, char="ℏ", latex_sym=r"\}")) == "glyph_conflict"
+    assert risk(dict(node, char=">", latex_sym=">")) == "glyph_conflict"
+    assert risk(dict(node, char="≳", latex_sym="&", font="txsym")) == "glyph_conflict"
+    assert risk(dict(node, font="CMR10")) == ""
+    assert risk(dict(node, font="CMR10"), np.zeros_like(logits)) == "ambiguous_glyph"
+    assert risk(dict(node, kind="bar")) == "incomplete_fraction"
+    assert risk(dict(node, kind="rad")) == "incomplete_radical"
+    for kind in ("over", "under", "accent", "botaccent"):
+        assert risk(dict(node, kind=kind)) == "incomplete_accent"
+
+
+def test_pdf_serialization_and_matrix_risk():
+    from rapid_doc.model.formula.rapid_formula_pdf import _output_risk, _ragged_matrix
+
+    assert not _output_risk(r"f(x) \in (0,1]", [], [], [])
+    assert not _output_risk(r"\left\{ x \right.", [], [], [])
+    assert _output_risk(r"a \tan ( x )", [], [], []) == "ambiguous_function"
+    assert not _output_risk("P", [dict(kind="empty", char=""), dict(kind="char", char="P")],
+                            [-1, 0], ["root", "sub"])
+    for bad in ("x)", "[x", r"\{x)", "f(x]", r"\left\lfloor x \right]"):
+        assert _output_risk(bad, [], [], []) == "unbalanced_delimiter"
+    mark = dict(kind="accent", char="˙")
+    assert _output_risk("W", [mark], [-1], ["root"]) == "missing_symbol"
+    assert not _output_risk(r"\dot{\hat{W}}", [mark], [-1], ["root"])
+    assert _output_risk(r"\int x", [dict(kind="char", char="∫")] * 2, [-1, 0], ["root", "right"]) == "missing_symbol"
+    assert _output_risk("x", [dict(kind="char", char="2")] * 2, [-1, 0], ["root", "sup"]) == "missing_script"
+    cells = [dict(env="bmatrix")] + [dict(env="")] * 3
+    assert _ragged_matrix(cells[:3], [-1, 0, 0], ["root", "cellr", "celld"])
+    assert not _ragged_matrix(cells, [-1, 0, 0, 2], ["root", "cellr", "celld", "cellr"])
+
+
+def test_pdf_equivalent_notation_and_fragments():
+    from rapid_doc.model.formula.rapid_formula_pdf import _output_risk
+
+    def check(tex, source="", fallback=True):
+        nodes = [dict(kind="char", char=ch) for ch in source]
+        return _output_risk(tex, nodes, [-1] * len(nodes), ["root"] * len(nodes), allow_fallback=fallback)
+
+    for tex in (r"\left. \frac{df}{dx} \right|_{x=0}", r"\left| x \right.",
+                r"\left. f \right\vert", r"\left\| A \right.", r"\left|x\right|",
+                r"\left\langle x \right|", r"\left| x \right\rangle", r"\left. f \right\rfloor"):
+        assert not check(tex)
+    assert not check(r"\widehat{AB} + \widetilde{AB}", "ˆ˜")
+    assert not check(r"\iint x", "∫∫")
+    assert not check(r"\int\int x", "∬")
+    assert check(r"\iint x", "∫") == "missing_symbol"
+    assert check(r"\int x", "∫∫", False) == "missing_symbol"
+    assert not check("( x +", "(x+")
+    assert check("G^{[1}", "G[1") == "unbalanced_delimiter"
+    assert not check("G^{[1]}", "G[1]")
+    assert check(r"y / \in B") == "ambiguous_negation"
+    assert not check(r"y / \int f")
+    assert not check(r"y / \in B", fallback=False)
+    assert check("x )", "(x)") == "unbalanced_delimiter"
+    assert check("x ]", "x)") == "unbalanced_delimiter"
+    assert check("(x]", "(x]", False) == "unbalanced_delimiter"
+    assert not check("x )", "x", False)
+
+
+def test_kind_ambiguity_and_pdf_only_policy():
+    import numpy as np
+    from rapid_doc.model.formula.rapid_formula_pdf import _formula_risk
+
+    literal = dict(kind="char", char="x", latex_sym="x", font="CMR10", env="")
+    sure = np.log([[.98, .01, .01]])
+    split = np.log([[.48, .47, .05]])
+
+    def risk(node, sym, kind, fallback=True):
+        return _formula_risk([node], [-1], ["root"], 1, sym, kind, allow_fallback=fallback)
+
+    assert not risk(literal, sure, split)
+    assert risk(literal, sure, np.log([[.48, .05, .47]])) == "ambiguous_glyph"
+    assert risk(dict(literal, char="+", latex_sym="+"), sure, split) == "ambiguous_glyph"
+    assert risk(literal, split, sure) == "ambiguous_glyph"
+    assert not risk(literal, split, sure, False)
+    assert risk(dict(literal, kind="bar"), sure, split, False) == "incomplete_fraction"
+    assert risk(dict(literal, char="∇"), sure, split, False) == "glyph_conflict"
+
+
+def test_image_overlap_and_backdrop():
+    from rapid_doc.model.formula.rapid_formula_pdf import _image_blocks_formula
+    region = (10, 10, 30, 20)
+    assert not _image_blocks_formula((29.9, 10, 70, 20), False, region)
+    assert not _image_blocks_formula((0, 0, 100, 100), True, region)
+    assert _image_blocks_formula((0, 0, 100, 100), False, region)
+    assert _image_blocks_formula((20, 10, 70, 20), True, region)
+
+
+def test_lazy_hybrid_model_and_offline_fallback(monkeypatch):
+    from rapid_doc.model.formula import rapid_formula_model as api
+
+    visual = MagicMock()
+    monkeypatch.setattr(api, "RapidFormula", visual)
+    loader = MagicMock(side_effect=FileNotFoundError("offline"))
+    monkeypatch.setattr(api.RapidFormulaPdfModel, "__init__", loader)
+    engine = api.RapidFormulaModel()
+    page = {"_source_pdf_bytes": b"%PDF-", "_source_page_index": 0}
+    inline = {"pdf_page": page, "formula_res": {"category_id": 13}}
+    display = dict(inline, formula_res={"category_id": 14})
+    assert api.RapidFormulaPdfModel.eligible(display)
+    assert api.RapidFormulaPdfModel.eligible(display, allow_fallback=False)
+    engine.predict_pdf_entries([dict(display, formula_tag="(1)"), dict(inline, ocr_enable=True), dict(inline, rotated=True)])
+    loader.assert_not_called()
+    assert engine.predict_pdf_entries([display]) == [("", False, "model_unavailable")]
+    assert engine.latex_engine is visual.return_value
+    engine.predict_pdf_entries([inline])
+    loader.assert_called_once()
+    with pytest.raises(FileNotFoundError):
+        api.RapidFormulaModel({"pdf_model_dir_or_path": "absent.onnx"})
+    with pytest.raises(FileNotFoundError):
+        api.RapidFormulaModel({"model_type": "rapid_formula_pdf"})
+
+
+def test_mixed_image_and_local_hidden_text_fall_back():
+    # Reuse one image XObject as stationery, then as a small formula overlay.
+    import io
+
+    content = (
+        b"q 100 0 0 60 0 40 cm /Im Do Q "
+        b"BT /F1 12 Tf 10 90 Td (Formula) Tj 0 -14 Td (Example) Tj "
+        b"0 -14 Td (y =) Tj 0 -20 Td (a =) Tj 20 0 Td 3 Tr (b) Tj ET "
+        b"q 25 0 0 12 30 60 cm /Im Do Q q 2 0 0 2 70 40 cm /Outer Do Q"
+    )
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 100] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> /XObject << /Im 6 0 R /Outer 7 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray "
+        b"/BitsPerComponent 8 /Length 1 >>\nstream\n\x00\nendstream",
+        b"<< /Type /XObject /Subtype /Form /BBox [0 0 20 20] /Resources << /XObject << /Inner 8 0 R >> >> "
+        b"/Length 9 >>\nstream\n/Inner Do\nendstream",
+        b"<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Matrix [1 0 0 1 3 4] "
+        b"/Length 14 >>\nstream\n1 1 5 0.4 re f\nendstream",
+    ]
+    pdf = io.BytesIO()
+    pdf.write(b"%PDF-1.4\n")
+    offsets = []
+    for i, obj in enumerate(objects, 1):
+        offsets.append(pdf.tell())
+        pdf.write(b"%d 0 obj\n" % i + obj + b"\nendobj\n")
+    xref = pdf.tell()
+    pdf.write(b"xref\n0 9\n0000000000 65535 f \n")
+    for offset in offsets:
+        pdf.write(b"%010d 00000 n \n" % offset)
+    pdf.write(b"trailer << /Size 9 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF" % xref)
+    with pdfium.PdfDocument(pdf.getvalue()) as doc:
+        _, rules = extract_page_primitives(doc[0])
+        rule, = rules
+        left, top, right, bottom = rule["bbox"]
+        assert (left, (top + bottom) / 2, right) == pytest.approx((78, 49.6, 88), abs=0.01)
+    page = {"_source_pdf_bytes": pdf.getvalue(), "_source_page_index": 0}
+    entries = [dict(pdf_page=page, crop_bounds=b, scale=1, formula_res={"category_id": kind})
+               for kind, b in [(13, (8, 26, 60, 41)), (14, (8, 46, 60, 61)), (14, (8, 0, 65, 12))]]
+    model = object.__new__(RapidFormulaPdfModel)
+    model.predict_region = MagicMock(return_value=("ok", True, {"reason": "ok"}))
+    results = model.predict_pdf_entries(entries, tqdm_enable=False)
+    assert [r[2] for r in results] == ["image_or_hidden_text", "image_or_hidden_text", "ok"]
+    model.predict_region.assert_called_once()
+    assert [r[2] for r in model.predict_pdf_entries(entries, allow_fallback=False, tqdm_enable=False)] == [
+        "image_or_hidden_text", "image_or_hidden_text", "ok"
+    ]
+    assert model.predict_region.call_args.kwargs["allow_fallback"] is False
+
+
+@pytest.mark.skipif(not LOCAL_MODEL.is_file(), reason="local PDF weights missing")
+def test_real_formula_conflicts_and_legacy_operator():
+    engine = RapidFormulaPdfModel(LOCAL_MODEL)
+    for name, page_index, bounds, reason in [
+        ("demo1", 2, (434.16, 497.52, 453.24, 510.12), "glyph_conflict"),
+        ("demo2", 2, (340.2, 134.28, 533.52, 162.36), "operator_script"),
+        ("demo1", 3, (282.96, 279.36, 398.88, 310.32), "ok"),
+    ]:
+        with pdfium.PdfDocument(ROOT / "demo" / "pdfs" / (name + ".pdf")) as doc:
+            page = doc[page_index]
+            text, ok, info = engine.predict_region(page, *extract_page_primitives(page), bounds)
+            assert info["reason"] == reason
+            assert info["ok"] == ok == (reason == "ok")
+            if ok:
+                assert "i - 1" in text
+
+
 def test_tree_to_latex_postprocess_cleanup():
     # Single-row aligned with adjacent \text/\mathrm ASCII fragments collapses cleanly to \min / \mathrm{...}
     nodes = [
@@ -98,6 +293,17 @@ def test_tree_to_latex_postprocess_cleanup():
     ]
     latex7, _ = tree_to_latex(sub_nodes, [-1, 0], ["root", "celld"])
     assert latex7 == r"\substack{i \\ j}"
+
+    # Broken custom-encoded font glyph (e.g. AdvMathSymb 'ð' -> '(') tagged as text prefers decoded latex_sym
+    garbled_text_nodes = [
+        {"char": "\u00f0", "bbox": [0, 0, 5, 8], "size": 10.0, "kind": "text", "font_cmd": "", "env": "", "latex_sym": "("},
+        {"char": "S", "bbox": [6, 0, 11, 8], "size": 10.0, "kind": "text", "font_cmd": "", "env": "", "latex_sym": "S"},
+        {"char": "\u201c", "bbox": [12, 0, 16, 8], "size": 10.0, "kind": "text", "font_cmd": "", "env": "", "latex_sym": "<PASSTHROUGH>"},
+        {"char": "中", "bbox": [18, 0, 26, 8], "size": 10.0, "kind": "text", "font_cmd": "", "env": "", "latex_sym": "x"},
+    ]
+    latex8, diag8 = tree_to_latex(garbled_text_nodes, [-1, 0, 1, 2], ["root", "right", "right", "right"])
+    assert diag8["ok"] is True
+    assert latex8 == "( \\text{S\u201c中}"
 
     # Exhaustive audit: every canonical symbol produces brace-balanced, comment-safe LaTeX
     from rapid_doc.model.formula.rapid_formula_pdf import CANONICAL_SYMBOLS
@@ -276,3 +482,16 @@ def test_pdf_only_disabled_mode_skips_recognized_and_table_formulas():
     )
     assert pending2 == []
     assert layout2[0]["disabled_mode"] == "image"
+
+
+def test_single_image_rejects_pdf_model_before_loading(monkeypatch):
+    from rapid_doc import FormulaModelType, RapidFormula
+    from rapid_doc.model.formula.rapid_formula_self import main
+
+    def unexpected_load(*args):
+        pytest.fail("PDF-only mode must be rejected before model loading")
+
+    monkeypatch.setattr(main.ModelProcessor, "get_model_path", unexpected_load)
+    for model_type in ("rapid_formula_pdf", FormulaModelType.RAPID_FORMULA_PDF):
+        with pytest.raises(ValueError, match="requires PDF glyphs.*RapidDoc"):
+            RapidFormula(model_type=model_type)

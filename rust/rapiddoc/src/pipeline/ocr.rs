@@ -247,12 +247,13 @@ impl Engine {
                                             is_rule: nd.is_rule,
                                         })
                                         .collect();
-                                let pred = model.recognize_pdf_formula(
+                                let pred = model.recognize_pdf_formula_with_policy(
                                     &nodes,
                                     &region.bmps,
                                     region.bmp_size,
                                     rapiddoc_inference::formula::pdf_formula::DEFAULT_MIN_CONF,
                                     rapiddoc_inference::formula::pdf_formula::DEFAULT_MAX_NODES,
+                                    !r.formula_pdf_only,
                                 )?;
                                 if pred.ok {
                                     resolved_latex[*job_idx] = Some(pred.latex);

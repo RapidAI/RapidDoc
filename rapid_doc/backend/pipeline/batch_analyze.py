@@ -202,6 +202,14 @@ class BatchAnalyze:
         )
         # 5. 表格识别
         if self.table_enable:
+            if self._is_pdf_only_formula():
+                # Keep display regions in the page layout for body fallback, but
+                # let table text extraction read every unresolved cell.
+                for table in table_res_all_page:
+                    table["single_page_mfdetrec_res"] = [
+                        item for item in table["single_page_mfdetrec_res"]
+                        if (item.get("latex") or "").strip()
+                    ]
             self._run_table_recognition(atom_model_manager, table_res_all_page, pdf_dict_list, scale_list)
         if not self.table_enable or not self.formula_enable or self._is_pdf_only_formula():
             self._recover_disabled_regions(ocr_res_all_page, pdf_dict_list, scale_list, atom_model_manager)
@@ -360,6 +368,7 @@ class BatchAnalyze:
             page_rotated = bool(
                 pdf_page.get('rotate_label') in ("90", "180", "270")
                 or pdf_page.get('_layout_quarter_turns')
+                or pdf_page.get('_layout_rectify')
             )
             for formula_res in formula_res_list:
                 formula_crop_res = _expand_formula_crop_res(
@@ -487,7 +496,8 @@ class BatchAnalyze:
         """执行公式识别"""
         if not formula_res_all_page:
             return
-        if getattr(self.model.formula_model, "pdf_engine", None) is not None:
+        if (getattr(self.model.formula_model, "pdf_engine", None) is not None
+                or getattr(self.model.formula_model, "pdf_pending", False) is True):
             pdf_results = self.model.formula_model.predict_pdf_entries(formula_res_all_page)
             remaining = []
             handled = 0

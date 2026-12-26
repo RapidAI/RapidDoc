@@ -193,7 +193,7 @@ async function recognizePdfFormula(cpu, mod, models, base, pdfFormula, report, p
       totalLen += t.data.length;
     }
     const packed = new Float32Array(totalLen);
-    const info = {};
+    const info = { pdf_only: pdfFormula.pdfOnly === true };
     let offset = 0;
     for (const name of PDF_FORMULA_OUTPUTS) {
       const t = outputs[name];

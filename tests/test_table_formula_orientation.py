@@ -68,13 +68,16 @@ def test_only_owned_formula_is_oriented_and_recognized_once(monkeypatch, label, 
     prepare_table_formula_crops(formulas, tables, [{}], [2], Mock(), {}, {})
     np.testing.assert_array_equal(formulas[0]['formula_img'], np.rot90(crop, turns))
     np.testing.assert_array_equal(formulas[0]['unmasked_formula_img'], np.rot90(crop + 1, turns))
+    assert bool(formulas[0].get('rotated')) == bool(turns)
     for f in formulas[1:]:
+        assert not f.get('rotated')
         np.testing.assert_array_equal(f['formula_img'], crop)
     assert [f['formula_res'] for f in formulas] == original
     assert tables[0]['_formula_direction_probe'] == (['cached-detection'], label)
     probe.assert_called_once()
     batch = BatchAnalyze.__new__(BatchAnalyze)
     batch.model = Mock()
+    batch.model.formula_model.pdf_engine = None
     batch.formula_base_batch_size = 1
     batch.model.formula_model.batch_predict.return_value = ['A', 'B', 'C']
     batch._run_formula_recognition(formulas)
@@ -132,3 +135,70 @@ def test_table_stage_reuses_probe_and_matches_formula_in_rotated_coordinates(mon
     assert table_model.predict.call_args.args[3] == masks
     assert formula['bbox'] == [1, 2, 4, 8]
     assert '_formula_direction_probe' not in item
+
+
+@pytest.mark.parametrize("ocr", [True, False], ids=["scan", "native"])
+@pytest.mark.parametrize("category", [13, 14], ids=["inline", "display"])
+def test_pdf_only_table_redetects_missed_formula_without_unmasking_hits(
+    monkeypatch, ocr, category
+):
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    from rapid_doc.backend.pipeline import batch_analyze
+
+    image = np.full((120, 240, 3), 255, np.uint8)
+    image[35:45, 50:78] = 0
+    image[35:45, 150:178] = 0
+    layout = [{"category_id": 5, "poly": [0, 0, 240, 0, 240, 120, 0, 120]}]
+    for x in (40, 140):
+        layout.append({"category_id": category, "bbox": [x, 30, x+40, 50],
+                       "poly": [x, 30, x+40, 30, x+40, 50, x, 50]})
+
+    formula = SimpleNamespace(
+        pdf_engine=object(), latex_engine=None,
+        predict_pdf_entries=Mock(return_value=[("", False, "low_conf"), ("x", True, "")]),
+    )
+    table_model = Mock(spec=["predict"])
+    table_model.predict.return_value = "<table><tr><td>123</td></tr></table>"
+    manager = Mock()
+    manager.get_model.return_value = SimpleNamespace(
+        device="cpu", ocr_model=None, formula_model=formula,
+        table_model=table_model, layout_model=SimpleNamespace(model_type=None),
+    )
+    analyzer = BatchAnalyze(
+        manager, 1, True, True, ocr_config={"seal_enable": False},
+        table_config={"use_rule_table": False, "table_image_enable": False},
+        formula_config={"model_type": "rapid_formula_pdf"},
+    )
+    atoms = Mock()
+    atoms.get_atom_model.return_value = table_model
+    monkeypatch.setattr(batch_analyze, "AtomModelSingleton", lambda: atoms)
+    monkeypatch.setattr(analyzer, "_run_layout_detection", lambda *a: [layout])
+    monkeypatch.setattr(analyzer, "_run_traditional_ocr", lambda *a: None)
+    monkeypatch.setattr(batch_analyze, "split_native_columns", lambda *a: None)
+    monkeypatch.setattr(batch_analyze, "recover_layout_text", lambda *a: ([], []))
+    monkeypatch.setattr(batch_analyze, "_run_ocr_rec_postprocess", lambda *a: None)
+    monkeypatch.setattr(analyze_utils, "_get_table_ocr_model", Mock())
+    monkeypatch.setattr(analyze_utils, "txt_most_angle_extract_table", lambda *a, **k: ("0", [0]))
+
+    probes = []
+    boxes = [[[40, 30], [80, 30], [80, 50], [40, 50]]]
+
+    def detect(model, img, masks, **kwargs):
+        probes.append((len(masks), np.count_nonzero(img[:, :, 0] == 0)))
+        return boxes if probes[-1][1] else []
+
+    monkeypatch.setattr(analyze_utils, "_detect_table_text", detect)
+    for method, index in [("_run_table_ocr", 2), ("_extract_table_text_from_pdf", 3)]:
+        def extract(*args, index=index):
+            return [(boxes[0], "123", 1.0)] if args[index] else []
+        monkeypatch.setattr(analyze_utils, method, Mock(side_effect=extract))
+
+    analyzer([(Image.fromarray(image), 1, ocr, "ch", {"blocks": [], "ori_image_list": []})])
+    assert probes == [(2, 0), (1, 280)]
+    assert analyze_utils._run_table_ocr.called == ocr
+    assert analyze_utils._extract_table_text_from_pdf.called != ocr
+    assert table_model.predict.call_args.args[1][0][1] == "123"
+    assert [h["latex"] for h in table_model.predict.call_args.args[3]] == ["x"]

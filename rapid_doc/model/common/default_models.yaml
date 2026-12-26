@@ -41,7 +41,7 @@ formula:
       SHA256: 780151a2ef4b176a94aad053a999ff1323bb19ac176fe354f2152ee01bb2f58e
     rapid_formula_pdf:
       model_dir_or_path: https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/master/formula/RapidFormula-PDF/rapid_formula_pdf.onnx
-      SHA256: 3577235461974dc34ea0105c90cf288202b47f51aeff87fd6c1e81481fbf08a4
+      SHA256: 34540a45b8dcf2855f68ce2244f4c86fe273bca1299e20f800be251d10a2f301
     pp_formulanet_plus_s:
       model_dir_or_path: https://www.modelscope.cn/models/RapidAI/RapidDoc/resolve/v1.0.1/formula/PP-FormulaNet_plus-S/pp_formulanet_plus_s.onnx
       SHA256: a97f156a3d5fc957f29321083cba1517ffde29e99fbd6d2d36958f1fe128fbbf

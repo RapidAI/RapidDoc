@@ -289,6 +289,13 @@ unsafe fn is_visible_path(
     false
 }
 
+fn image_blocks_formula(b: [f64; 4], behind: bool, r: [f64; 4]) -> bool {
+    let dx = b[2].min(r[2]) - b[0].max(r[0]);
+    let dy = b[3].min(r[3]) - b[1].max(r[1]);
+    dx.min(dy) > 0.25
+        && !(behind && b[0] <= r[0] && b[1] <= r[1] && b[2] >= r[2] && b[3] >= r[3])
+}
+
 #[allow(clippy::too_many_arguments)]
 unsafe fn collect_paths_from_container(
     api: &dyn PdfiumLibraryBindings,
@@ -300,9 +307,14 @@ unsafe fn collect_paths_from_container(
     rules: &mut Vec<FormulaGlyphNode>,
     strokes: &mut Vec<[f64; 4]>,
     other_paths: &mut Vec<[f64; 4]>,
+    blocked: &mut Vec<[f64; 4]>,
+    images: &mut Vec<([f64; 4], bool)>,
+    form_bounds: Option<[f64; 4]>,
+    transform: [f64; 4],
     depth: usize,
 ) {
     if depth > 4 {
+        blocked.extend(form_bounds);
         return;
     }
     let count = if is_form {
@@ -310,6 +322,7 @@ unsafe fn collect_paths_from_container(
     } else {
         api.FPDFPage_CountObjects(container as FPDF_PAGE)
     };
+    let mut seen_content = false;
     for idx in 0..count.max(0) {
         let obj = if is_form {
             api.FPDFFormObj_GetObject(container as FPDF_PAGEOBJECT, idx as c_ulong)
@@ -320,7 +333,17 @@ unsafe fn collect_paths_from_container(
             continue;
         }
         let otype = api.FPDFPageObj_GetType(obj);
+        seen_content |= matches!(otype, FPDF_PAGEOBJ_TEXT | FPDF_PAGEOBJ_FORM);
+        let [sx, sy, tx, ty] = transform;
         if otype == FPDF_PAGEOBJ_FORM {
+            let bounds = form_bounds.or_else(|| obj_bounds_tl(api, obj, page_h));
+            let mut m = FS_MATRIX { a: 0., b: 0., c: 0., d: 0., e: 0., f: 0. };
+            if api.FPDFPageObj_GetMatrix(obj, &mut m) == 0
+                || m.b != 0. || m.c != 0. || m.a <= 0. || m.d <= 0.
+            {
+                blocked.extend(bounds);
+                continue;
+            }
             collect_paths_from_container(
                 api,
                 syms,
@@ -331,8 +354,24 @@ unsafe fn collect_paths_from_container(
                 rules,
                 strokes,
                 other_paths,
+                blocked,
+                images,
+                bounds,
+                [sx * m.a as f64, sy * m.d as f64, sx * m.e as f64 + tx, sy * m.f as f64 + ty],
                 depth + 1,
             );
+        } else if otype == FPDF_PAGEOBJ_IMAGE && !is_form {
+            if let Some(b) = obj_bounds_tl(api, obj, page_h) {
+                let area = (b[2].min(page_w) - b[0].max(0.)).max(0.)
+                    * (b[3].min(page_h) - b[1].max(0.)).max(0.);
+                images.push((b, !seen_content && area >= 0.20 * page_w * page_h));
+            }
+        } else if otype == FPDF_PAGEOBJ_IMAGE
+            || (otype == FPDF_PAGEOBJ_TEXT
+                && api.FPDFTextObj_GetTextRenderMode(obj) == FPDF_TEXTRENDERMODE_INVISIBLE)
+        {
+            // Form children use local coordinates. Gate their enclosing page object.
+            blocked.extend(form_bounds.or_else(|| obj_bounds_tl(api, obj, page_h)));
         } else if otype == FPDF_PAGEOBJ_PATH {
             let Some([x0, y0, x1, y1]) = obj_bounds_tl(api, obj, page_h) else {
                 continue;
@@ -340,6 +379,13 @@ unsafe fn collect_paths_from_container(
             if !is_visible_path(api, syms, obj) {
                 continue;
             }
+            // Glyph boxes are page-relative. Form paths use a bottom-left local origin.
+            let [x0, y0, x1, y1] = if is_form {
+                let top = |y| page_h - (sy * (page_h - y) + ty);
+                [sx * x0 + tx, top(y0), sx * x1 + tx, top(y1)]
+            } else {
+                [x0, y0, x1, y1]
+            };
             let w = x1 - x0;
             let h = y1 - y0;
             if w >= 2.0 && (0.0..=3.5).contains(&h) && w > h * 2.2 {
@@ -348,7 +394,7 @@ unsafe fn collect_paths_from_container(
                     get_lw(obj, &mut lw);
                 }
                 let y_mid = (y0 + y1) * 0.5;
-                let half_h = (h * 0.5).max(lw as f64 * 0.5).max(0.25);
+                let half_h = (h * 0.5).max(lw as f64 * sy * 0.5).max(0.25);
                 rules.push(FormulaGlyphNode {
                     ch: "-".into(),
                     font: "RULE".into(),
@@ -486,16 +532,15 @@ unsafe fn extract_page_primitives_full(
     text: FPDF_TEXTPAGE,
     pw: f64,
     ph: f64,
+    blocked: &mut Vec<[f64; 4]>,
+    images: &mut Vec<([f64; 4], bool)>,
 ) -> (Vec<FormulaGlyphNode>, Vec<FormulaGlyphNode>, Vec<[f64; 4]>) {
     let mut glyphs = Vec::new();
     let n_chars = api.FPDFText_CountChars(text).max(0);
     let mut i = 0i32;
     while i < n_chars {
         let mut cp = api.FPDFText_GetUnicode(text, i);
-        if cp == 0 {
-            i += 1;
-            continue;
-        }
+        // Zero may encode a visible CMEX fence. Keep its box and ink.
         let char_idx = i;
         if (0xD800..=0xDBFF).contains(&cp) && (i + 1) < n_chars {
             let cp2 = api.FPDFText_GetUnicode(text, i + 1);
@@ -513,7 +558,7 @@ unsafe fn extract_page_primitives_full(
             continue;
         };
         // Never skip 0x09..0x0D by whitespace: pdfLaTeX Type1 fonts (CMMI/CMEX) encode math glyphs there.
-        if cp == 0x20 || cp == 0xA0 {
+        if matches!(cp, 0x20 | 0xA0 | 0xFE00..=0xFE0F | 0xE0100..=0xE01EF) {
             continue;
         }
         let (mut left, mut right, mut bottom, mut top) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
@@ -556,7 +601,7 @@ unsafe fn extract_page_primitives_full(
         if font_name.is_empty() && matches!(cp, 0x09 | 0x0A | 0x0D) {
             continue;
         }
-        let ch_str = if is_legacy_symbol_font(&font_name) {
+        let ch_str = if cp == 0 || is_legacy_symbol_font(&font_name) {
             String::new()
         } else {
             ch_scalar.to_string()
@@ -588,6 +633,10 @@ unsafe fn extract_page_primitives_full(
         &mut rules,
         &mut strokes,
         &mut other_paths,
+        blocked,
+        images,
+        None,
+        [1., 1., 0., 0.],
         0,
     );
     let covered_radicals = recover_vector_radicals(&mut glyphs, &rules, &strokes);
@@ -969,8 +1018,11 @@ pub fn extract_document_regions(
                 continue;
             }
 
-            let (glyphs, rules, unhandled_paths) =
-                extract_page_primitives_full(api, &syms, page_guard.page, page_guard.text, pw, ph);
+            let mut blocked = Vec::new();
+            let mut images = Vec::new();
+            let (glyphs, rules, unhandled_paths) = extract_page_primitives_full(
+                api, &syms, page_guard.page, page_guard.text, pw, ph, &mut blocked, &mut images,
+            );
 
             let mut regions = Vec::with_capacity(bboxes_pt.len());
             for &bbox_pt in bboxes_pt {
@@ -983,6 +1035,17 @@ pub fn extract_document_regions(
                         bmps: Vec::new(),
                         bmp_size,
                         skip_reason: Some("invalid_bbox"),
+                    });
+                    continue;
+                }
+                if blocked.iter().any(|&b| rect_intersects(b, bbox_pt))
+                    || images.iter().any(|&(b, behind)| image_blocks_formula(b, behind, bbox_pt))
+                {
+                    regions.push(ExtractedFormulaRegion {
+                        nodes: Vec::new(),
+                        bmps: Vec::new(),
+                        bmp_size,
+                        skip_reason: Some("image_or_hidden_text"),
                     });
                     continue;
                 }
@@ -1029,12 +1092,22 @@ pub fn extract_document_regions(
                     });
                     continue;
                 }
-                if !nodes.iter().any(|nd| !nd.is_rule) {
+                // Eliminate exact duplicate paint operations, not nearby letters.
+                let mut seen = std::collections::HashSet::new();
+                let mut ambiguous_ligature = false;
+                nodes.retain(|nd| {
+                    let keep = nd.is_rule || nd.ch.is_empty()
+                        || seen.insert((nd.ch.clone(), nd.font.clone(), nd.bbox.map(f32::to_bits)));
+                    // PDFium assigns both letters of an ff ligature the same box.
+                    ambiguous_ligature |= !keep && nd.ch == "f";
+                    keep
+                });
+                if (allow_fallback && ambiguous_ligature) || !nodes.iter().any(|nd| !nd.is_rule) {
                     regions.push(ExtractedFormulaRegion {
                         nodes,
                         bmps: Vec::new(),
                         bmp_size,
-                        skip_reason: Some("rules_only"),
+                        skip_reason: Some(if ambiguous_ligature { "ambiguous_ligature" } else { "rules_only" }),
                     });
                     continue;
                 }
