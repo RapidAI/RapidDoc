@@ -13,6 +13,9 @@
 | C/C++、Go | 同一工作流选择 `github`，公开 SDK Release | 六个 ZIP 的 SHA-256、Go 模块标签及代理版本 |
 | Rust | SDK Release 公开后执行 `publish-crates.yml` | crates.io 的主库、CLI 和依赖包 |
 | 浏览器 WASM | 验证、打包并交付用户自行部署 | 浏览器回归和静态包完整性，当前未独立发布 npm 包 |
+| RapidDoc 官网 | 同步 hzkitty-web 的版本、使用示例、功能文案和最新评分 | 检查中英文与移动端，交付阿里云静态 ZIP |
+
+每次发布在 hzkitty-web 中设置 `RAPIDDOC_ROOT` 指向本次 RapidDoc 源码，`RAPIDDOC_WASM_DIR` 指向已验证的 `bindings/wasm`。执行 `npm run sync:release`，对照 README 的 OmniDocBench 全量结果，仅展示 Overall 最高的一行 RapidDoc 成绩，所有分项须来自同一组评测，检查各语言示例与默认模型配置，更新中英文文案。运行 `npm run check:release`、`npm run check`、`npm run build`，预览并验证页面后将 dist 目录内容打成 ZIP，确保 index.html 位于根目录。由用户上传阿里云。
 
 确认 Python 与 SDK 两份 GitHub Releases 均公开。逐项记录版本、链接和失败项。单次 `publish-sdk.yml` 只发布一个目标，其他目标显示 skipped 时仍需独立执行。补发前先核实公共仓库和部署回执，避免重复上传已发布版本。
 
