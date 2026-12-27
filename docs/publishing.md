@@ -21,6 +21,15 @@
 
 Java 和 Node.js 发布后在对应版本的源码上运行 `python scripts/release/verify_java_node.py`（Python 3.11+），或手动执行 `verify-java-node.yml`。脚本下载并校验公开包，核实 npm 的 latest 和各平台依赖。若运行时版本未变，Maven 发布会比较六个已上架的 ORT 包，仅复用内容一致的版本。
 
+### GitHub Releases 安装区
+
+Python 主包与原生 SDK 的两份 Release 开头都放同一份安装区，便于从任一入口直接安装。按本轮实际发布版本填写，发布后回读两份正文，逐项核实以下内容。
+
+- Python 主包 `rapid-doc[cpu]` 和 Rust Python 绑定 `rapid-doc-rust[cpu]` 分别给出固定版本的 pip 命令，区分主包版本与 SDK 版本。
+- Rust 提供默认的 `cargo add rapiddoc@版本`，单独说明仅自动下载 ORT 的 `download-runtime` 兼容模式。
+- Node.js 提供 `npm install rapid-doc@版本`，Go 提供带 `@v版本` 的完整模块安装命令，Java 提供可复制的 Maven 依赖 XML。
+- C/C++ 链接本轮六平台 ZIP 和接口说明，浏览器 WASM 链接对应版本的构建说明与在线体验。核实每个链接指向正确的版本。
+
 ## 0.1.3 构建
 
 Python 主包版本为 0.9.14。原生 SDK 和各语言绑定共用 0.1.3 版本号。六平台产物和两份校验文件来自[构建 52070202290](https://github.com/RapidAI/RapidDoc/actions/runs/52070202290)。以下 0.1.2 的验收记录仅适用于原版本。
