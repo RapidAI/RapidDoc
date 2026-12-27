@@ -1,14 +1,18 @@
 # Copyright (c) Opendatalab. All rights reserved.
 
+import asyncio
 import base64
 import html
 import inspect
 import os
 import re
-import time
+import shutil
 import zipfile
+from io import BytesIO
+from importlib.resources import files
 from pathlib import Path
 from urllib.parse import quote
+from uuid import uuid4
 
 import click
 import gradio as gr
@@ -17,10 +21,11 @@ load_dotenv()
 from gradio_pdf import PDF
 from loguru import logger
 
-from rapid_doc.cli.common import prepare_env, read_fn, aio_do_parse, pdf_suffixes, image_suffixes, office_suffixes
+from rapid_doc import RapidDoc
+from rapid_doc.cli.common import pdf_suffixes, image_suffixes, office_suffixes
+from rapid_doc.utils.config_reader import get_processing_window_size
 from rapid_doc.utils.hash_utils import str_sha256
 from rapid_doc.version import __version__
-from rapid_doc.model.table.rapid_table_self import ModelType as TableModelType, EngineType as TableEngineType
 
 
 def copy_button_kwargs(component_cls, buttons):
@@ -190,44 +195,36 @@ OFFICE_VIEWER_HEAD = """
 
 
 async def parse_doc(doc_path, output_dir, end_page_id, is_ocr, formula_enable, table_enable, language, backend, url):
-    os.makedirs(output_dir, exist_ok=True)
+    if backend != "pipeline":
+        raise ValueError(f"Unsupported Gradio backend: {backend}")
+    path = Path(doc_path)
+    office = path.suffix.lower().lstrip(".") in office_suffixes
+    method = "ocr" if is_ocr and not office else "auto"
+    stem = re.sub(r"[^\w.]", "_", path.stem)
+    name = f"{stem}_{uuid4().hex[:12]}"
 
-    try:
-        file_name = f'{safe_stem(Path(doc_path).stem)}_{time.strftime("%y%m%d_%H%M%S")}'
-        pdf_data = read_fn(doc_path)
-        # 检测 office 文件类型
-        file_suffix = Path(doc_path).suffix.lower().lstrip('.')
-        if file_suffix in office_suffixes:
-            # office 文件使用固定的 env_name，parse_method 设为默认值（aio_do_parse 内部会处理）
-            env_name = "office"
-            parse_method = "auto"
-        else:
-            parse_method = 'ocr' if is_ocr else 'auto'
-            env_name = parse_method
-
-        local_image_dir, local_md_dir = prepare_env(output_dir, file_name, env_name)
-        ocr_config = {}
-        table_config = {
-            # "use_word_box": False,  # 使用单字坐标匹配单元格，默认 False
-        }
-        await aio_do_parse(
-            output_dir=output_dir,
-            pdf_file_names=[file_name],
-            pdf_bytes_list=[pdf_data],
-            p_lang_list=[language],
-            parse_method=parse_method,
-            end_page_id=end_page_id,
-            formula_enable=formula_enable,
-            table_enable=table_enable,
-            backend=backend,
-            server_url=url,
-            ocr_config=ocr_config,
-            table_config=table_config,
+    def parse():
+        engine = RapidDoc(
+            pdf_pages_batch=get_processing_window_size(default=64),
         )
-        return local_md_dir, file_name
-    except Exception as e:
-        logger.exception(e)
-        return None
+        # A named stream keeps the input format and isolates concurrent uploads.
+        with BytesIO(path.read_bytes()) as stream:
+            stream.name = name + path.suffix
+            engine(
+                stream, output_dir=output_dir, lang=language,
+                parse_method=method, end_page_id=int(end_page_id),
+                formula_enable=formula_enable, table_enable=table_enable,
+                f_draw_layout_bbox=True, f_draw_span_bbox=True,
+                f_dump_orig_pdf=True,
+            )
+        if office:
+            # 0.9.14 only exports originals for PDFs and images.
+            original = Path(output_dir) / name / "office" / f"{name}_origin{path.suffix.lower()}"
+            if not original.is_file():
+                shutil.copyfile(path, original)
+
+    await asyncio.to_thread(parse)
+    return str(Path(output_dir) / name / ("office" if office else method)), name
 
 
 def compress_directory_to_zip(directory_path, output_zip_path):
@@ -312,16 +309,8 @@ async def to_markdown(file_path, end_pages=10, is_ocr=False, formula_enable=True
     if file_path is None:
         return None, None, None, *build_preview_updates(None)
 
-    file_suffix = Path(file_path).suffix[1:].lower()
-    # office 文件不需要转换为 PDF，直接使用原始文件路径
-    file_suffix = Path(file_path).suffix.lower().lstrip('.')
-    is_office = file_suffix in office_suffixes
-    if is_office:
-        parse_file_path = file_path
-    else:
-        parse_file_path = to_pdf(file_path)
-    # 获取识别的md文件以及压缩包文件路径
-    local_md_dir, file_name = await parse_doc(parse_file_path, '../../docker/output', end_pages - 1, is_ocr, formula_enable, table_enable, language, backend, url)
+    is_office = Path(file_path).suffix.lower().lstrip(".") in office_suffixes
+    local_md_dir, file_name = await parse_doc(file_path, '../../docker/output', end_pages - 1, is_ocr, formula_enable, table_enable, language, backend, url)
     archive_zip_path = os.path.join('../../docker/output', str_sha256(local_md_dir) + '.zip')
     zip_archive_success = compress_directory_to_zip(local_md_dir, archive_zip_path)
     if zip_archive_success == 0:
@@ -412,7 +401,6 @@ def build_preview_updates(file_path):
     if file_suffix in pdf_suffixes:
         preview_pdf_path = file_path
     else:
-        # preview_pdf_path = to_pdf(file_path)
         preview_pdf_path = None
 
 
@@ -433,40 +421,12 @@ latex_delimiters_type_all = latex_delimiters_type_a + latex_delimiters_type_b
 
 header_path = 'header.html'
 if not os.path.exists(header_path):
-    header_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'resources', 'header.html')
+    header_path = files("rapid_doc").joinpath("resources", "header.html")
 
-with open(header_path, 'r') as header_file:
+with open(header_path, 'r', encoding='utf-8') as header_file:
     header = header_file.read()
 
 all_lang = ['ch_lite']
-
-def safe_stem(file_path):
-    stem = Path(file_path).stem
-    # 只保留字母、数字、下划线和点，其他字符替换为下划线
-    return re.sub(r'[^\w.]', '_', stem)
-
-
-def to_pdf(file_path):
-
-    if file_path is None:
-        return None
-
-    pdf_bytes = read_fn(file_path)
-
-    # unique_filename = f'{uuid.uuid4()}.pdf'
-    unique_filename = f'{safe_stem(file_path)}.pdf'
-
-    # 构建完整的文件路径
-    tmp_file_path = os.path.join(os.path.dirname(file_path), unique_filename)
-
-    # 将字节数据写入文件
-    with open(tmp_file_path, 'wb') as tmp_pdf_file:
-        if isinstance(pdf_bytes, dict):
-            pdf_bytes = pdf_bytes["pdf_bytes"]
-        tmp_pdf_file.write(pdf_bytes)
-
-    return tmp_file_path
-
 
 def update_file_preview(file_path):
     return build_preview_updates(file_path)
