@@ -2,6 +2,21 @@
 
 已发布的镜像及各标签支持的架构见 [Docker Hub](https://hub.docker.com/r/hzkitty/rapid-doc/tags)。
 
+## 本地测试 Auto 镜像
+
+以下示例适用于 Linux 上配置了 NVIDIA Container Toolkit 的主机。Auto 使用 WebGPU，经 Vulkan 访问显卡，首次推理会按模型校准。正式 CPU 标签不变。
+
+```bash
+docker build -f docker/DockerfileAuto -t rapid-doc:0.9.14-auto .
+docker run --rm --gpus all -p 127.0.0.1:8888:8888 \
+  -e NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics \
+  --mount type=bind,src=/etc/vulkan/icd.d/nvidia_icd.json,dst=/etc/vulkan/icd.d/nvidia_icd.json,readonly \
+  --mount type=bind,src=/usr/share/glvnd/egl_vendor.d/10_nvidia.json,dst=/usr/share/glvnd/egl_vendor.d/10_nvidia.json,readonly \
+  rapid-doc:0.9.14-auto
+```
+
+挂载源路径以宿主机实际安装位置为准。请求解析后查看日志中的 `selected gpu`、`selected cpu` 或 `using CPU`，仅看到显卡名称无法证明模型已加速。Windows Docker Desktop 下仅传入 `/dev/dxg` 仍可能缺少 Linux Vulkan 硬件驱动。Windows 原生安装 `rapid-doc[auto]` 可使用 DirectML。
+
 ## 镜像构建
 
 如果需要自己构建镜像
