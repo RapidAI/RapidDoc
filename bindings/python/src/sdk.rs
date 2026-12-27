@@ -4,6 +4,11 @@ use pyo3::exceptions::PyNotImplementedError;
 use pyo3::types::PyDict;
 use rapiddoc::sdk::{Config, ParseOptions, RapidDoc, Resources};
 
+#[pyfunction]
+pub fn document_schedule(py: Python<'_>, count: usize) -> (usize, usize) {
+    py.detach(|| rapiddoc::sdk::document_schedule(&Config::default().device, count))
+}
+
 fn config_error(error: rapiddoc_core::Error) -> PyErr {
     if error.code == rapiddoc_core::ErrorCode::Unsupported {
         PyNotImplementedError::new_err(error.message)

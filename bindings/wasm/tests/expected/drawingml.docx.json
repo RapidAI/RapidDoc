@@ -20,7 +20,7 @@
         "type": "chart"
       },
       {
-        "page_idx": 0,
+        "page_idx": 1,
         "text": "1",
         "type": "text"
       },
@@ -28,11 +28,11 @@
         "chart_caption": [],
         "content": "<table><thead><tr><th></th><th>Series 4</th><th>Series 5</th><th>Series 8</th></tr></thead><tbody><tr><td>Category 5</td><td>4.3</td><td>2.4</td><td>2</td></tr><tr><td>Category 6</td><td>2.5</td><td>4.4</td><td>2</td></tr><tr><td>Category 7</td><td>3.5</td><td>1.8</td><td>3</td></tr><tr><td>Category 8</td><td>4.5</td><td>2.8</td><td>5</td></tr></tbody></table>",
         "img_path": "",
-        "page_idx": 0,
+        "page_idx": 1,
         "type": "chart"
       },
       {
-        "page_idx": 0,
+        "page_idx": 1,
         "text": "2",
         "type": "text"
       },
@@ -40,7 +40,7 @@
         "chart_caption": [],
         "content": "<table><thead><tr><th></th><th>Series 7</th><th>Series 5</th><th>Series 6</th></tr></thead><tbody><tr><td>Category 5</td><td>4.3</td><td>2.4</td><td>2</td></tr><tr><td>Category 6</td><td>2.5</td><td>4.4</td><td>2</td></tr><tr><td>Category 7</td><td>3.5</td><td>1.8</td><td>3</td></tr><tr><td>Category 8</td><td>4.5</td><td>2.8</td><td>5</td></tr></tbody></table>",
         "img_path": "",
-        "page_idx": 0,
+        "page_idx": 1,
         "type": "chart"
       }
     ],
@@ -107,9 +107,15 @@
               ],
               "index": 2,
               "type": "chart"
-            },
+            }
+          ]
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 1,
+          "para_blocks": [
             {
-              "index": 3,
+              "index": 0,
               "lines": [
                 {
                   "spans": [
@@ -125,7 +131,7 @@
             {
               "blocks": [
                 {
-                  "index": 4,
+                  "index": 1,
                   "lines": [
                     {
                       "spans": [
@@ -140,11 +146,11 @@
                   "type": "chart_body"
                 }
               ],
-              "index": 4,
+              "index": 1,
               "type": "chart"
             },
             {
-              "index": 5,
+              "index": 2,
               "lines": [
                 {
                   "spans": [
@@ -160,7 +166,7 @@
             {
               "blocks": [
                 {
-                  "index": 6,
+                  "index": 3,
                   "lines": [
                     {
                       "spans": [
@@ -175,14 +181,14 @@
                   "type": "chart_body"
                 }
               ],
-              "index": 6,
+              "index": 3,
               "type": "chart"
             }
           ]
         }
       ]
     },
-    "source_page_count": 1
+    "source_page_count": 2
   },
   "input": "demo/docx/drawingml.docx",
   "models": [],

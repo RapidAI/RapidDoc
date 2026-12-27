@@ -6,6 +6,60 @@ import pytest
 
 from rapid_doc import RapidDoc
 from rapid_doc.backend.pipeline.batch_analyze import BatchAnalyze
+from rapid_doc.utils import schedule
+
+
+@pytest.mark.parametrize("device,cores,ram,free,expected", [
+    ("cpu", 24, 24, 0, (4, 16)),
+    ("cpu", 8, 10, 0, (2, 4)),
+    ("cpu", 4, 32, 0, (2, 8)),
+    ("cpu", 4, 7, 0, (2, 4)),
+    ("cpu", 4, 3, 0, (1, 2)),
+    ("cuda", 24, 24, 20000, (4, 16)),
+    ("cuda:0", 24, 24, 8000, (2, 8)),
+    ("cuda", 24, 24, 0, (1, 4)),
+    ("cuda", 24, 4, 22000, (1, 2)),
+    ("webgpu", 24, 24, 0, (1, 1)),
+])
+def test_auto_document_schedule(monkeypatch, device, cores, ram, free, expected):
+    monkeypatch.setenv("RAPID_DOC_DEVICE_MODE", device)
+    monkeypatch.setattr(schedule, "_cores", lambda: cores)
+    monkeypatch.setattr(schedule, "_available_gib", lambda: ram)
+    monkeypatch.setattr(schedule, "_gpu_mib", lambda: free)
+    assert schedule.document_schedule(60) == expected
+    assert schedule.document_schedule(1) == (1, 1)
+    assert schedule.document_schedule(2) == (min(2, expected[0]), min(2, expected[1]))
+
+
+def test_auto_windows_and_override(monkeypatch, tmp_path):
+    import rapid_doc.main as sdk
+
+    paths = [tmp_path / f"{i}.pdf" for i in range(9)]
+    for p in paths:
+        p.write_bytes(b"pdf")
+    calls = []
+    monkeypatch.setattr(sdk, "document_schedule", lambda count: (2, 4))
+    original = sdk.ThreadPoolExecutor.map
+
+    def track(pool, function, items):
+        calls.append(list(items))
+        return original(pool, function, items)
+
+    monkeypatch.setattr(sdk.ThreadPoolExecutor, "map", track)
+    for workers in ("auto", 2):
+        engine = RapidDoc(max_workers=workers)
+        monkeypatch.setattr(engine, "_parse_pipeline_document", lambda **kw: kw["name"])
+        assert engine(paths) == [p.stem for p in paths]
+    assert calls == [list(range(4)), list(range(4, 8)), [8], list(range(9))]
+
+
+def test_cpu_formula_budget(monkeypatch):
+    monkeypatch.setattr(schedule, "_cores", lambda: 16)
+    monkeypatch.setattr(schedule, "_available_gib", lambda: 8)
+    assert schedule.cpu_formula_workers(4) == 2
+    assert schedule.cpu_formula_workers(8) == 1
+    monkeypatch.setattr(schedule, "_available_gib", lambda: 4)
+    assert schedule.cpu_formula_workers(4) == 1
 
 
 @pytest.mark.parametrize("options", [
@@ -28,6 +82,37 @@ def test_office_batch_preserves_input_order():
         assert result.middle_json == reference.middle_json
         assert result.content_list_json == reference.content_list_json
         assert result.images == reference.images
+
+
+@pytest.mark.parametrize("ram", [-1, 0, 2, 8])
+def test_page_arrays_preserve_rgb_and_lifetime(monkeypatch, ram):
+    import numpy as np
+    from PIL import Image
+    from rapid_doc.backend.pipeline import batch_analyze
+
+    monkeypatch.setattr(batch_analyze, "_available_gib", lambda: ram)
+    pages = [(Image.new("RGB", (i + 3, 7), (i, 44, 99)),) for i in range(6)]
+    arrays = batch_analyze._page_arrays(pages)
+    assert len(arrays) == len(pages)
+    for array, (image,) in zip(arrays, pages):
+        np.testing.assert_array_equal(array, np.asarray(image))
+        assert isinstance(array.base, np.memmap) == (0 <= ram < 3)
+        array[:] = 255
+        assert image.getpixel((0, 0))[1] == 44
+
+
+@pytest.mark.parametrize("batch_size,expected", [(1, [4, 4, 1]), (2, [9])])
+def test_low_memory_detection_preserves_explicit_batches(monkeypatch, batch_size, expected):
+    from rapid_doc.backend.pipeline import batch_analyze
+
+    analyzer = SimpleNamespace(use_det_mode="ocr", ocr_config={}, ocr_det_base_batch_size=batch_size)
+    calls = []
+    monkeypatch.setattr(batch_analyze, "_available_gib", lambda: 1)
+    monkeypatch.setattr(batch_analyze, "_run_ocr_det_batch", lambda pages, *_: calls.append(pages))
+    pages = list(range(9))
+    BatchAnalyze._run_traditional_ocr(analyzer, None, pages, [], [])
+    assert [len(call) for call in calls] == expected
+    assert sum(calls, []) == pages
 
 
 @pytest.mark.parametrize("device,parallel,retry,expected", [

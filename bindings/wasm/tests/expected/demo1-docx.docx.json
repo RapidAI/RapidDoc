@@ -94,15 +94,20 @@
         "type": "index"
       },
       {
-        "anchor": "_Toc223630197",
         "page_idx": 1,
+        "text": "这是带公式和超链接的页眉 $a^{2}+b^{2}=c^{2}$ [MinerU官网](https://mineru.net/)",
+        "type": "header"
+      },
+      {
+        "anchor": "_Toc223630197",
+        "page_idx": 2,
         "text": "1 **有序列表构成的章节标题**",
         "text_level": 2,
         "type": "text"
       },
       {
         "anchor": "_Toc223630198",
-        "page_idx": 1,
+        "page_idx": 2,
         "text": "1.1 **显式空白字符表示**",
         "text_level": 3,
         "type": "text"
@@ -114,64 +119,64 @@
           "3. 单独的带删除线的空格",
           "4. 带删除线和下划线的空格"
         ],
-        "page_idx": 1,
+        "page_idx": 2,
         "type": "list"
       },
       {
         "anchor": "_Toc223630199",
-        "page_idx": 1,
+        "page_idx": 2,
         "text": "1.2 **带格式正文**",
         "text_level": 3,
         "type": "text"
       },
       {
-        "page_idx": 1,
+        "page_idx": 2,
         "text": "*italic*",
         "type": "text"
       },
       {
-        "page_idx": 1,
+        "page_idx": 2,
         "text": "**bold**",
         "type": "text"
       },
       {
-        "page_idx": 1,
+        "page_idx": 2,
         "text": "<u>underline</u>",
         "type": "text"
       },
       {
-        "page_idx": 1,
+        "page_idx": 2,
         "text": "[hyperlink](https://mineru.net/)",
         "type": "text"
       },
       {
-        "page_idx": 1,
+        "page_idx": 2,
         "text": "~~strikethrough~~",
         "type": "text"
       },
       {
-        "page_idx": 1,
+        "page_idx": 2,
         "text": "[***italic and bold hyperlink***](https://mineru.net/)",
         "type": "text"
       },
       {
-        "page_idx": 1,
+        "page_idx": 2,
         "text": "Normal <em>italic</em> <strong>bold</strong> <u>underline</u> and <a href=\"https://opendatalab.github.io/MinerU/\">hyperlink</a> on the same line",
         "type": "text"
       },
       {
-        "page_idx": 1,
+        "page_idx": 2,
         "text": "Normal <a href=\"https://github.com/opendatalab/MinerU\"><s><em><strong>italic bold underline strikethrough hyperlink</strong></em></s></a> on the same line",
         "type": "text"
       },
       {
-        "page_idx": 1,
+        "page_idx": 2,
         "text": "<span style=\"text-emphasis: dot; text-emphasis-position: under;\">着重符号在markdown内会被转换成下划线表示</span>",
         "type": "text"
       },
       {
         "anchor": "_Toc223630200",
-        "page_idx": 1,
+        "page_idx": 2,
         "text": "1.3 **多级列表**",
         "text_level": 3,
         "type": "text"
@@ -185,19 +190,25 @@
           "- Some <em>italic</em> <strong>bold</strong> <u>underline_</u><s>strikethrough</s>",
           "    - Nested <em>italic</em> <strong>bold</strong>"
         ],
-        "page_idx": 1,
+        "page_idx": 2,
         "type": "list"
       },
       {
         "anchor": "_Toc223630201",
-        "page_idx": 1,
+        "page_idx": 2,
         "text": "1.4 **无序列表**",
         "text_level": 3,
         "type": "text"
       },
       {
         "list_items": [
-          "- 无序列表项1：**bold 粗体文本**",
+          "- 无序列表项1：**bold 粗体文本**"
+        ],
+        "page_idx": 2,
+        "type": "list"
+      },
+      {
+        "list_items": [
           "- 无序列表项2：<u>underline下划线文本</u>",
           "- 无序列表项3：[hyperlink超链接文本](https://github.com/opendatalab/MinerU)",
           "- 无序列表项4：*italic 斜体文本*",
@@ -205,453 +216,458 @@
           "- 无序列表项6：<em>italic</em> <strong>bold</strong> <u>underline</u><a href=\"https://github.com/opendatalab/MinerU\">hyperlink</a> <s>strikethrough</s>",
           "- 无序列表项7：<a href=\"https://mineru.net/\"><s><em><strong>italic bold underline strikethrough hyperlink</strong></em></s></a>"
         ],
-        "page_idx": 1,
+        "page_idx": 3,
         "type": "list"
       },
       {
         "anchor": "_Toc223630202",
-        "page_idx": 1,
+        "page_idx": 3,
         "text": "2 **标题内包含公式** $x=\\frac{-b\\pm \\sqrt{b^{2}-4ac}}{2a}$",
         "text_level": 2,
         "type": "text"
       },
       {
         "anchor": "_Toc223630203",
-        "page_idx": 1,
+        "page_idx": 3,
         "text": "2.1 **标题内包含超链接**[**hyperlink**](https://mineru.net/)",
         "text_level": 3,
         "type": "text"
       },
       {
         "anchor": "_Toc223630204",
-        "page_idx": 1,
+        "page_idx": 3,
         "text": "2.2 <strong>标题内包含</strong> <s><strong>删除线</strong></s><em><strong>斜体</strong></em>",
         "text_level": 3,
         "type": "text"
       },
       {
         "anchor": "_Toc223630205",
-        "page_idx": 1,
+        "page_idx": 3,
         "text": "2.3 **标题内包含公式** $a^{2}+b^{2}=c^{2}$ **和超链接**[**hyperlink**](https://mineru.net/)",
         "text_level": 3,
         "type": "text"
       },
       {
         "anchor": "_Toc223630206",
-        "page_idx": 1,
+        "page_idx": 3,
         "text": "2.4 **标题内包含公式** $\\left(x+a\\right)^{n}=\\sum_{k=0}^{n}\\left(\\genfrac{}{}{0pt}{}{n}{k}\\right)x^{k}a^{n-k}$",
         "text_level": 3,
         "type": "text"
       },
       {
-        "page_idx": 1,
-        "text": "这是带公式和超链接的页眉 $a^{2}+b^{2}=c^{2}$ [MinerU官网](https://mineru.net/)",
-        "type": "header"
-      },
-      {
         "anchor": "_Toc223630207",
-        "page_idx": 2,
+        "page_idx": 4,
         "text": "后面是正常的章节标题",
         "text_level": 2,
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 4,
         "text": "在这个日新月异、瞬息万变的时代背景下，我们不可避免地需要面对一系列错综复杂的多维度挑战与前所未有的历史性机遇。众所周知，事物的发展始终遵循着其内在的客观规律，并在不断的迭代与重塑中寻找新的动态平衡点。",
         "type": "text"
       },
       {
         "anchor": "_Toc223630208",
-        "page_idx": 2,
+        "page_idx": 4,
         "text": "1 这是第一章标题",
         "text_level": 2,
         "type": "text"
       },
       {
         "anchor": "_Toc223630209",
-        "page_idx": 2,
+        "page_idx": 4,
         "text": "1.1 Some images",
         "text_level": 3,
         "type": "text"
       },
       {
         "anchor": "_Toc223630210",
-        "page_idx": 2,
+        "page_idx": 4,
         "text": "1.1.1 Grouped images",
         "text_level": 4,
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 4,
         "text": "There are 2 pictures grouped together",
         "type": "text"
       },
       {
         "image_caption": [],
         "img_path": "images/91aec5c15a4c22a33c17a9eac8de1ae75bd4b0780fd4cfd9f9b36df5d71bd9b5.png",
-        "page_idx": 2,
+        "page_idx": 4,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/bf00652e42967e30a72d96ac13be3de762991169380139225e6a71f11fb9ad80.png",
-        "page_idx": 2,
+        "page_idx": 4,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/f3b05d5337eb14a4c7009137fd31064efbcb6b54251a6f56ccf38d79587679bc.png",
-        "page_idx": 2,
+        "page_idx": 4,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/fe3cfe4924266ee9b85ecd0cf19362c9051ba44b3828fe11ac5cb6119e49eef0.png",
-        "page_idx": 2,
+        "page_idx": 4,
         "type": "image"
       },
       {
         "anchor": "_Toc223630211",
-        "page_idx": 2,
+        "page_idx": 4,
         "text": "1.1.2 Ungrouped images",
         "text_level": 4,
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 4,
         "text": "There are 2 pictures ungrouped",
         "type": "text"
       },
       {
         "image_caption": [],
         "img_path": "images/dbd9d0c5d2eb066e9ffc664aed4b5de959821a5b67c89e68ac40ec69cca881fd.png",
-        "page_idx": 2,
+        "page_idx": 4,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/910f1585eb0d02b02a605c2a5bcb8745aa3ade68cc475818e3af7c081153e1e2.png",
-        "page_idx": 2,
+        "page_idx": 4,
         "type": "image"
       },
       {
         "anchor": "_Toc223630212",
-        "page_idx": 2,
+        "page_idx": 4,
         "text": "1.2 Many Tables",
         "text_level": 3,
         "type": "text"
       },
       {
         "anchor": "_Toc223630213",
-        "page_idx": 2,
+        "page_idx": 4,
         "text": "1.2.1 Table with rich cells",
         "text_level": 4,
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 4,
         "table_body": "<table><tr><td><p>Column A</p></td><td><p>Column B</p></td></tr><tr><td><p>This is a list:</p><ul><li>A First</li><li>A Second</li><li>A Third </li></ul></td><td><p>This is a formatted list:</p><ul><li>B <strong>First</strong></li><li>B <em>Second</em></li><li>B Third</li></ul></td></tr><tr><td><p>First Paragraph<br/><br/>Second Paragraph</p><p><br/>Third paragraph before a numbered list</p><ol><li>Number one</li><li>Number two</li><li>Number three</li></ol></td><td><p>This is simple text with <strong>bold</strong>, <s>strikethrough</s> and <em>italic</em> formatting with x<sup>2</sup> and H<sub>2</sub>O</p></td></tr><tr><td><p>This is a paragraph</p><p>This is another paragraph </p></td><td></td></tr></table>",
         "table_caption": [],
         "type": "table"
       },
       {
+        "page_idx": 4,
+        "text": "这是带公式和超链接的页眉 $a^{2}+b^{2}=c^{2}$ [MinerU官网](https://mineru.net/)",
+        "type": "header"
+      },
+      {
+        "page_idx": 4,
+        "text": "这是带公式和超链接的页脚 $A=\\pi r^{2}$ [github主页](https://github.com/opendatalab/MinerU)",
+        "type": "footer"
+      },
+      {
         "anchor": "_Toc223630214",
-        "page_idx": 2,
+        "page_idx": 5,
         "text": "1.2.2\tTable with nested table",
         "text_level": 4,
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 5,
         "text": "Before table",
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 5,
         "table_body": "<table><tr><td><p> Column A</p></td><td><p>Column B</p></td></tr><tr><td><p>Simple cell upper left</p></td><td><p>Simple cell with <strong>bold</strong> and <em>italic</em> text</p></td></tr><tr><td><table><tr><td><p>A</p></td><td><p>B</p></td><td><p>C</p></td></tr><tr><td><p><em>Cell 1</em></p></td><td><p>Cell 2</p></td><td><p><strong>Cell 3</strong></p></td></tr></table></td><td><p>Rich cell<br/>A nested table<br/></p><table><tr><td><p>A</p></td><td><p>B</p></td><td><p>C</p></td></tr><tr><td><p><s>Cell 1</s></p></td><td><p><strong><em>Cell 2</em></strong></p></td><td><p>Cell 3</p></td></tr></table></td></tr></table>",
         "table_caption": [],
         "type": "table"
       },
       {
-        "page_idx": 2,
+        "page_idx": 5,
         "text": "After table with <strong>bold</strong>, <u>underline</u>, <s>strikethrough</s>, and <em>italic</em> formatting",
         "type": "text"
       },
       {
         "anchor": "_Toc223630215",
-        "page_idx": 2,
+        "page_idx": 5,
         "text": "1.2.3\tTable with picture",
         "text_level": 4,
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 5,
         "table_body": "<table><tr><td><p>Column A</p></td><td><p>Column B</p></td></tr><tr><td><p>Only text</p></td><td><p><img src=\"images/61e0815e8a1367d3acb0a728507e9119ab97e19f448a86f4a55923eb50f03e6a.gif\"/></p></td></tr><tr><td><p>Text and picture</p><p><img src=\"images/4f7519f98e4e4f2556bc0177119b142e2c517e246184fea03ec0ce0b09837209.gif\"/></p></td><td></td></tr></table>",
         "table_caption": [],
         "type": "table"
       },
       {
         "anchor": "_Toc223630216",
-        "page_idx": 2,
+        "page_idx": 5,
         "text": "1.2.4\tTable with equations",
         "text_level": 4,
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 5,
         "table_body": "<table><tr><td><p>The next cell has an equation</p></td><td><p> $A=\\pi r^{2}$ </p></td></tr><tr><td><p>The next cell has another equation</p></td><td><p> $x=\\frac{-b\\pm \\sqrt{b^{2}-4ac}}{2a}$ </p></td></tr></table>",
         "table_caption": [],
         "type": "table"
       },
       {
         "anchor": "_Toc223630217",
-        "page_idx": 2,
+        "page_idx": 5,
         "text": "1.2.5\tTables",
         "text_level": 4,
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 5,
         "text": "Table in cell",
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 6,
         "table_body": "<table><tr><td><table><tr><td><p>Tab1</p></td><td><p>Tab2</p></td><td><p>Tab3</p></td></tr><tr><td><p>A</p></td><td><p>B</p></td><td><p>C</p></td></tr><tr><td><p>D</p></td><td><p>E</p></td><td><p>F</p></td></tr></table></td></tr></table>",
         "table_caption": [],
         "type": "table"
       },
       {
-        "page_idx": 2,
+        "page_idx": 6,
         "text": "Wireless table",
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 6,
         "table_body": "<table><tr><td></td><td><p>Food</p></td><td><p>Calories per portion</p></td></tr><tr><td><p>Leaves</p></td><td><p>Ash, Elm, Maple</p></td><td><p>50</p></td></tr><tr><td><p>Berries</p></td><td><p>Blueberry, Strawberry, Cranberry</p></td><td><p>150</p></td></tr><tr><td><p>Grain</p></td><td><p>Corn, Buckwheat, Barley</p></td><td><p>200</p></td></tr></table>",
         "table_caption": [],
         "type": "table"
       },
       {
-        "page_idx": 2,
+        "page_idx": 6,
         "text": "Complex table",
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 6,
         "table_body": "<table><tr><td colspan=\"25\"><p><strong>主申请人-基本情况</strong></p></td></tr><tr><td><p>姓名</p></td><td colspan=\"3\"><p>MinerU</p></td><td colspan=\"5\"><p>曾用名</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>性别</p></td><td colspan=\"2\"></td><td colspan=\"5\" rowspan=\"6\"><p>一寸照片（不超过50MB）</p><p><img src=\"images/52e85219630f4bf3c2690c3968bcb7301d7950e9d6bf00bc1b264ad876c3969f.gif\"/></p></td></tr><tr><td><p>民族</p></td><td colspan=\"3\"></td><td colspan=\"5\"><p>出生年月日</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>政治面貌</p></td><td colspan=\"2\"></td></tr><tr><td><p>身份证号</p></td><td colspan=\"13\"></td><td colspan=\"4\"><p>籍贯</p></td><td colspan=\"2\"></td></tr><tr><td><p>婚姻状况</p></td><td colspan=\"3\"></td><td colspan=\"5\"><p>职务</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>手机号码</p></td><td colspan=\"2\"></td></tr><tr><td><p>最高学历</p></td><td colspan=\"3\"></td><td colspan=\"5\"><p>相应学位</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>所学专业</p></td><td colspan=\"2\"></td></tr><tr><td><p>毕业院校</p></td><td colspan=\"13\"></td><td colspan=\"4\"><p>毕业时间</p></td><td colspan=\"2\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-户籍迁移及档案情况（严格按照户口本首页信息填写）</strong></p></td></tr><tr><td colspan=\"2\" rowspan=\"2\"><p>户口迁出地</p></td><td colspan=\"5\"><p>户口迁出地地址</p></td><td colspan=\"18\"></td></tr><tr><td colspan=\"5\"><p>户口迁出地派出所</p></td><td colspan=\"3\"></td><td colspan=\"11\"><p>户籍类别</p></td><td colspan=\"4\"></td></tr><tr><td colspan=\"2\" rowspan=\"2\"><p>户口迁入地</p></td><td colspan=\"5\"><p>户口迁入地地址</p></td><td colspan=\"18\"><p>（未来租房地址可能存在变动的，写社区公共户即可）</p></td></tr><tr><td colspan=\"5\"><p>户口迁入地派出所</p></td><td colspan=\"18\"></td></tr><tr><td colspan=\"7\"><p>现档案保管单位</p></td><td colspan=\"18\"></td></tr><tr><td colspan=\"7\"><p>在沪档案接收单位</p></td><td colspan=\"18\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-教育经历（从大学顺序填起，特殊人才可从中学或相应的职业教育顺序填起）</strong></p></td></tr><tr><td colspan=\"2\"><p>起止时间</p><p>（年月日）</p></td><td colspan=\"3\"><p>学校</p></td><td colspan=\"5\"><p>专业</p></td><td colspan=\"5\"><p>学历</p></td><td colspan=\"4\"><p>学位</p></td><td colspan=\"4\"><p>是否全日制</p></td><td><p>学历证书编号</p></td><td><p>学位证书编号</p></td></tr><tr><td colspan=\"2\"></td><td colspan=\"3\"></td><td colspan=\"5\"></td><td colspan=\"5\"></td><td colspan=\"4\"></td><td colspan=\"4\"></td><td></td><td></td></tr><tr><td colspan=\"2\"></td><td colspan=\"3\"></td><td colspan=\"5\"></td><td colspan=\"5\"></td><td colspan=\"4\"></td><td colspan=\"4\"></td><td></td><td></td></tr><tr><td colspan=\"2\"></td><td colspan=\"3\"></td><td colspan=\"5\"></td><td colspan=\"5\"></td><td colspan=\"4\"></td><td colspan=\"4\"></td><td></td><td></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-工作经历（从初次参加工作顺序填写，待业请填写在工作经历中，填写待业及时间段）</strong></p></td></tr><tr><td colspan=\"3\"><p>起止时间</p><p>（年月即可）</p></td><td colspan=\"3\"><p>省份/城市</p></td><td colspan=\"6\"><p>工作单位</p><p>（严格按照社保记录上的公司名称填写）</p></td><td colspan=\"3\"><p>部门、岗位或职务</p></td><td colspan=\"10\"><p>主要工作内容</p><p>（10字以内）</p></td></tr><tr><td colspan=\"3\"></td><td colspan=\"3\"></td><td colspan=\"6\"></td><td colspan=\"3\"></td><td colspan=\"10\"></td></tr><tr><td colspan=\"3\"></td><td colspan=\"3\"></td><td colspan=\"6\"></td><td colspan=\"3\"></td><td colspan=\"10\"></td></tr><tr><td colspan=\"3\"></td><td colspan=\"3\"></td><td colspan=\"6\"></td><td colspan=\"3\"></td><td colspan=\"10\"></td></tr><tr><td colspan=\"3\"></td><td colspan=\"3\"></td><td colspan=\"6\"></td><td colspan=\"3\"></td><td colspan=\"10\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-就业信息</strong></p></td></tr><tr><td colspan=\"6\"><p>是否为事业单位编制内人员</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>劳动（聘用）合同起止时间</p></td><td colspan=\"10\"></td></tr><tr><td colspan=\"6\"><p>是否有试用期</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>劳动（聘用）合同试用期起止时间</p></td><td colspan=\"10\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-获奖情况</strong></p></td></tr><tr><td colspan=\"3\"><p>奖项名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>荣誉等级</p></td><td colspan=\"4\"></td><td colspan=\"5\"><p>获得日期</p></td><td colspan=\"3\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-主要科研成果（工作业绩）及专业特长（500字内概括）</strong></p></td></tr><tr><td colspan=\"25\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-专业技术职务任职资格</strong></p></td></tr><tr><td colspan=\"3\"><p>职称名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>职称等级</p></td><td colspan=\"3\"></td><td colspan=\"3\"><p>获得日期</p></td><td colspan=\"6\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-专业技术职业资格</strong></p></td></tr><tr><td colspan=\"3\"><p>资格名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>获得日期</p></td><td colspan=\"3\"></td><td colspan=\"3\"><p>在沪注册日期</p></td><td colspan=\"6\"></td></tr><tr><td colspan=\"3\"><p>资格名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>获得日期</p></td><td colspan=\"3\"></td><td colspan=\"3\"><p>可聘中（高）级职称</p></td><td colspan=\"6\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-职业技能工种</strong></p></td></tr><tr><td colspan=\"3\"><p>工种名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>级别</p></td><td colspan=\"3\"></td><td colspan=\"3\"><p>获得日期</p></td><td colspan=\"6\"></td></tr></table>",
         "table_caption": [],
         "type": "table"
       },
       {
         "anchor": "_Toc223630218",
-        "page_idx": 2,
+        "page_idx": 8,
         "text": "2 这是第二章标题",
         "text_level": 2,
         "type": "text"
       },
       {
         "anchor": "_Toc223630219",
-        "page_idx": 2,
+        "page_idx": 8,
         "text": "2.1 混合公式",
         "text_level": 3,
         "type": "text"
       },
       {
         "anchor": "_Toc223630220",
-        "page_idx": 2,
+        "page_idx": 8,
         "text": "2.1.1\t箭头",
         "text_level": 4,
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 8,
         "text": "$$\n\\leftarrow \\rightarrow \\uparrow \\downarrow \\leftrightarrow \\updownarrow \\Leftarrow \\Rightarrow \\Uparrow \\Downarrow \\Leftrightarrow \\Updownarrow \\longleftarrow \\longrightarrow \\longleftrightarrow \\Longleftarrow \\Longrightarrow \\Longleftrightarrow \\nearrow \\nwarrow \\searrow \\swarrow \\nleftarrow \\nrightarrow \\nleftrightarrow \\nLeftarrow \\nRightarrow \\nLeftrightarrow ⇠⇢\\multimap \\leftrightsquigarrow ↜↝⇜\\rightsquigarrow\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
-        "page_idx": 2,
+        "page_idx": 8,
         "text": "$$\n↤\\mapsto ⟻\\longmapsto \\hookleftarrow \\hookrightarrow \\leftharpoonup \\leftharpoondown \\rightharpoonup \\rightharpoondown \\upharpoonleft \\upharpoonright \\downharpoonleft \\downharpoonright \\leftrightharpoons \\rightleftharpoons \\leftleftarrows \\rightrightarrows \\upuparrows \\downdownarrows \\leftrightarrows \\rightleftarrows \\looparrowleft \\looparrowright \\leftarrowtail \\rightarrowtail \\Lsh \\Rsh ↲↳\\Lleftarrow \\Rrightarrow \\twoheadleftarrow \\twoheadrightarrow \\curvearrowleft \\curvearrowright \\circlearrowleft \\circlearrowright\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
         "anchor": "_Toc223630221",
-        "page_idx": 2,
+        "page_idx": 8,
         "text": "2.1.2\t希腊字母",
         "text_level": 4,
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 8,
         "text": "$$\n\\alpha \\beta \\gamma \\delta \\varepsilon \\epsilon \\zeta \\eta \\theta \\vartheta \\iota \\kappa \\lambda \\mu \\nu \\xi o \\pi \\varpi \\rho \\varrho \\sigma \\varsigma \\tau \\upsilon \\varphi \\phi \\chi \\psi \\omega\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
-        "page_idx": 2,
+        "page_idx": 8,
         "text": "$$\nA B \\Gamma \\Delta E Z H \\Theta I K \\Lambda M N \\Xi O \\Pi P \\Sigma T \\Upsilon \\Phi X \\Psi \\Omega\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
         "anchor": "_Toc223630222",
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "2.1.3\t链接符号",
         "text_level": 4,
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "$$\n+-\\div \\times \\pm \\mp \\propto /*\\circ \\bullet \\cdot \\cap \\cup \\uplus \\sqcap \\sqcup \\wedge \\vee\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "$$\n=\\ne <>\\leq \\geq \\nless \\nleq \\ngtr \\ngeq \\equiv \\sim \\simeq \\approx \\cong \\not\\equiv\\not\\simeq\\not\\approx\\not\\cong\\propto \\ll \\gg \\in \\ni \\notin \\subset \\supset \\subseteq \\supseteq \\prec \\succ \\preceq \\succeq \\sqsubset \\sqsupset \\sqsubseteq \\sqsupseteq \\parallel \\perp \\vdash \\dashv \\bowtie \\asymp\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "$$\n\\sum \\int \\iint \\iiint \\oint \\oiint \\oiiint ∱∲∳\\prod \\coprod \\bigcap \\bigcup \\bigwedge \\bigvee \\bigodot \\bigotimes \\bigoplus ⨄⨃\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
         "anchor": "_Toc223630223",
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "2.1.4\t手写字母",
         "text_level": 4,
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "$$\n\\mathscr{ABCDEFGHIJKLMNOPQRSTUVWXYZ}\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "$$\n\\mathscr{abcdefghijklmnopqrstuvwxyz}\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
         "anchor": "_Toc223630224",
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "2.1.5\t德国哥特体字母",
         "text_level": 4,
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "$$\n\\mathfrak{ABCDEFGHIJKLMNOPQRSTUVWXYZ}\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "$$\n\\mathfrak{abcdefghijklmnopqrstuvwxyz}\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
         "anchor": "_Toc223630225",
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "2.1.6\t双线体字母",
         "text_level": 4,
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "$$\n\\mathbb{ABCDEFGHIJKLMNOPQRSTUVWXYZ}\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "$$\n\\mathbb{abcdefghijklmnopqrstuvwxyz}\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
         "anchor": "_Toc223630226",
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "2.1.7\t公式示例",
         "text_level": 4,
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "$$\n\\sum_{0}^{2}x\\bigcup_{n=1}^{m}\\left(X_{n}\\cap Y_{n}\\right)\\prod_{k=1}^{n}A_{k}\\bigwedge_{}^{}x\\int_{}^{}(2x+1)dx\\iint_{0}^{1}xdx\\iiint_{}^{}ydy\\oint_{}^{}\\frac{dy}{dx}\\oiint_{0}^{2\\pi }idt\\oiiint_{C}^{x}\\frac{1}{z}dz\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "$\\frac{\\partial \\rho }{\\partial t}$  + $\\nabla \\cdot (\\rho \\vec{V})=0$",
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "$\\frac{\\partial (\\rho \\vec{u})}{\\partial t}$  + $\\nabla \\cdot (\\rho \\vec{u}$  $\\vec{u}$ ) = - $\\nabla p+\\mu \\nabla ^{2}\\vec{u}+\\rho \\vec{g}+S_{u}$",
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "$$\ne^{x}=1+\\frac{x}{1!}+\\frac{x^{2}}{2!}+\\frac{x^{3}}{3!}+\\ldots , -\\infty <x<\\infty\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "$$\n\\left(1+x\\right)^{n}=1+\\frac{nx}{1!}+\\frac{n\\left(n-1\\right)x^{2}}{2!}+\\ldots\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "$$\n\\sin(\\alpha )\\pm \\sin(\\beta )=2\\sin(\\frac{1}{2}\\left(\\alpha \\pm \\beta \\right))\\cos(\\frac{1}{2}\\left(\\alpha \\mp \\beta \\right))\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "$$\nLY=\\frac{ch_{sample}}{ch_{single}}\\cdot \\frac{gain_{single}}{gain_{sample}}\\cdot \\frac{1}{EWQE}\\cdot \\frac{1}{E_{}}\\cdot \\frac{1}{LCE}\\tag{1}\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "$$\nEWQE= \\frac{\\int I_{\\left(\\lambda \\right)}\\cdot QE\\left(\\lambda \\right)}{\\int I_{\\left(\\lambda \\right)}}\\tag{2}\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "$$\nln[C_{S}\\left(Z\\right)]=(k_{eff}-1)ln(1-Z/L)+(k_{eff}-1)ln(k_{eff}C_{L})\\tag{3}\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
-        "page_idx": 2,
+        "page_idx": 9,
         "text": "$$\nf\\left(x\\right)=a_{0}+\\sum_{n=1}^{\\infty }\\left(a_{n}\\cos(\\frac{n\\pi x}{L})+b_{n}\\sin(\\frac{n\\pi x}{L})\\right)\\tag{4}\n$$",
         "text_format": "latex",
         "type": "equation"
       },
       {
         "anchor": "_Toc223630227",
-        "page_idx": 2,
+        "page_idx": 10,
         "text": "2.2 Table/Figure/Chart with caption",
         "text_level": 3,
         "type": "text"
       },
       {
         "anchor": "_Toc223630228",
-        "page_idx": 2,
+        "page_idx": 10,
         "text": "2.2.1 Figure with caption",
         "text_level": 4,
         "type": "text"
@@ -661,18 +677,18 @@
           "Figure 1: This is a cute mascot"
         ],
         "img_path": "images/211b4a9f1ddf00dbca0314c3751c4c8def078a5786cb1bad1021e6c236eb7ca4.png",
-        "page_idx": 2,
+        "page_idx": 10,
         "type": "image"
       },
       {
         "anchor": "_Toc223630229",
-        "page_idx": 2,
+        "page_idx": 10,
         "text": "2.2.2\tTable with caption",
         "text_level": 4,
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 10,
         "table_body": "<table><tr><td><p>1</p></td><td><p>a</p></td><td><p>b</p></td><td><p>v</p></td><td><p>d</p></td><td><p>er</p></td><td><p>f</p></td></tr><tr><td><p>2</p></td><td><p>u</p></td><td></td><td><p>9</p></td><td></td><td></td><td></td></tr><tr><td><p>3</p></td><td><p>pp</p></td><td><p>8</p></td><td></td><td><p>k</p></td><td></td><td><p>q</p></td></tr><tr><td><p>4</p></td><td><p>io</p></td><td></td><td></td><td></td><td><p>p</p></td><td></td></tr></table>",
         "table_caption": [
           "Table 1: This is an easy table"
@@ -681,7 +697,7 @@
       },
       {
         "anchor": "_Toc223630230",
-        "page_idx": 2,
+        "page_idx": 10,
         "text": "2.3.1\tChart with caption",
         "text_level": 4,
         "type": "text"
@@ -692,7 +708,7 @@
         ],
         "content": "<table><thead><tr><th></th><th>Series 7</th><th>Series 5</th><th>Series 6</th></tr></thead><tbody><tr><td>Category 5</td><td>4.3</td><td>2.4</td><td>2</td></tr><tr><td>Category 6</td><td>2.5</td><td>4.4</td><td>2</td></tr><tr><td>Category 7</td><td>3.5</td><td>1.8</td><td>3</td></tr><tr><td>Category 8</td><td>4.5</td><td>2.8</td><td>5</td></tr></tbody></table>",
         "img_path": "",
-        "page_idx": 2,
+        "page_idx": 10,
         "type": "chart"
       },
       {
@@ -701,12 +717,12 @@
         ],
         "content": "<table><thead><tr><th></th><th>系列 1</th><th>系列 2</th><th>系列 3</th></tr></thead><tbody><tr><td>类别 1</td><td>4.3</td><td>2.4</td><td>2</td></tr><tr><td>类别 2</td><td>2.5</td><td>4.4</td><td>2</td></tr><tr><td>类别 3</td><td>3.5</td><td>1.8</td><td>3</td></tr><tr><td>类别 4</td><td>4.5</td><td>2.8</td><td>5</td></tr></tbody></table>",
         "img_path": "",
-        "page_idx": 2,
+        "page_idx": 10,
         "type": "chart"
       },
       {
         "anchor": "_Toc223630231",
-        "page_idx": 2,
+        "page_idx": 10,
         "text": "3\t复杂嵌套多级列表",
         "text_level": 2,
         "type": "text"
@@ -725,16 +741,28 @@
           "            2. 合同一式四份，自双方签章后生效",
           "        3. <s><strong><u>xyz</u></strong></s>省政府采购中心各一份",
           "            1. 最内层列表 $A=\\pi r^{2}$ 行内公式后接正文",
-          "            2. 合同一式四份，采购管理部门各一份",
-          "        4. 文本[超链接](https://github.com/opendatalab/MinerU)支持，由双方依法订立补充公式 $x=\\frac{-b\\pm \\sqrt{b^{2}-4ac}}{2a}$",
-          "    - 本合同一式四份，省政府采购中心各一份"
+          "            2. 合同一式四份，采购管理部门各一份"
         ],
-        "page_idx": 2,
+        "page_idx": 10,
+        "type": "list"
+      },
+      {
+        "list_items": [
+          "4. 文本[超链接](https://github.com/opendatalab/MinerU)支持，由双方依法订立补充公式 $x=\\frac{-b\\pm \\sqrt{b^{2}-4ac}}{2a}$"
+        ],
+        "page_idx": 11,
+        "type": "list"
+      },
+      {
+        "list_items": [
+          "- 本合同一式四份，省政府采购中心各一份"
+        ],
+        "page_idx": 11,
         "type": "list"
       },
       {
         "anchor": "_Toc223630232",
-        "page_idx": 2,
+        "page_idx": 11,
         "text": "4\t参考文献",
         "text_level": 2,
         "type": "text"
@@ -754,22 +782,12 @@
           "11. Kowalski, M. (2024). Environmental impact of warp drive emissions on local space weather patterns. *Astrophysical Climate Change*, 22(6), 134-150.",
           "12. Lawson, E., & Patel, N. (2025). Cloud-based memory upload protocols for *Carassius auratus* (Goldfish): Challenges and opportunities. *Aquatic Cyber-Neurobiology*, 3(1), 40-55."
         ],
-        "page_idx": 2,
+        "page_idx": 11,
         "type": "list"
-      },
-      {
-        "page_idx": 2,
-        "text": "这是带公式和超链接的页眉 $a^{2}+b^{2}=c^{2}$ [MinerU官网](https://mineru.net/)",
-        "type": "header"
-      },
-      {
-        "page_idx": 2,
-        "text": "这是带公式和超链接的页脚 $A=\\pi r^{2}$ [github主页](https://github.com/opendatalab/MinerU)",
-        "type": "footer"
       }
     ],
     "diagnostics": [],
-    "markdown": "# MinerU supports DOCX document parsing now\n\n![](images/211b4a9f1ddf00dbca0314c3751c4c8def078a5786cb1bad1021e6c236eb7ca4.png)\n\nMinerU支持docx解析了\n\nMinerU Team\n\n2026 年03月04日\n\n- **目 录**\n- [**1. 有序列表构成的章节标题**](#_Toc223630197)\n    - [**1.1. 显式空白字符表示**](#_Toc223630198)\n    - [**1.2. 带格式正文**](#_Toc223630199)\n    - [**1.3. 多级列表**](#_Toc223630200)\n    - [**1.4. 无序列表**](#_Toc223630201)\n- [**2. 标题内包含公式**](#_Toc223630202)\n    - [**2.1. 标题内包含超链接hyperlink**](#_Toc223630203)\n    - <a href=\"#_Toc223630204\"><strong>2.2. 标题内包含</strong> <s><strong>删除线</strong></s><em><strong>斜体</strong></em></a>\n    - [**2.3. 标题内包含公式和超链接hyperlink**](#_Toc223630205)\n    - [**2.4. 标题内包含公式**](#_Toc223630206)\n- [后面是正常的章节标题](#_Toc223630207)\n- [1 这是第一章标题](#_Toc223630208)\n    - [1.1 Some images](#_Toc223630209)\n        - [1.1.1 Grouped images](#_Toc223630210)\n        - [1.1.2 Ungrouped images](#_Toc223630211)\n    - [1.2 Many Tables](#_Toc223630212)\n        - [1.2.1 Table with rich cells](#_Toc223630213)\n        - [1.2.2 Table with nested table](#_Toc223630214)\n        - [1.2.3 Table with picture](#_Toc223630215)\n        - [1.2.4 Table with equations](#_Toc223630216)\n        - [1.2.5 Tables](#_Toc223630217)\n- [2 这是第二章标题](#_Toc223630218)\n    - [2.1 混合公式](#_Toc223630219)\n        - [2.1.1 箭头](#_Toc223630220)\n        - [2.1.2 希腊字母](#_Toc223630221)\n        - [2.1.3 链接符号](#_Toc223630222)\n        - [2.1.4 手写字母](#_Toc223630223)\n        - [2.1.5 德国哥特体字母](#_Toc223630224)\n        - [2.1.6 双线体字母](#_Toc223630225)\n        - [2.1.7 公式示例](#_Toc223630226)\n    - [2.2 Table/Figure/Chart with caption](#_Toc223630227)\n        - [2.2.1 Figure with caption](#_Toc223630228)\n        - [2.2.2 Table with caption](#_Toc223630229)\n        - [2.3.1 Chart with caption](#_Toc223630230)\n- [3 复杂嵌套多级列表](#_Toc223630231)\n- [4 参考文献](#_Toc223630232)\n\n<a id=\"_Toc223630197\"></a>\n## 1 **有序列表构成的章节标题**\n\n<a id=\"_Toc223630198\"></a>\n### 1.1 **显式空白字符表示**\n\n1. 和文本在一起的带下划线的空格\n2. 单独的带下划线的空格\n3. 单独的带删除线的空格\n4. 带删除线和下划线的空格\n\n<a id=\"_Toc223630199\"></a>\n### 1.2 **带格式正文**\n\n*italic*\n\n**bold**\n\n<u>underline</u>\n\n[hyperlink](https://mineru.net/)\n\n~~strikethrough~~\n\n[***italic and bold hyperlink***](https://mineru.net/)\n\nNormal <em>italic</em> <strong>bold</strong> <u>underline</u> and <a href=\"https://opendatalab.github.io/MinerU/\">hyperlink</a> on the same line\n\nNormal <a href=\"https://github.com/opendatalab/MinerU\"><s><em><strong>italic bold underline strikethrough hyperlink</strong></em></s></a> on the same line\n\n<span style=\"text-emphasis: dot; text-emphasis-position: under;\">着重符号在markdown内会被转换成下划线表示</span>\n\n<a id=\"_Toc223630200\"></a>\n### 1.3 **多级列表**\n\n- *Italic bullet 1*\n- **Bold bullet 2**\n- <u>Underline bullet 3</u>\n- ~~Strikethrough bullet 4~~\n- Some <em>italic</em> <strong>bold</strong> <u>underline_</u><s>strikethrough</s>\n    - Nested <em>italic</em> <strong>bold</strong>\n\n<a id=\"_Toc223630201\"></a>\n### 1.4 **无序列表**\n\n- 无序列表项1：**bold 粗体文本**\n- 无序列表项2：<u>underline下划线文本</u>\n- 无序列表项3：[hyperlink超链接文本](https://github.com/opendatalab/MinerU)\n- 无序列表项4：*italic 斜体文本*\n- 无序列表项5：~~strikethrough 删除线文本~~\n- 无序列表项6：<em>italic</em> <strong>bold</strong> <u>underline</u><a href=\"https://github.com/opendatalab/MinerU\">hyperlink</a> <s>strikethrough</s>\n- 无序列表项7：<a href=\"https://mineru.net/\"><s><em><strong>italic bold underline strikethrough hyperlink</strong></em></s></a>\n\n<a id=\"_Toc223630202\"></a>\n## 2 **标题内包含公式** $x=\\frac{-b\\pm \\sqrt{b^{2}-4ac}}{2a}$\n\n<a id=\"_Toc223630203\"></a>\n### 2.1 **标题内包含超链接**[**hyperlink**](https://mineru.net/)\n\n<a id=\"_Toc223630204\"></a>\n### 2.2 <strong>标题内包含</strong> <s><strong>删除线</strong></s><em><strong>斜体</strong></em>\n\n<a id=\"_Toc223630205\"></a>\n### 2.3 **标题内包含公式** $a^{2}+b^{2}=c^{2}$ **和超链接**[**hyperlink**](https://mineru.net/)\n\n<a id=\"_Toc223630206\"></a>\n### 2.4 **标题内包含公式** $\\left(x+a\\right)^{n}=\\sum_{k=0}^{n}\\left(\\genfrac{}{}{0pt}{}{n}{k}\\right)x^{k}a^{n-k}$\n\n<a id=\"_Toc223630207\"></a>\n## 后面是正常的章节标题\n\n在这个日新月异、瞬息万变的时代背景下，我们不可避免地需要面对一系列错综复杂的多维度挑战与前所未有的历史性机遇。众所周知，事物的发展始终遵循着其内在的客观规律，并在不断的迭代与重塑中寻找新的动态平衡点。\n\n<a id=\"_Toc223630208\"></a>\n## 1 这是第一章标题\n\n<a id=\"_Toc223630209\"></a>\n### 1.1 Some images\n\n<a id=\"_Toc223630210\"></a>\n#### 1.1.1 Grouped images\n\nThere are 2 pictures grouped together\n\n![](images/91aec5c15a4c22a33c17a9eac8de1ae75bd4b0780fd4cfd9f9b36df5d71bd9b5.png)\n\n![](images/bf00652e42967e30a72d96ac13be3de762991169380139225e6a71f11fb9ad80.png)\n\n![](images/f3b05d5337eb14a4c7009137fd31064efbcb6b54251a6f56ccf38d79587679bc.png)\n\n![](images/fe3cfe4924266ee9b85ecd0cf19362c9051ba44b3828fe11ac5cb6119e49eef0.png)\n\n<a id=\"_Toc223630211\"></a>\n#### 1.1.2 Ungrouped images\n\nThere are 2 pictures ungrouped\n\n![](images/dbd9d0c5d2eb066e9ffc664aed4b5de959821a5b67c89e68ac40ec69cca881fd.png)\n\n![](images/910f1585eb0d02b02a605c2a5bcb8745aa3ade68cc475818e3af7c081153e1e2.png)\n\n<a id=\"_Toc223630212\"></a>\n### 1.2 Many Tables\n\n<a id=\"_Toc223630213\"></a>\n#### 1.2.1 Table with rich cells\n\n<table><tr><td><p>Column A</p></td><td><p>Column B</p></td></tr><tr><td><p>This is a list:</p><ul><li>A First</li><li>A Second</li><li>A Third </li></ul></td><td><p>This is a formatted list:</p><ul><li>B <strong>First</strong></li><li>B <em>Second</em></li><li>B Third</li></ul></td></tr><tr><td><p>First Paragraph<br/><br/>Second Paragraph</p><p><br/>Third paragraph before a numbered list</p><ol><li>Number one</li><li>Number two</li><li>Number three</li></ol></td><td><p>This is simple text with <strong>bold</strong>, <s>strikethrough</s> and <em>italic</em> formatting with x<sup>2</sup> and H<sub>2</sub>O</p></td></tr><tr><td><p>This is a paragraph</p><p>This is another paragraph </p></td><td></td></tr></table>\n\n<a id=\"_Toc223630214\"></a>\n#### 1.2.2\tTable with nested table\n\nBefore table\n\n<table><tr><td><p> Column A</p></td><td><p>Column B</p></td></tr><tr><td><p>Simple cell upper left</p></td><td><p>Simple cell with <strong>bold</strong> and <em>italic</em> text</p></td></tr><tr><td><table><tr><td><p>A</p></td><td><p>B</p></td><td><p>C</p></td></tr><tr><td><p><em>Cell 1</em></p></td><td><p>Cell 2</p></td><td><p><strong>Cell 3</strong></p></td></tr></table></td><td><p>Rich cell<br/>A nested table<br/></p><table><tr><td><p>A</p></td><td><p>B</p></td><td><p>C</p></td></tr><tr><td><p><s>Cell 1</s></p></td><td><p><strong><em>Cell 2</em></strong></p></td><td><p>Cell 3</p></td></tr></table></td></tr></table>\n\nAfter table with <strong>bold</strong>, <u>underline</u>, <s>strikethrough</s>, and <em>italic</em> formatting\n\n<a id=\"_Toc223630215\"></a>\n#### 1.2.3\tTable with picture\n\n<table><tr><td><p>Column A</p></td><td><p>Column B</p></td></tr><tr><td><p>Only text</p></td><td><p><img src=\"images/61e0815e8a1367d3acb0a728507e9119ab97e19f448a86f4a55923eb50f03e6a.gif\"/></p></td></tr><tr><td><p>Text and picture</p><p><img src=\"images/4f7519f98e4e4f2556bc0177119b142e2c517e246184fea03ec0ce0b09837209.gif\"/></p></td><td></td></tr></table>\n\n<a id=\"_Toc223630216\"></a>\n#### 1.2.4\tTable with equations\n\n<table><tr><td><p>The next cell has an equation</p></td><td><p> $A=\\pi r^{2}$ </p></td></tr><tr><td><p>The next cell has another equation</p></td><td><p> $x=\\frac{-b\\pm \\sqrt{b^{2}-4ac}}{2a}$ </p></td></tr></table>\n\n<a id=\"_Toc223630217\"></a>\n#### 1.2.5\tTables\n\nTable in cell\n\n<table><tr><td><table><tr><td><p>Tab1</p></td><td><p>Tab2</p></td><td><p>Tab3</p></td></tr><tr><td><p>A</p></td><td><p>B</p></td><td><p>C</p></td></tr><tr><td><p>D</p></td><td><p>E</p></td><td><p>F</p></td></tr></table></td></tr></table>\n\nWireless table\n\n<table><tr><td></td><td><p>Food</p></td><td><p>Calories per portion</p></td></tr><tr><td><p>Leaves</p></td><td><p>Ash, Elm, Maple</p></td><td><p>50</p></td></tr><tr><td><p>Berries</p></td><td><p>Blueberry, Strawberry, Cranberry</p></td><td><p>150</p></td></tr><tr><td><p>Grain</p></td><td><p>Corn, Buckwheat, Barley</p></td><td><p>200</p></td></tr></table>\n\nComplex table\n\n<table><tr><td colspan=\"25\"><p><strong>主申请人-基本情况</strong></p></td></tr><tr><td><p>姓名</p></td><td colspan=\"3\"><p>MinerU</p></td><td colspan=\"5\"><p>曾用名</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>性别</p></td><td colspan=\"2\"></td><td colspan=\"5\" rowspan=\"6\"><p>一寸照片（不超过50MB）</p><p><img src=\"images/52e85219630f4bf3c2690c3968bcb7301d7950e9d6bf00bc1b264ad876c3969f.gif\"/></p></td></tr><tr><td><p>民族</p></td><td colspan=\"3\"></td><td colspan=\"5\"><p>出生年月日</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>政治面貌</p></td><td colspan=\"2\"></td></tr><tr><td><p>身份证号</p></td><td colspan=\"13\"></td><td colspan=\"4\"><p>籍贯</p></td><td colspan=\"2\"></td></tr><tr><td><p>婚姻状况</p></td><td colspan=\"3\"></td><td colspan=\"5\"><p>职务</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>手机号码</p></td><td colspan=\"2\"></td></tr><tr><td><p>最高学历</p></td><td colspan=\"3\"></td><td colspan=\"5\"><p>相应学位</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>所学专业</p></td><td colspan=\"2\"></td></tr><tr><td><p>毕业院校</p></td><td colspan=\"13\"></td><td colspan=\"4\"><p>毕业时间</p></td><td colspan=\"2\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-户籍迁移及档案情况（严格按照户口本首页信息填写）</strong></p></td></tr><tr><td colspan=\"2\" rowspan=\"2\"><p>户口迁出地</p></td><td colspan=\"5\"><p>户口迁出地地址</p></td><td colspan=\"18\"></td></tr><tr><td colspan=\"5\"><p>户口迁出地派出所</p></td><td colspan=\"3\"></td><td colspan=\"11\"><p>户籍类别</p></td><td colspan=\"4\"></td></tr><tr><td colspan=\"2\" rowspan=\"2\"><p>户口迁入地</p></td><td colspan=\"5\"><p>户口迁入地地址</p></td><td colspan=\"18\"><p>（未来租房地址可能存在变动的，写社区公共户即可）</p></td></tr><tr><td colspan=\"5\"><p>户口迁入地派出所</p></td><td colspan=\"18\"></td></tr><tr><td colspan=\"7\"><p>现档案保管单位</p></td><td colspan=\"18\"></td></tr><tr><td colspan=\"7\"><p>在沪档案接收单位</p></td><td colspan=\"18\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-教育经历（从大学顺序填起，特殊人才可从中学或相应的职业教育顺序填起）</strong></p></td></tr><tr><td colspan=\"2\"><p>起止时间</p><p>（年月日）</p></td><td colspan=\"3\"><p>学校</p></td><td colspan=\"5\"><p>专业</p></td><td colspan=\"5\"><p>学历</p></td><td colspan=\"4\"><p>学位</p></td><td colspan=\"4\"><p>是否全日制</p></td><td><p>学历证书编号</p></td><td><p>学位证书编号</p></td></tr><tr><td colspan=\"2\"></td><td colspan=\"3\"></td><td colspan=\"5\"></td><td colspan=\"5\"></td><td colspan=\"4\"></td><td colspan=\"4\"></td><td></td><td></td></tr><tr><td colspan=\"2\"></td><td colspan=\"3\"></td><td colspan=\"5\"></td><td colspan=\"5\"></td><td colspan=\"4\"></td><td colspan=\"4\"></td><td></td><td></td></tr><tr><td colspan=\"2\"></td><td colspan=\"3\"></td><td colspan=\"5\"></td><td colspan=\"5\"></td><td colspan=\"4\"></td><td colspan=\"4\"></td><td></td><td></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-工作经历（从初次参加工作顺序填写，待业请填写在工作经历中，填写待业及时间段）</strong></p></td></tr><tr><td colspan=\"3\"><p>起止时间</p><p>（年月即可）</p></td><td colspan=\"3\"><p>省份/城市</p></td><td colspan=\"6\"><p>工作单位</p><p>（严格按照社保记录上的公司名称填写）</p></td><td colspan=\"3\"><p>部门、岗位或职务</p></td><td colspan=\"10\"><p>主要工作内容</p><p>（10字以内）</p></td></tr><tr><td colspan=\"3\"></td><td colspan=\"3\"></td><td colspan=\"6\"></td><td colspan=\"3\"></td><td colspan=\"10\"></td></tr><tr><td colspan=\"3\"></td><td colspan=\"3\"></td><td colspan=\"6\"></td><td colspan=\"3\"></td><td colspan=\"10\"></td></tr><tr><td colspan=\"3\"></td><td colspan=\"3\"></td><td colspan=\"6\"></td><td colspan=\"3\"></td><td colspan=\"10\"></td></tr><tr><td colspan=\"3\"></td><td colspan=\"3\"></td><td colspan=\"6\"></td><td colspan=\"3\"></td><td colspan=\"10\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-就业信息</strong></p></td></tr><tr><td colspan=\"6\"><p>是否为事业单位编制内人员</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>劳动（聘用）合同起止时间</p></td><td colspan=\"10\"></td></tr><tr><td colspan=\"6\"><p>是否有试用期</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>劳动（聘用）合同试用期起止时间</p></td><td colspan=\"10\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-获奖情况</strong></p></td></tr><tr><td colspan=\"3\"><p>奖项名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>荣誉等级</p></td><td colspan=\"4\"></td><td colspan=\"5\"><p>获得日期</p></td><td colspan=\"3\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-主要科研成果（工作业绩）及专业特长（500字内概括）</strong></p></td></tr><tr><td colspan=\"25\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-专业技术职务任职资格</strong></p></td></tr><tr><td colspan=\"3\"><p>职称名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>职称等级</p></td><td colspan=\"3\"></td><td colspan=\"3\"><p>获得日期</p></td><td colspan=\"6\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-专业技术职业资格</strong></p></td></tr><tr><td colspan=\"3\"><p>资格名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>获得日期</p></td><td colspan=\"3\"></td><td colspan=\"3\"><p>在沪注册日期</p></td><td colspan=\"6\"></td></tr><tr><td colspan=\"3\"><p>资格名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>获得日期</p></td><td colspan=\"3\"></td><td colspan=\"3\"><p>可聘中（高）级职称</p></td><td colspan=\"6\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-职业技能工种</strong></p></td></tr><tr><td colspan=\"3\"><p>工种名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>级别</p></td><td colspan=\"3\"></td><td colspan=\"3\"><p>获得日期</p></td><td colspan=\"6\"></td></tr></table>\n\n<a id=\"_Toc223630218\"></a>\n## 2 这是第二章标题\n\n<a id=\"_Toc223630219\"></a>\n### 2.1 混合公式\n\n<a id=\"_Toc223630220\"></a>\n#### 2.1.1\t箭头\n\n$$\n\\leftarrow \\rightarrow \\uparrow \\downarrow \\leftrightarrow \\updownarrow \\Leftarrow \\Rightarrow \\Uparrow \\Downarrow \\Leftrightarrow \\Updownarrow \\longleftarrow \\longrightarrow \\longleftrightarrow \\Longleftarrow \\Longrightarrow \\Longleftrightarrow \\nearrow \\nwarrow \\searrow \\swarrow \\nleftarrow \\nrightarrow \\nleftrightarrow \\nLeftarrow \\nRightarrow \\nLeftrightarrow ⇠⇢\\multimap \\leftrightsquigarrow ↜↝⇜\\rightsquigarrow\n$$\n\n$$\n↤\\mapsto ⟻\\longmapsto \\hookleftarrow \\hookrightarrow \\leftharpoonup \\leftharpoondown \\rightharpoonup \\rightharpoondown \\upharpoonleft \\upharpoonright \\downharpoonleft \\downharpoonright \\leftrightharpoons \\rightleftharpoons \\leftleftarrows \\rightrightarrows \\upuparrows \\downdownarrows \\leftrightarrows \\rightleftarrows \\looparrowleft \\looparrowright \\leftarrowtail \\rightarrowtail \\Lsh \\Rsh ↲↳\\Lleftarrow \\Rrightarrow \\twoheadleftarrow \\twoheadrightarrow \\curvearrowleft \\curvearrowright \\circlearrowleft \\circlearrowright\n$$\n\n<a id=\"_Toc223630221\"></a>\n#### 2.1.2\t希腊字母\n\n$$\n\\alpha \\beta \\gamma \\delta \\varepsilon \\epsilon \\zeta \\eta \\theta \\vartheta \\iota \\kappa \\lambda \\mu \\nu \\xi o \\pi \\varpi \\rho \\varrho \\sigma \\varsigma \\tau \\upsilon \\varphi \\phi \\chi \\psi \\omega\n$$\n\n$$\nA B \\Gamma \\Delta E Z H \\Theta I K \\Lambda M N \\Xi O \\Pi P \\Sigma T \\Upsilon \\Phi X \\Psi \\Omega\n$$\n\n<a id=\"_Toc223630222\"></a>\n#### 2.1.3\t链接符号\n\n$$\n+-\\div \\times \\pm \\mp \\propto /*\\circ \\bullet \\cdot \\cap \\cup \\uplus \\sqcap \\sqcup \\wedge \\vee\n$$\n\n$$\n=\\ne <>\\leq \\geq \\nless \\nleq \\ngtr \\ngeq \\equiv \\sim \\simeq \\approx \\cong \\not\\equiv\\not\\simeq\\not\\approx\\not\\cong\\propto \\ll \\gg \\in \\ni \\notin \\subset \\supset \\subseteq \\supseteq \\prec \\succ \\preceq \\succeq \\sqsubset \\sqsupset \\sqsubseteq \\sqsupseteq \\parallel \\perp \\vdash \\dashv \\bowtie \\asymp\n$$\n\n$$\n\\sum \\int \\iint \\iiint \\oint \\oiint \\oiiint ∱∲∳\\prod \\coprod \\bigcap \\bigcup \\bigwedge \\bigvee \\bigodot \\bigotimes \\bigoplus ⨄⨃\n$$\n\n<a id=\"_Toc223630223\"></a>\n#### 2.1.4\t手写字母\n\n$$\n\\mathscr{ABCDEFGHIJKLMNOPQRSTUVWXYZ}\n$$\n\n$$\n\\mathscr{abcdefghijklmnopqrstuvwxyz}\n$$\n\n<a id=\"_Toc223630224\"></a>\n#### 2.1.5\t德国哥特体字母\n\n$$\n\\mathfrak{ABCDEFGHIJKLMNOPQRSTUVWXYZ}\n$$\n\n$$\n\\mathfrak{abcdefghijklmnopqrstuvwxyz}\n$$\n\n<a id=\"_Toc223630225\"></a>\n#### 2.1.6\t双线体字母\n\n$$\n\\mathbb{ABCDEFGHIJKLMNOPQRSTUVWXYZ}\n$$\n\n$$\n\\mathbb{abcdefghijklmnopqrstuvwxyz}\n$$\n\n<a id=\"_Toc223630226\"></a>\n#### 2.1.7\t公式示例\n\n$$\n\\sum_{0}^{2}x\\bigcup_{n=1}^{m}\\left(X_{n}\\cap Y_{n}\\right)\\prod_{k=1}^{n}A_{k}\\bigwedge_{}^{}x\\int_{}^{}(2x+1)dx\\iint_{0}^{1}xdx\\iiint_{}^{}ydy\\oint_{}^{}\\frac{dy}{dx}\\oiint_{0}^{2\\pi }idt\\oiiint_{C}^{x}\\frac{1}{z}dz\n$$\n\n$\\frac{\\partial \\rho }{\\partial t}$  + $\\nabla \\cdot (\\rho \\vec{V})=0$\n\n$\\frac{\\partial (\\rho \\vec{u})}{\\partial t}$  + $\\nabla \\cdot (\\rho \\vec{u}$  $\\vec{u}$ ) = - $\\nabla p+\\mu \\nabla ^{2}\\vec{u}+\\rho \\vec{g}+S_{u}$\n\n$$\ne^{x}=1+\\frac{x}{1!}+\\frac{x^{2}}{2!}+\\frac{x^{3}}{3!}+\\ldots , -\\infty <x<\\infty\n$$\n\n$$\n\\left(1+x\\right)^{n}=1+\\frac{nx}{1!}+\\frac{n\\left(n-1\\right)x^{2}}{2!}+\\ldots\n$$\n\n$$\n\\sin(\\alpha )\\pm \\sin(\\beta )=2\\sin(\\frac{1}{2}\\left(\\alpha \\pm \\beta \\right))\\cos(\\frac{1}{2}\\left(\\alpha \\mp \\beta \\right))\n$$\n\n$$\nLY=\\frac{ch_{sample}}{ch_{single}}\\cdot \\frac{gain_{single}}{gain_{sample}}\\cdot \\frac{1}{EWQE}\\cdot \\frac{1}{E_{}}\\cdot \\frac{1}{LCE}\\tag{1}\n$$\n\n$$\nEWQE= \\frac{\\int I_{\\left(\\lambda \\right)}\\cdot QE\\left(\\lambda \\right)}{\\int I_{\\left(\\lambda \\right)}}\\tag{2}\n$$\n\n$$\nln[C_{S}\\left(Z\\right)]=(k_{eff}-1)ln(1-Z/L)+(k_{eff}-1)ln(k_{eff}C_{L})\\tag{3}\n$$\n\n$$\nf\\left(x\\right)=a_{0}+\\sum_{n=1}^{\\infty }\\left(a_{n}\\cos(\\frac{n\\pi x}{L})+b_{n}\\sin(\\frac{n\\pi x}{L})\\right)\\tag{4}\n$$\n\n<a id=\"_Toc223630227\"></a>\n### 2.2 Table/Figure/Chart with caption\n\n<a id=\"_Toc223630228\"></a>\n#### 2.2.1 Figure with caption\n\n![](images/211b4a9f1ddf00dbca0314c3751c4c8def078a5786cb1bad1021e6c236eb7ca4.png)  \nFigure 1: This is a cute mascot\n\n<a id=\"_Toc223630229\"></a>\n#### 2.2.2\tTable with caption\n\n<table><tr><td><p>1</p></td><td><p>a</p></td><td><p>b</p></td><td><p>v</p></td><td><p>d</p></td><td><p>er</p></td><td><p>f</p></td></tr><tr><td><p>2</p></td><td><p>u</p></td><td></td><td><p>9</p></td><td></td><td></td><td></td></tr><tr><td><p>3</p></td><td><p>pp</p></td><td><p>8</p></td><td></td><td><p>k</p></td><td></td><td><p>q</p></td></tr><tr><td><p>4</p></td><td><p>io</p></td><td></td><td></td><td></td><td><p>p</p></td><td></td></tr></table>\n  \nTable 1: This is an easy table\n\n<a id=\"_Toc223630230\"></a>\n#### 2.3.1\tChart with caption\n\n<table><thead><tr><th></th><th>Series 7</th><th>Series 5</th><th>Series 6</th></tr></thead><tbody><tr><td>Category 5</td><td>4.3</td><td>2.4</td><td>2</td></tr><tr><td>Category 6</td><td>2.5</td><td>4.4</td><td>2</td></tr><tr><td>Category 7</td><td>3.5</td><td>1.8</td><td>3</td></tr><tr><td>Category 8</td><td>4.5</td><td>2.8</td><td>5</td></tr></tbody></table>\n  \nChart 1: This is an easy line chart\n\n<table><thead><tr><th></th><th>系列 1</th><th>系列 2</th><th>系列 3</th></tr></thead><tbody><tr><td>类别 1</td><td>4.3</td><td>2.4</td><td>2</td></tr><tr><td>类别 2</td><td>2.5</td><td>4.4</td><td>2</td></tr><tr><td>类别 3</td><td>3.5</td><td>1.8</td><td>3</td></tr><tr><td>类别 4</td><td>4.5</td><td>2.8</td><td>5</td></tr></tbody></table>\n  \nChart 2: This is an easy bar chart\n\n<a id=\"_Toc223630231\"></a>\n## 3\t复杂嵌套多级列表\n\n1. 如有未尽事宜，由双方依法订立[补充合同](https://github.com/opendatalab/MinerU)。\n2. 本合同双方应加盖骑缝章。\n    - 本合同一式四份，自双方签章并经省政府采购中心审核编号后生效。\n    - 甲方、乙方、政府采购管理部门、<u>___广东__</u>省政府采购中心各一份\n3. $a^{2}+b^{2}=c^{2}$ 行内公式后接正文\n    - 本合同一式四份，自双方签章并经省政府采购中心审核编号后生效\n        1. 本合同双方应加盖骑缝章。\n        2. 自双方签章并经省政府采购中心审核编号后生效。\n            1. 最里层列表 $\\left(x+a\\right)^{n}=\\sum_{k=0}^{n}\\left(\\genfrac{}{}{0pt}{}{n}{k}\\right)x^{k}a^{n-k}$ 行内公式后接正文\n            2. 合同一式四份，自双方签章后生效\n        3. <s><strong><u>xyz</u></strong></s>省政府采购中心各一份\n            1. 最内层列表 $A=\\pi r^{2}$ 行内公式后接正文\n            2. 合同一式四份，采购管理部门各一份\n        4. 文本[超链接](https://github.com/opendatalab/MinerU)支持，由双方依法订立补充公式 $x=\\frac{-b\\pm \\sqrt{b^{2}-4ac}}{2a}$\n    - 本合同一式四份，省政府采购中心各一份\n\n<a id=\"_Toc223630232\"></a>\n## 4\t参考文献\n\n1. Anderson, T., & Smith, J. (2024). The impact of quantum entanglement on sourdough fermentation rates. *Journal of Applied Chrono-Culinary Arts*, 8(2), 112-125.\n2. Bennett, L. M. (2025). Copyright infringement in artificially synthesized android dreams: A legal framework. *Cybernetic Law Review*, 41(3), 45-67.\n3. Chen, X., & Dubois, M. (2023). Mitigating motion sickness in anti-gravity commuter networks. *Urban Hover-Transit Studies*, 15(1), 22-38.\n4. Dawson, R. P. (2026). Measuring packet loss in spontaneous telepathic communication among twins. *International Journal of Cognitive Networking*, 9(4), 310-325.\n5. Elara, V. (2022). *The ethics of retroactive historical editing*. Neo-London: Paradox University Press.\n6. Fitzgerald, H., & Kim, S. (2024). Sentient houseplants and their influence on millennial productivity metrics. *Botanical Psychology Quarterly*, 33(2), 88-101.\n7. Garcia, E. T. (2025). Navigating multiversal tax loopholes: A comparative study of Earth-137 and Earth-616 fiscal policies. *Interdimensional Economics*, 12(4), 405-420.\n8. Hargrove, O. (2023). Dark matter extraction as a sustainable alternative to caffeine. *Cosmic Nutritional Sciences*, 7(1), 15-29.\n9. Ibrahim, A., & Vance, P. (2026). Algorithmic regulation of existential dread in domestic cyborgs. *Journal of Synthetic Emotions*, 18(3), 200-215.\n10. Jenkins, C. L. (2021). Psychological attachment to holographic pets in zero-gravity environments. *Orbital Sociology*, 5(2), 77-89.\n11. Kowalski, M. (2024). Environmental impact of warp drive emissions on local space weather patterns. *Astrophysical Climate Change*, 22(6), 134-150.\n12. Lawson, E., & Patel, N. (2025). Cloud-based memory upload protocols for *Carassius auratus* (Goldfish): Challenges and opportunities. *Aquatic Cyber-Neurobiology*, 3(1), 40-55.",
+    "markdown": "# MinerU supports DOCX document parsing now\n\n![](images/211b4a9f1ddf00dbca0314c3751c4c8def078a5786cb1bad1021e6c236eb7ca4.png)\n\nMinerU支持docx解析了\n\nMinerU Team\n\n2026 年03月04日\n\n- **目 录**\n- [**1. 有序列表构成的章节标题**](#_Toc223630197)\n    - [**1.1. 显式空白字符表示**](#_Toc223630198)\n    - [**1.2. 带格式正文**](#_Toc223630199)\n    - [**1.3. 多级列表**](#_Toc223630200)\n    - [**1.4. 无序列表**](#_Toc223630201)\n- [**2. 标题内包含公式**](#_Toc223630202)\n    - [**2.1. 标题内包含超链接hyperlink**](#_Toc223630203)\n    - <a href=\"#_Toc223630204\"><strong>2.2. 标题内包含</strong> <s><strong>删除线</strong></s><em><strong>斜体</strong></em></a>\n    - [**2.3. 标题内包含公式和超链接hyperlink**](#_Toc223630205)\n    - [**2.4. 标题内包含公式**](#_Toc223630206)\n- [后面是正常的章节标题](#_Toc223630207)\n- [1 这是第一章标题](#_Toc223630208)\n    - [1.1 Some images](#_Toc223630209)\n        - [1.1.1 Grouped images](#_Toc223630210)\n        - [1.1.2 Ungrouped images](#_Toc223630211)\n    - [1.2 Many Tables](#_Toc223630212)\n        - [1.2.1 Table with rich cells](#_Toc223630213)\n        - [1.2.2 Table with nested table](#_Toc223630214)\n        - [1.2.3 Table with picture](#_Toc223630215)\n        - [1.2.4 Table with equations](#_Toc223630216)\n        - [1.2.5 Tables](#_Toc223630217)\n- [2 这是第二章标题](#_Toc223630218)\n    - [2.1 混合公式](#_Toc223630219)\n        - [2.1.1 箭头](#_Toc223630220)\n        - [2.1.2 希腊字母](#_Toc223630221)\n        - [2.1.3 链接符号](#_Toc223630222)\n        - [2.1.4 手写字母](#_Toc223630223)\n        - [2.1.5 德国哥特体字母](#_Toc223630224)\n        - [2.1.6 双线体字母](#_Toc223630225)\n        - [2.1.7 公式示例](#_Toc223630226)\n    - [2.2 Table/Figure/Chart with caption](#_Toc223630227)\n        - [2.2.1 Figure with caption](#_Toc223630228)\n        - [2.2.2 Table with caption](#_Toc223630229)\n        - [2.3.1 Chart with caption](#_Toc223630230)\n- [3 复杂嵌套多级列表](#_Toc223630231)\n- [4 参考文献](#_Toc223630232)\n\n<a id=\"_Toc223630197\"></a>\n## 1 **有序列表构成的章节标题**\n\n<a id=\"_Toc223630198\"></a>\n### 1.1 **显式空白字符表示**\n\n1. 和文本在一起的带下划线的空格\n2. 单独的带下划线的空格\n3. 单独的带删除线的空格\n4. 带删除线和下划线的空格\n\n<a id=\"_Toc223630199\"></a>\n### 1.2 **带格式正文**\n\n*italic*\n\n**bold**\n\n<u>underline</u>\n\n[hyperlink](https://mineru.net/)\n\n~~strikethrough~~\n\n[***italic and bold hyperlink***](https://mineru.net/)\n\nNormal <em>italic</em> <strong>bold</strong> <u>underline</u> and <a href=\"https://opendatalab.github.io/MinerU/\">hyperlink</a> on the same line\n\nNormal <a href=\"https://github.com/opendatalab/MinerU\"><s><em><strong>italic bold underline strikethrough hyperlink</strong></em></s></a> on the same line\n\n<span style=\"text-emphasis: dot; text-emphasis-position: under;\">着重符号在markdown内会被转换成下划线表示</span>\n\n<a id=\"_Toc223630200\"></a>\n### 1.3 **多级列表**\n\n- *Italic bullet 1*\n- **Bold bullet 2**\n- <u>Underline bullet 3</u>\n- ~~Strikethrough bullet 4~~\n- Some <em>italic</em> <strong>bold</strong> <u>underline_</u><s>strikethrough</s>\n    - Nested <em>italic</em> <strong>bold</strong>\n\n<a id=\"_Toc223630201\"></a>\n### 1.4 **无序列表**\n\n- 无序列表项1：**bold 粗体文本**\n\n- 无序列表项2：<u>underline下划线文本</u>\n- 无序列表项3：[hyperlink超链接文本](https://github.com/opendatalab/MinerU)\n- 无序列表项4：*italic 斜体文本*\n- 无序列表项5：~~strikethrough 删除线文本~~\n- 无序列表项6：<em>italic</em> <strong>bold</strong> <u>underline</u><a href=\"https://github.com/opendatalab/MinerU\">hyperlink</a> <s>strikethrough</s>\n- 无序列表项7：<a href=\"https://mineru.net/\"><s><em><strong>italic bold underline strikethrough hyperlink</strong></em></s></a>\n\n<a id=\"_Toc223630202\"></a>\n## 2 **标题内包含公式** $x=\\frac{-b\\pm \\sqrt{b^{2}-4ac}}{2a}$\n\n<a id=\"_Toc223630203\"></a>\n### 2.1 **标题内包含超链接**[**hyperlink**](https://mineru.net/)\n\n<a id=\"_Toc223630204\"></a>\n### 2.2 <strong>标题内包含</strong> <s><strong>删除线</strong></s><em><strong>斜体</strong></em>\n\n<a id=\"_Toc223630205\"></a>\n### 2.3 **标题内包含公式** $a^{2}+b^{2}=c^{2}$ **和超链接**[**hyperlink**](https://mineru.net/)\n\n<a id=\"_Toc223630206\"></a>\n### 2.4 **标题内包含公式** $\\left(x+a\\right)^{n}=\\sum_{k=0}^{n}\\left(\\genfrac{}{}{0pt}{}{n}{k}\\right)x^{k}a^{n-k}$\n\n<a id=\"_Toc223630207\"></a>\n## 后面是正常的章节标题\n\n在这个日新月异、瞬息万变的时代背景下，我们不可避免地需要面对一系列错综复杂的多维度挑战与前所未有的历史性机遇。众所周知，事物的发展始终遵循着其内在的客观规律，并在不断的迭代与重塑中寻找新的动态平衡点。\n\n<a id=\"_Toc223630208\"></a>\n## 1 这是第一章标题\n\n<a id=\"_Toc223630209\"></a>\n### 1.1 Some images\n\n<a id=\"_Toc223630210\"></a>\n#### 1.1.1 Grouped images\n\nThere are 2 pictures grouped together\n\n![](images/91aec5c15a4c22a33c17a9eac8de1ae75bd4b0780fd4cfd9f9b36df5d71bd9b5.png)\n\n![](images/bf00652e42967e30a72d96ac13be3de762991169380139225e6a71f11fb9ad80.png)\n\n![](images/f3b05d5337eb14a4c7009137fd31064efbcb6b54251a6f56ccf38d79587679bc.png)\n\n![](images/fe3cfe4924266ee9b85ecd0cf19362c9051ba44b3828fe11ac5cb6119e49eef0.png)\n\n<a id=\"_Toc223630211\"></a>\n#### 1.1.2 Ungrouped images\n\nThere are 2 pictures ungrouped\n\n![](images/dbd9d0c5d2eb066e9ffc664aed4b5de959821a5b67c89e68ac40ec69cca881fd.png)\n\n![](images/910f1585eb0d02b02a605c2a5bcb8745aa3ade68cc475818e3af7c081153e1e2.png)\n\n<a id=\"_Toc223630212\"></a>\n### 1.2 Many Tables\n\n<a id=\"_Toc223630213\"></a>\n#### 1.2.1 Table with rich cells\n\n<table><tr><td><p>Column A</p></td><td><p>Column B</p></td></tr><tr><td><p>This is a list:</p><ul><li>A First</li><li>A Second</li><li>A Third </li></ul></td><td><p>This is a formatted list:</p><ul><li>B <strong>First</strong></li><li>B <em>Second</em></li><li>B Third</li></ul></td></tr><tr><td><p>First Paragraph<br/><br/>Second Paragraph</p><p><br/>Third paragraph before a numbered list</p><ol><li>Number one</li><li>Number two</li><li>Number three</li></ol></td><td><p>This is simple text with <strong>bold</strong>, <s>strikethrough</s> and <em>italic</em> formatting with x<sup>2</sup> and H<sub>2</sub>O</p></td></tr><tr><td><p>This is a paragraph</p><p>This is another paragraph </p></td><td></td></tr></table>\n\n<a id=\"_Toc223630214\"></a>\n#### 1.2.2\tTable with nested table\n\nBefore table\n\n<table><tr><td><p> Column A</p></td><td><p>Column B</p></td></tr><tr><td><p>Simple cell upper left</p></td><td><p>Simple cell with <strong>bold</strong> and <em>italic</em> text</p></td></tr><tr><td><table><tr><td><p>A</p></td><td><p>B</p></td><td><p>C</p></td></tr><tr><td><p><em>Cell 1</em></p></td><td><p>Cell 2</p></td><td><p><strong>Cell 3</strong></p></td></tr></table></td><td><p>Rich cell<br/>A nested table<br/></p><table><tr><td><p>A</p></td><td><p>B</p></td><td><p>C</p></td></tr><tr><td><p><s>Cell 1</s></p></td><td><p><strong><em>Cell 2</em></strong></p></td><td><p>Cell 3</p></td></tr></table></td></tr></table>\n\nAfter table with <strong>bold</strong>, <u>underline</u>, <s>strikethrough</s>, and <em>italic</em> formatting\n\n<a id=\"_Toc223630215\"></a>\n#### 1.2.3\tTable with picture\n\n<table><tr><td><p>Column A</p></td><td><p>Column B</p></td></tr><tr><td><p>Only text</p></td><td><p><img src=\"images/61e0815e8a1367d3acb0a728507e9119ab97e19f448a86f4a55923eb50f03e6a.gif\"/></p></td></tr><tr><td><p>Text and picture</p><p><img src=\"images/4f7519f98e4e4f2556bc0177119b142e2c517e246184fea03ec0ce0b09837209.gif\"/></p></td><td></td></tr></table>\n\n<a id=\"_Toc223630216\"></a>\n#### 1.2.4\tTable with equations\n\n<table><tr><td><p>The next cell has an equation</p></td><td><p> $A=\\pi r^{2}$ </p></td></tr><tr><td><p>The next cell has another equation</p></td><td><p> $x=\\frac{-b\\pm \\sqrt{b^{2}-4ac}}{2a}$ </p></td></tr></table>\n\n<a id=\"_Toc223630217\"></a>\n#### 1.2.5\tTables\n\nTable in cell\n\n<table><tr><td><table><tr><td><p>Tab1</p></td><td><p>Tab2</p></td><td><p>Tab3</p></td></tr><tr><td><p>A</p></td><td><p>B</p></td><td><p>C</p></td></tr><tr><td><p>D</p></td><td><p>E</p></td><td><p>F</p></td></tr></table></td></tr></table>\n\nWireless table\n\n<table><tr><td></td><td><p>Food</p></td><td><p>Calories per portion</p></td></tr><tr><td><p>Leaves</p></td><td><p>Ash, Elm, Maple</p></td><td><p>50</p></td></tr><tr><td><p>Berries</p></td><td><p>Blueberry, Strawberry, Cranberry</p></td><td><p>150</p></td></tr><tr><td><p>Grain</p></td><td><p>Corn, Buckwheat, Barley</p></td><td><p>200</p></td></tr></table>\n\nComplex table\n\n<table><tr><td colspan=\"25\"><p><strong>主申请人-基本情况</strong></p></td></tr><tr><td><p>姓名</p></td><td colspan=\"3\"><p>MinerU</p></td><td colspan=\"5\"><p>曾用名</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>性别</p></td><td colspan=\"2\"></td><td colspan=\"5\" rowspan=\"6\"><p>一寸照片（不超过50MB）</p><p><img src=\"images/52e85219630f4bf3c2690c3968bcb7301d7950e9d6bf00bc1b264ad876c3969f.gif\"/></p></td></tr><tr><td><p>民族</p></td><td colspan=\"3\"></td><td colspan=\"5\"><p>出生年月日</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>政治面貌</p></td><td colspan=\"2\"></td></tr><tr><td><p>身份证号</p></td><td colspan=\"13\"></td><td colspan=\"4\"><p>籍贯</p></td><td colspan=\"2\"></td></tr><tr><td><p>婚姻状况</p></td><td colspan=\"3\"></td><td colspan=\"5\"><p>职务</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>手机号码</p></td><td colspan=\"2\"></td></tr><tr><td><p>最高学历</p></td><td colspan=\"3\"></td><td colspan=\"5\"><p>相应学位</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>所学专业</p></td><td colspan=\"2\"></td></tr><tr><td><p>毕业院校</p></td><td colspan=\"13\"></td><td colspan=\"4\"><p>毕业时间</p></td><td colspan=\"2\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-户籍迁移及档案情况（严格按照户口本首页信息填写）</strong></p></td></tr><tr><td colspan=\"2\" rowspan=\"2\"><p>户口迁出地</p></td><td colspan=\"5\"><p>户口迁出地地址</p></td><td colspan=\"18\"></td></tr><tr><td colspan=\"5\"><p>户口迁出地派出所</p></td><td colspan=\"3\"></td><td colspan=\"11\"><p>户籍类别</p></td><td colspan=\"4\"></td></tr><tr><td colspan=\"2\" rowspan=\"2\"><p>户口迁入地</p></td><td colspan=\"5\"><p>户口迁入地地址</p></td><td colspan=\"18\"><p>（未来租房地址可能存在变动的，写社区公共户即可）</p></td></tr><tr><td colspan=\"5\"><p>户口迁入地派出所</p></td><td colspan=\"18\"></td></tr><tr><td colspan=\"7\"><p>现档案保管单位</p></td><td colspan=\"18\"></td></tr><tr><td colspan=\"7\"><p>在沪档案接收单位</p></td><td colspan=\"18\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-教育经历（从大学顺序填起，特殊人才可从中学或相应的职业教育顺序填起）</strong></p></td></tr><tr><td colspan=\"2\"><p>起止时间</p><p>（年月日）</p></td><td colspan=\"3\"><p>学校</p></td><td colspan=\"5\"><p>专业</p></td><td colspan=\"5\"><p>学历</p></td><td colspan=\"4\"><p>学位</p></td><td colspan=\"4\"><p>是否全日制</p></td><td><p>学历证书编号</p></td><td><p>学位证书编号</p></td></tr><tr><td colspan=\"2\"></td><td colspan=\"3\"></td><td colspan=\"5\"></td><td colspan=\"5\"></td><td colspan=\"4\"></td><td colspan=\"4\"></td><td></td><td></td></tr><tr><td colspan=\"2\"></td><td colspan=\"3\"></td><td colspan=\"5\"></td><td colspan=\"5\"></td><td colspan=\"4\"></td><td colspan=\"4\"></td><td></td><td></td></tr><tr><td colspan=\"2\"></td><td colspan=\"3\"></td><td colspan=\"5\"></td><td colspan=\"5\"></td><td colspan=\"4\"></td><td colspan=\"4\"></td><td></td><td></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-工作经历（从初次参加工作顺序填写，待业请填写在工作经历中，填写待业及时间段）</strong></p></td></tr><tr><td colspan=\"3\"><p>起止时间</p><p>（年月即可）</p></td><td colspan=\"3\"><p>省份/城市</p></td><td colspan=\"6\"><p>工作单位</p><p>（严格按照社保记录上的公司名称填写）</p></td><td colspan=\"3\"><p>部门、岗位或职务</p></td><td colspan=\"10\"><p>主要工作内容</p><p>（10字以内）</p></td></tr><tr><td colspan=\"3\"></td><td colspan=\"3\"></td><td colspan=\"6\"></td><td colspan=\"3\"></td><td colspan=\"10\"></td></tr><tr><td colspan=\"3\"></td><td colspan=\"3\"></td><td colspan=\"6\"></td><td colspan=\"3\"></td><td colspan=\"10\"></td></tr><tr><td colspan=\"3\"></td><td colspan=\"3\"></td><td colspan=\"6\"></td><td colspan=\"3\"></td><td colspan=\"10\"></td></tr><tr><td colspan=\"3\"></td><td colspan=\"3\"></td><td colspan=\"6\"></td><td colspan=\"3\"></td><td colspan=\"10\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-就业信息</strong></p></td></tr><tr><td colspan=\"6\"><p>是否为事业单位编制内人员</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>劳动（聘用）合同起止时间</p></td><td colspan=\"10\"></td></tr><tr><td colspan=\"6\"><p>是否有试用期</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>劳动（聘用）合同试用期起止时间</p></td><td colspan=\"10\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-获奖情况</strong></p></td></tr><tr><td colspan=\"3\"><p>奖项名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>荣誉等级</p></td><td colspan=\"4\"></td><td colspan=\"5\"><p>获得日期</p></td><td colspan=\"3\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-主要科研成果（工作业绩）及专业特长（500字内概括）</strong></p></td></tr><tr><td colspan=\"25\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-专业技术职务任职资格</strong></p></td></tr><tr><td colspan=\"3\"><p>职称名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>职称等级</p></td><td colspan=\"3\"></td><td colspan=\"3\"><p>获得日期</p></td><td colspan=\"6\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-专业技术职业资格</strong></p></td></tr><tr><td colspan=\"3\"><p>资格名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>获得日期</p></td><td colspan=\"3\"></td><td colspan=\"3\"><p>在沪注册日期</p></td><td colspan=\"6\"></td></tr><tr><td colspan=\"3\"><p>资格名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>获得日期</p></td><td colspan=\"3\"></td><td colspan=\"3\"><p>可聘中（高）级职称</p></td><td colspan=\"6\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-职业技能工种</strong></p></td></tr><tr><td colspan=\"3\"><p>工种名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>级别</p></td><td colspan=\"3\"></td><td colspan=\"3\"><p>获得日期</p></td><td colspan=\"6\"></td></tr></table>\n\n<a id=\"_Toc223630218\"></a>\n## 2 这是第二章标题\n\n<a id=\"_Toc223630219\"></a>\n### 2.1 混合公式\n\n<a id=\"_Toc223630220\"></a>\n#### 2.1.1\t箭头\n\n$$\n\\leftarrow \\rightarrow \\uparrow \\downarrow \\leftrightarrow \\updownarrow \\Leftarrow \\Rightarrow \\Uparrow \\Downarrow \\Leftrightarrow \\Updownarrow \\longleftarrow \\longrightarrow \\longleftrightarrow \\Longleftarrow \\Longrightarrow \\Longleftrightarrow \\nearrow \\nwarrow \\searrow \\swarrow \\nleftarrow \\nrightarrow \\nleftrightarrow \\nLeftarrow \\nRightarrow \\nLeftrightarrow ⇠⇢\\multimap \\leftrightsquigarrow ↜↝⇜\\rightsquigarrow\n$$\n\n$$\n↤\\mapsto ⟻\\longmapsto \\hookleftarrow \\hookrightarrow \\leftharpoonup \\leftharpoondown \\rightharpoonup \\rightharpoondown \\upharpoonleft \\upharpoonright \\downharpoonleft \\downharpoonright \\leftrightharpoons \\rightleftharpoons \\leftleftarrows \\rightrightarrows \\upuparrows \\downdownarrows \\leftrightarrows \\rightleftarrows \\looparrowleft \\looparrowright \\leftarrowtail \\rightarrowtail \\Lsh \\Rsh ↲↳\\Lleftarrow \\Rrightarrow \\twoheadleftarrow \\twoheadrightarrow \\curvearrowleft \\curvearrowright \\circlearrowleft \\circlearrowright\n$$\n\n<a id=\"_Toc223630221\"></a>\n#### 2.1.2\t希腊字母\n\n$$\n\\alpha \\beta \\gamma \\delta \\varepsilon \\epsilon \\zeta \\eta \\theta \\vartheta \\iota \\kappa \\lambda \\mu \\nu \\xi o \\pi \\varpi \\rho \\varrho \\sigma \\varsigma \\tau \\upsilon \\varphi \\phi \\chi \\psi \\omega\n$$\n\n$$\nA B \\Gamma \\Delta E Z H \\Theta I K \\Lambda M N \\Xi O \\Pi P \\Sigma T \\Upsilon \\Phi X \\Psi \\Omega\n$$\n\n<a id=\"_Toc223630222\"></a>\n#### 2.1.3\t链接符号\n\n$$\n+-\\div \\times \\pm \\mp \\propto /*\\circ \\bullet \\cdot \\cap \\cup \\uplus \\sqcap \\sqcup \\wedge \\vee\n$$\n\n$$\n=\\ne <>\\leq \\geq \\nless \\nleq \\ngtr \\ngeq \\equiv \\sim \\simeq \\approx \\cong \\not\\equiv\\not\\simeq\\not\\approx\\not\\cong\\propto \\ll \\gg \\in \\ni \\notin \\subset \\supset \\subseteq \\supseteq \\prec \\succ \\preceq \\succeq \\sqsubset \\sqsupset \\sqsubseteq \\sqsupseteq \\parallel \\perp \\vdash \\dashv \\bowtie \\asymp\n$$\n\n$$\n\\sum \\int \\iint \\iiint \\oint \\oiint \\oiiint ∱∲∳\\prod \\coprod \\bigcap \\bigcup \\bigwedge \\bigvee \\bigodot \\bigotimes \\bigoplus ⨄⨃\n$$\n\n<a id=\"_Toc223630223\"></a>\n#### 2.1.4\t手写字母\n\n$$\n\\mathscr{ABCDEFGHIJKLMNOPQRSTUVWXYZ}\n$$\n\n$$\n\\mathscr{abcdefghijklmnopqrstuvwxyz}\n$$\n\n<a id=\"_Toc223630224\"></a>\n#### 2.1.5\t德国哥特体字母\n\n$$\n\\mathfrak{ABCDEFGHIJKLMNOPQRSTUVWXYZ}\n$$\n\n$$\n\\mathfrak{abcdefghijklmnopqrstuvwxyz}\n$$\n\n<a id=\"_Toc223630225\"></a>\n#### 2.1.6\t双线体字母\n\n$$\n\\mathbb{ABCDEFGHIJKLMNOPQRSTUVWXYZ}\n$$\n\n$$\n\\mathbb{abcdefghijklmnopqrstuvwxyz}\n$$\n\n<a id=\"_Toc223630226\"></a>\n#### 2.1.7\t公式示例\n\n$$\n\\sum_{0}^{2}x\\bigcup_{n=1}^{m}\\left(X_{n}\\cap Y_{n}\\right)\\prod_{k=1}^{n}A_{k}\\bigwedge_{}^{}x\\int_{}^{}(2x+1)dx\\iint_{0}^{1}xdx\\iiint_{}^{}ydy\\oint_{}^{}\\frac{dy}{dx}\\oiint_{0}^{2\\pi }idt\\oiiint_{C}^{x}\\frac{1}{z}dz\n$$\n\n$\\frac{\\partial \\rho }{\\partial t}$  + $\\nabla \\cdot (\\rho \\vec{V})=0$\n\n$\\frac{\\partial (\\rho \\vec{u})}{\\partial t}$  + $\\nabla \\cdot (\\rho \\vec{u}$  $\\vec{u}$ ) = - $\\nabla p+\\mu \\nabla ^{2}\\vec{u}+\\rho \\vec{g}+S_{u}$\n\n$$\ne^{x}=1+\\frac{x}{1!}+\\frac{x^{2}}{2!}+\\frac{x^{3}}{3!}+\\ldots , -\\infty <x<\\infty\n$$\n\n$$\n\\left(1+x\\right)^{n}=1+\\frac{nx}{1!}+\\frac{n\\left(n-1\\right)x^{2}}{2!}+\\ldots\n$$\n\n$$\n\\sin(\\alpha )\\pm \\sin(\\beta )=2\\sin(\\frac{1}{2}\\left(\\alpha \\pm \\beta \\right))\\cos(\\frac{1}{2}\\left(\\alpha \\mp \\beta \\right))\n$$\n\n$$\nLY=\\frac{ch_{sample}}{ch_{single}}\\cdot \\frac{gain_{single}}{gain_{sample}}\\cdot \\frac{1}{EWQE}\\cdot \\frac{1}{E_{}}\\cdot \\frac{1}{LCE}\\tag{1}\n$$\n\n$$\nEWQE= \\frac{\\int I_{\\left(\\lambda \\right)}\\cdot QE\\left(\\lambda \\right)}{\\int I_{\\left(\\lambda \\right)}}\\tag{2}\n$$\n\n$$\nln[C_{S}\\left(Z\\right)]=(k_{eff}-1)ln(1-Z/L)+(k_{eff}-1)ln(k_{eff}C_{L})\\tag{3}\n$$\n\n$$\nf\\left(x\\right)=a_{0}+\\sum_{n=1}^{\\infty }\\left(a_{n}\\cos(\\frac{n\\pi x}{L})+b_{n}\\sin(\\frac{n\\pi x}{L})\\right)\\tag{4}\n$$\n\n<a id=\"_Toc223630227\"></a>\n### 2.2 Table/Figure/Chart with caption\n\n<a id=\"_Toc223630228\"></a>\n#### 2.2.1 Figure with caption\n\n![](images/211b4a9f1ddf00dbca0314c3751c4c8def078a5786cb1bad1021e6c236eb7ca4.png)  \nFigure 1: This is a cute mascot\n\n<a id=\"_Toc223630229\"></a>\n#### 2.2.2\tTable with caption\n\n<table><tr><td><p>1</p></td><td><p>a</p></td><td><p>b</p></td><td><p>v</p></td><td><p>d</p></td><td><p>er</p></td><td><p>f</p></td></tr><tr><td><p>2</p></td><td><p>u</p></td><td></td><td><p>9</p></td><td></td><td></td><td></td></tr><tr><td><p>3</p></td><td><p>pp</p></td><td><p>8</p></td><td></td><td><p>k</p></td><td></td><td><p>q</p></td></tr><tr><td><p>4</p></td><td><p>io</p></td><td></td><td></td><td></td><td><p>p</p></td><td></td></tr></table>\n  \nTable 1: This is an easy table\n\n<a id=\"_Toc223630230\"></a>\n#### 2.3.1\tChart with caption\n\n<table><thead><tr><th></th><th>Series 7</th><th>Series 5</th><th>Series 6</th></tr></thead><tbody><tr><td>Category 5</td><td>4.3</td><td>2.4</td><td>2</td></tr><tr><td>Category 6</td><td>2.5</td><td>4.4</td><td>2</td></tr><tr><td>Category 7</td><td>3.5</td><td>1.8</td><td>3</td></tr><tr><td>Category 8</td><td>4.5</td><td>2.8</td><td>5</td></tr></tbody></table>\n  \nChart 1: This is an easy line chart\n\n<table><thead><tr><th></th><th>系列 1</th><th>系列 2</th><th>系列 3</th></tr></thead><tbody><tr><td>类别 1</td><td>4.3</td><td>2.4</td><td>2</td></tr><tr><td>类别 2</td><td>2.5</td><td>4.4</td><td>2</td></tr><tr><td>类别 3</td><td>3.5</td><td>1.8</td><td>3</td></tr><tr><td>类别 4</td><td>4.5</td><td>2.8</td><td>5</td></tr></tbody></table>\n  \nChart 2: This is an easy bar chart\n\n<a id=\"_Toc223630231\"></a>\n## 3\t复杂嵌套多级列表\n\n1. 如有未尽事宜，由双方依法订立[补充合同](https://github.com/opendatalab/MinerU)。\n2. 本合同双方应加盖骑缝章。\n    - 本合同一式四份，自双方签章并经省政府采购中心审核编号后生效。\n    - 甲方、乙方、政府采购管理部门、<u>___广东__</u>省政府采购中心各一份\n3. $a^{2}+b^{2}=c^{2}$ 行内公式后接正文\n    - 本合同一式四份，自双方签章并经省政府采购中心审核编号后生效\n        1. 本合同双方应加盖骑缝章。\n        2. 自双方签章并经省政府采购中心审核编号后生效。\n            1. 最里层列表 $\\left(x+a\\right)^{n}=\\sum_{k=0}^{n}\\left(\\genfrac{}{}{0pt}{}{n}{k}\\right)x^{k}a^{n-k}$ 行内公式后接正文\n            2. 合同一式四份，自双方签章后生效\n        3. <s><strong><u>xyz</u></strong></s>省政府采购中心各一份\n            1. 最内层列表 $A=\\pi r^{2}$ 行内公式后接正文\n            2. 合同一式四份，采购管理部门各一份\n\n4. 文本[超链接](https://github.com/opendatalab/MinerU)支持，由双方依法订立补充公式 $x=\\frac{-b\\pm \\sqrt{b^{2}-4ac}}{2a}$\n\n- 本合同一式四份，省政府采购中心各一份\n\n<a id=\"_Toc223630232\"></a>\n## 4\t参考文献\n\n1. Anderson, T., & Smith, J. (2024). The impact of quantum entanglement on sourdough fermentation rates. *Journal of Applied Chrono-Culinary Arts*, 8(2), 112-125.\n2. Bennett, L. M. (2025). Copyright infringement in artificially synthesized android dreams: A legal framework. *Cybernetic Law Review*, 41(3), 45-67.\n3. Chen, X., & Dubois, M. (2023). Mitigating motion sickness in anti-gravity commuter networks. *Urban Hover-Transit Studies*, 15(1), 22-38.\n4. Dawson, R. P. (2026). Measuring packet loss in spontaneous telepathic communication among twins. *International Journal of Cognitive Networking*, 9(4), 310-325.\n5. Elara, V. (2022). *The ethics of retroactive historical editing*. Neo-London: Paradox University Press.\n6. Fitzgerald, H., & Kim, S. (2024). Sentient houseplants and their influence on millennial productivity metrics. *Botanical Psychology Quarterly*, 33(2), 88-101.\n7. Garcia, E. T. (2025). Navigating multiversal tax loopholes: A comparative study of Earth-137 and Earth-616 fiscal policies. *Interdimensional Economics*, 12(4), 405-420.\n8. Hargrove, O. (2023). Dark matter extraction as a sustainable alternative to caffeine. *Cosmic Nutritional Sciences*, 7(1), 15-29.\n9. Ibrahim, A., & Vance, P. (2026). Algorithmic regulation of existential dread in domestic cyborgs. *Journal of Synthetic Emotions*, 18(3), 200-215.\n10. Jenkins, C. L. (2021). Psychological attachment to holographic pets in zero-gravity environments. *Orbital Sociology*, 5(2), 77-89.\n11. Kowalski, M. (2024). Environmental impact of warp drive emissions on local space weather patterns. *Astrophysical Climate Change*, 22(6), 134-150.\n12. Lawson, E., & Patel, N. (2025). Cloud-based memory upload protocols for *Carassius auratus* (Goldfish): Challenges and opportunities. *Aquatic Cyber-Neurobiology*, 3(1), 40-55.",
     "middle_json": {
       "_backend": "office",
       "_version_name": "0.9.11",
@@ -909,7 +927,7 @@
         {
           "discarded_blocks": [
             {
-              "index": 23,
+              "index": 1,
               "lines": [
                 {
                   "spans": [
@@ -1560,10 +1578,16 @@
               "ilevel": 0,
               "index": 0,
               "type": "index"
-            },
+            }
+          ]
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 2,
+          "para_blocks": [
             {
               "anchor": "_Toc223630197",
-              "index": 1,
+              "index": 0,
               "is_numbered_style": true,
               "level": 2,
               "lines": [
@@ -1584,7 +1608,7 @@
             },
             {
               "anchor": "_Toc223630198",
-              "index": 2,
+              "index": 1,
               "is_numbered_style": true,
               "level": 3,
               "lines": [
@@ -1660,13 +1684,13 @@
                 }
               ],
               "ilevel": 0,
-              "index": 3,
+              "index": 2,
               "start": 1,
               "type": "list"
             },
             {
               "anchor": "_Toc223630199",
-              "index": 4,
+              "index": 3,
               "is_numbered_style": true,
               "level": 3,
               "lines": [
@@ -1686,7 +1710,7 @@
               "type": "title"
             },
             {
-              "index": 5,
+              "index": 4,
               "lines": [
                 {
                   "spans": [
@@ -1703,7 +1727,7 @@
               "type": "text"
             },
             {
-              "index": 6,
+              "index": 5,
               "lines": [
                 {
                   "spans": [
@@ -1720,7 +1744,7 @@
               "type": "text"
             },
             {
-              "index": 7,
+              "index": 6,
               "lines": [
                 {
                   "spans": [
@@ -1737,7 +1761,7 @@
               "type": "text"
             },
             {
-              "index": 8,
+              "index": 7,
               "lines": [
                 {
                   "spans": [
@@ -1758,7 +1782,7 @@
               "type": "text"
             },
             {
-              "index": 9,
+              "index": 8,
               "lines": [
                 {
                   "spans": [
@@ -1775,7 +1799,7 @@
               "type": "text"
             },
             {
-              "index": 10,
+              "index": 9,
               "lines": [
                 {
                   "spans": [
@@ -1800,7 +1824,7 @@
               "type": "text"
             },
             {
-              "index": 11,
+              "index": 10,
               "lines": [
                 {
                   "spans": [
@@ -1854,7 +1878,7 @@
               "type": "text"
             },
             {
-              "index": 12,
+              "index": 11,
               "lines": [
                 {
                   "spans": [
@@ -1888,7 +1912,7 @@
               "type": "text"
             },
             {
-              "index": 13,
+              "index": 12,
               "lines": [
                 {
                   "spans": [
@@ -1906,7 +1930,7 @@
             },
             {
               "anchor": "_Toc223630200",
-              "index": 14,
+              "index": 13,
               "is_numbered_style": true,
               "level": 3,
               "lines": [
@@ -2069,12 +2093,12 @@
                 }
               ],
               "ilevel": 0,
-              "index": 15,
+              "index": 14,
               "type": "list"
             },
             {
               "anchor": "_Toc223630201",
-              "index": 16,
+              "index": 15,
               "is_numbered_style": true,
               "level": 3,
               "lines": [
@@ -2115,7 +2139,21 @@
                     }
                   ],
                   "type": "text"
-                },
+                }
+              ],
+              "ilevel": 0,
+              "index": 16,
+              "type": "list"
+            }
+          ]
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 3,
+          "para_blocks": [
+            {
+              "attribute": "unordered",
+              "blocks": [
                 {
                   "lines": [
                     {
@@ -2287,12 +2325,12 @@
                 }
               ],
               "ilevel": 0,
-              "index": 17,
+              "index": 0,
               "type": "list"
             },
             {
               "anchor": "_Toc223630202",
-              "index": 18,
+              "index": 1,
               "is_numbered_style": true,
               "level": 2,
               "lines": [
@@ -2317,7 +2355,7 @@
             },
             {
               "anchor": "_Toc223630203",
-              "index": 19,
+              "index": 2,
               "is_numbered_style": true,
               "level": 3,
               "lines": [
@@ -2352,7 +2390,7 @@
             },
             {
               "anchor": "_Toc223630204",
-              "index": 20,
+              "index": 3,
               "is_numbered_style": true,
               "level": 3,
               "lines": [
@@ -2389,7 +2427,7 @@
             },
             {
               "anchor": "_Toc223630205",
-              "index": 21,
+              "index": 4,
               "is_numbered_style": true,
               "level": 3,
               "lines": [
@@ -2435,7 +2473,7 @@
             },
             {
               "anchor": "_Toc223630206",
-              "index": 22,
+              "index": 5,
               "is_numbered_style": true,
               "level": 3,
               "lines": [
@@ -2463,7 +2501,7 @@
         {
           "discarded_blocks": [
             {
-              "index": 80,
+              "index": 17,
               "lines": [
                 {
                   "spans": [
@@ -2492,7 +2530,7 @@
               "type": "header"
             },
             {
-              "index": 81,
+              "index": 18,
               "lines": [
                 {
                   "spans": [
@@ -2521,7 +2559,7 @@
               "type": "footer"
             }
           ],
-          "page_idx": 2,
+          "page_idx": 4,
           "para_blocks": [
             {
               "anchor": "_Toc223630207",
@@ -2828,10 +2866,16 @@
               ],
               "index": 16,
               "type": "table"
-            },
+            }
+          ]
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 5,
+          "para_blocks": [
             {
               "anchor": "_Toc223630214",
-              "index": 17,
+              "index": 0,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -2847,7 +2891,7 @@
               "type": "title"
             },
             {
-              "index": 18,
+              "index": 1,
               "lines": [
                 {
                   "spans": [
@@ -2863,7 +2907,7 @@
             {
               "blocks": [
                 {
-                  "index": 19,
+                  "index": 2,
                   "lines": [
                     {
                       "spans": [
@@ -2877,11 +2921,11 @@
                   "type": "table_body"
                 }
               ],
-              "index": 19,
+              "index": 2,
               "type": "table"
             },
             {
-              "index": 20,
+              "index": 3,
               "lines": [
                 {
                   "spans": [
@@ -2940,7 +2984,7 @@
             },
             {
               "anchor": "_Toc223630215",
-              "index": 21,
+              "index": 4,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -2958,7 +3002,7 @@
             {
               "blocks": [
                 {
-                  "index": 22,
+                  "index": 5,
                   "lines": [
                     {
                       "spans": [
@@ -2972,12 +3016,12 @@
                   "type": "table_body"
                 }
               ],
-              "index": 22,
+              "index": 5,
               "type": "table"
             },
             {
               "anchor": "_Toc223630216",
-              "index": 23,
+              "index": 6,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -2995,7 +3039,7 @@
             {
               "blocks": [
                 {
-                  "index": 24,
+                  "index": 7,
                   "lines": [
                     {
                       "spans": [
@@ -3009,12 +3053,12 @@
                   "type": "table_body"
                 }
               ],
-              "index": 24,
+              "index": 7,
               "type": "table"
             },
             {
               "anchor": "_Toc223630217",
-              "index": 25,
+              "index": 8,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -3030,7 +3074,7 @@
               "type": "title"
             },
             {
-              "index": 26,
+              "index": 9,
               "lines": [
                 {
                   "spans": [
@@ -3042,11 +3086,17 @@
                 }
               ],
               "type": "text"
-            },
+            }
+          ]
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 6,
+          "para_blocks": [
             {
               "blocks": [
                 {
-                  "index": 27,
+                  "index": 0,
                   "lines": [
                     {
                       "spans": [
@@ -3060,11 +3110,11 @@
                   "type": "table_body"
                 }
               ],
-              "index": 27,
+              "index": 0,
               "type": "table"
             },
             {
-              "index": 28,
+              "index": 1,
               "lines": [
                 {
                   "spans": [
@@ -3080,7 +3130,7 @@
             {
               "blocks": [
                 {
-                  "index": 29,
+                  "index": 2,
                   "lines": [
                     {
                       "spans": [
@@ -3094,11 +3144,11 @@
                   "type": "table_body"
                 }
               ],
-              "index": 29,
+              "index": 2,
               "type": "table"
             },
             {
-              "index": 30,
+              "index": 3,
               "lines": [
                 {
                   "spans": [
@@ -3114,7 +3164,7 @@
             {
               "blocks": [
                 {
-                  "index": 31,
+                  "index": 4,
                   "lines": [
                     {
                       "spans": [
@@ -3128,12 +3178,23 @@
                   "type": "table_body"
                 }
               ],
-              "index": 31,
+              "index": 4,
               "type": "table"
-            },
+            }
+          ]
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 7,
+          "para_blocks": []
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 8,
+          "para_blocks": [
             {
               "anchor": "_Toc223630218",
-              "index": 32,
+              "index": 0,
               "is_numbered_style": false,
               "level": 2,
               "lines": [
@@ -3150,7 +3211,7 @@
             },
             {
               "anchor": "_Toc223630219",
-              "index": 33,
+              "index": 1,
               "is_numbered_style": true,
               "level": 3,
               "lines": [
@@ -3168,7 +3229,7 @@
             },
             {
               "anchor": "_Toc223630220",
-              "index": 34,
+              "index": 2,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -3184,7 +3245,7 @@
               "type": "title"
             },
             {
-              "index": 35,
+              "index": 3,
               "lines": [
                 {
                   "spans": [
@@ -3198,7 +3259,7 @@
               "type": "interline_equation"
             },
             {
-              "index": 36,
+              "index": 4,
               "lines": [
                 {
                   "spans": [
@@ -3213,7 +3274,7 @@
             },
             {
               "anchor": "_Toc223630221",
-              "index": 37,
+              "index": 5,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -3229,7 +3290,7 @@
               "type": "title"
             },
             {
-              "index": 38,
+              "index": 6,
               "lines": [
                 {
                   "spans": [
@@ -3243,7 +3304,7 @@
               "type": "interline_equation"
             },
             {
-              "index": 39,
+              "index": 7,
               "lines": [
                 {
                   "spans": [
@@ -3255,10 +3316,16 @@
                 }
               ],
               "type": "interline_equation"
-            },
+            }
+          ]
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 9,
+          "para_blocks": [
             {
               "anchor": "_Toc223630222",
-              "index": 40,
+              "index": 0,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -3274,7 +3341,7 @@
               "type": "title"
             },
             {
-              "index": 41,
+              "index": 1,
               "lines": [
                 {
                   "spans": [
@@ -3288,7 +3355,7 @@
               "type": "interline_equation"
             },
             {
-              "index": 42,
+              "index": 2,
               "lines": [
                 {
                   "spans": [
@@ -3302,7 +3369,7 @@
               "type": "interline_equation"
             },
             {
-              "index": 43,
+              "index": 3,
               "lines": [
                 {
                   "spans": [
@@ -3317,7 +3384,7 @@
             },
             {
               "anchor": "_Toc223630223",
-              "index": 44,
+              "index": 4,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -3333,7 +3400,7 @@
               "type": "title"
             },
             {
-              "index": 45,
+              "index": 5,
               "lines": [
                 {
                   "spans": [
@@ -3347,7 +3414,7 @@
               "type": "interline_equation"
             },
             {
-              "index": 46,
+              "index": 6,
               "lines": [
                 {
                   "spans": [
@@ -3362,7 +3429,7 @@
             },
             {
               "anchor": "_Toc223630224",
-              "index": 47,
+              "index": 7,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -3378,7 +3445,7 @@
               "type": "title"
             },
             {
-              "index": 48,
+              "index": 8,
               "lines": [
                 {
                   "spans": [
@@ -3392,7 +3459,7 @@
               "type": "interline_equation"
             },
             {
-              "index": 49,
+              "index": 9,
               "lines": [
                 {
                   "spans": [
@@ -3407,7 +3474,7 @@
             },
             {
               "anchor": "_Toc223630225",
-              "index": 50,
+              "index": 10,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -3423,7 +3490,7 @@
               "type": "title"
             },
             {
-              "index": 51,
+              "index": 11,
               "lines": [
                 {
                   "spans": [
@@ -3437,7 +3504,7 @@
               "type": "interline_equation"
             },
             {
-              "index": 52,
+              "index": 12,
               "lines": [
                 {
                   "spans": [
@@ -3452,7 +3519,7 @@
             },
             {
               "anchor": "_Toc223630226",
-              "index": 53,
+              "index": 13,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -3468,7 +3535,7 @@
               "type": "title"
             },
             {
-              "index": 54,
+              "index": 14,
               "lines": [
                 {
                   "spans": [
@@ -3482,7 +3549,7 @@
               "type": "interline_equation"
             },
             {
-              "index": 55,
+              "index": 15,
               "lines": [
                 {
                   "spans": [
@@ -3504,7 +3571,7 @@
               "type": "text"
             },
             {
-              "index": 56,
+              "index": 16,
               "lines": [
                 {
                   "spans": [
@@ -3542,7 +3609,7 @@
               "type": "text"
             },
             {
-              "index": 57,
+              "index": 17,
               "lines": [
                 {
                   "spans": [
@@ -3556,7 +3623,7 @@
               "type": "interline_equation"
             },
             {
-              "index": 58,
+              "index": 18,
               "lines": [
                 {
                   "spans": [
@@ -3570,7 +3637,7 @@
               "type": "interline_equation"
             },
             {
-              "index": 59,
+              "index": 19,
               "lines": [
                 {
                   "spans": [
@@ -3584,7 +3651,7 @@
               "type": "interline_equation"
             },
             {
-              "index": 60,
+              "index": 20,
               "lines": [
                 {
                   "spans": [
@@ -3598,7 +3665,7 @@
               "type": "interline_equation"
             },
             {
-              "index": 61,
+              "index": 21,
               "lines": [
                 {
                   "spans": [
@@ -3612,7 +3679,7 @@
               "type": "interline_equation"
             },
             {
-              "index": 62,
+              "index": 22,
               "lines": [
                 {
                   "spans": [
@@ -3626,7 +3693,7 @@
               "type": "interline_equation"
             },
             {
-              "index": 63,
+              "index": 23,
               "lines": [
                 {
                   "spans": [
@@ -3638,10 +3705,16 @@
                 }
               ],
               "type": "interline_equation"
-            },
+            }
+          ]
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 10,
+          "para_blocks": [
             {
               "anchor": "_Toc223630227",
-              "index": 64,
+              "index": 0,
               "is_numbered_style": true,
               "level": 3,
               "lines": [
@@ -3659,7 +3732,7 @@
             },
             {
               "anchor": "_Toc223630228",
-              "index": 65,
+              "index": 1,
               "is_numbered_style": true,
               "level": 4,
               "lines": [
@@ -3678,7 +3751,7 @@
             {
               "blocks": [
                 {
-                  "index": 66,
+                  "index": 2,
                   "lines": [
                     {
                       "spans": [
@@ -3692,7 +3765,7 @@
                   "type": "image_body"
                 },
                 {
-                  "index": 67,
+                  "index": 3,
                   "lines": [
                     {
                       "spans": [
@@ -3706,12 +3779,12 @@
                   "type": "image_caption"
                 }
               ],
-              "index": 66,
+              "index": 2,
               "type": "image"
             },
             {
               "anchor": "_Toc223630229",
-              "index": 68,
+              "index": 4,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -3729,7 +3802,7 @@
             {
               "blocks": [
                 {
-                  "index": 69,
+                  "index": 5,
                   "lines": [
                     {
                       "spans": [
@@ -3743,7 +3816,7 @@
                   "type": "table_body"
                 },
                 {
-                  "index": 70,
+                  "index": 6,
                   "lines": [
                     {
                       "spans": [
@@ -3757,12 +3830,12 @@
                   "type": "table_caption"
                 }
               ],
-              "index": 69,
+              "index": 5,
               "type": "table"
             },
             {
               "anchor": "_Toc223630230",
-              "index": 71,
+              "index": 7,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -3780,7 +3853,7 @@
             {
               "blocks": [
                 {
-                  "index": 72,
+                  "index": 8,
                   "lines": [
                     {
                       "spans": [
@@ -3795,7 +3868,7 @@
                   "type": "chart_body"
                 },
                 {
-                  "index": 73,
+                  "index": 9,
                   "lines": [
                     {
                       "spans": [
@@ -3809,13 +3882,13 @@
                   "type": "chart_caption"
                 }
               ],
-              "index": 72,
+              "index": 8,
               "type": "chart"
             },
             {
               "blocks": [
                 {
-                  "index": 74,
+                  "index": 10,
                   "lines": [
                     {
                       "spans": [
@@ -3830,7 +3903,7 @@
                   "type": "chart_body"
                 },
                 {
-                  "index": 75,
+                  "index": 11,
                   "lines": [
                     {
                       "spans": [
@@ -3844,12 +3917,12 @@
                   "type": "chart_caption"
                 }
               ],
-              "index": 74,
+              "index": 10,
               "type": "chart"
             },
             {
               "anchor": "_Toc223630231",
-              "index": 76,
+              "index": 12,
               "is_numbered_style": false,
               "level": 2,
               "lines": [
@@ -4119,56 +4192,11 @@
                           "ilevel": 3,
                           "start": 1,
                           "type": "list"
-                        },
-                        {
-                          "lines": [
-                            {
-                              "spans": [
-                                {
-                                  "content": "文本",
-                                  "type": "text"
-                                },
-                                {
-                                  "children": [
-                                    {
-                                      "content": "超链接",
-                                      "type": "text"
-                                    }
-                                  ],
-                                  "content": "超链接",
-                                  "type": "hyperlink",
-                                  "url": "https://github.com/opendatalab/MinerU"
-                                },
-                                {
-                                  "content": "支持，由双方依法订立补充公式",
-                                  "type": "text"
-                                },
-                                {
-                                  "content": "x=\\frac{-b\\pm \\sqrt{b^{2}-4ac}}{2a}",
-                                  "type": "inline_equation"
-                                }
-                              ]
-                            }
-                          ],
-                          "type": "text"
                         }
                       ],
                       "ilevel": 2,
                       "start": 1,
                       "type": "list"
-                    },
-                    {
-                      "lines": [
-                        {
-                          "spans": [
-                            {
-                              "content": "本合同一式四份，省政府采购中心各一份",
-                              "type": "text"
-                            }
-                          ]
-                        }
-                      ],
-                      "type": "text"
                     }
                   ],
                   "ilevel": 1,
@@ -4176,13 +4204,81 @@
                 }
               ],
               "ilevel": 0,
-              "index": 77,
+              "index": 13,
               "start": 1,
+              "type": "list"
+            }
+          ]
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 11,
+          "para_blocks": [
+            {
+              "attribute": "ordered",
+              "blocks": [
+                {
+                  "lines": [
+                    {
+                      "spans": [
+                        {
+                          "content": "文本",
+                          "type": "text"
+                        },
+                        {
+                          "children": [
+                            {
+                              "content": "超链接",
+                              "type": "text"
+                            }
+                          ],
+                          "content": "超链接",
+                          "type": "hyperlink",
+                          "url": "https://github.com/opendatalab/MinerU"
+                        },
+                        {
+                          "content": "支持，由双方依法订立补充公式",
+                          "type": "text"
+                        },
+                        {
+                          "content": "x=\\frac{-b\\pm \\sqrt{b^{2}-4ac}}{2a}",
+                          "type": "inline_equation"
+                        }
+                      ]
+                    }
+                  ],
+                  "type": "text"
+                }
+              ],
+              "ilevel": 2,
+              "index": 0,
+              "start": 4,
+              "type": "list"
+            },
+            {
+              "attribute": "unordered",
+              "blocks": [
+                {
+                  "lines": [
+                    {
+                      "spans": [
+                        {
+                          "content": "本合同一式四份，省政府采购中心各一份",
+                          "type": "text"
+                        }
+                      ]
+                    }
+                  ],
+                  "type": "text"
+                }
+              ],
+              "ilevel": 1,
+              "index": 1,
               "type": "list"
             },
             {
               "anchor": "_Toc223630232",
-              "index": 78,
+              "index": 2,
               "is_numbered_style": false,
               "level": 2,
               "lines": [
@@ -4501,7 +4597,7 @@
                 }
               ],
               "ilevel": 0,
-              "index": 79,
+              "index": 3,
               "start": 1,
               "type": "list"
             }
@@ -4509,7 +4605,7 @@
         }
       ]
     },
-    "source_page_count": 3
+    "source_page_count": 12
   },
   "input": "demo/docx/demo1-docx.docx",
   "models": [],

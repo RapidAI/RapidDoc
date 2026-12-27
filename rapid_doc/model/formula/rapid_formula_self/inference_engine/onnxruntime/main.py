@@ -154,6 +154,9 @@ class OrtInferSession(OnnxSessionMixin, InferSession):
             version = self.decoder_worker.version
         else:
             self.decoder_session = create_model_session(decoder, cfg=cfg, device="cpu")
+            if mode == "cpu" and self.session.get_providers()[0] == "CPUExecutionProvider":
+                from rapid_doc.utils.schedule import cpu_formula_workers
+                self.cpu_crop_workers = cpu_formula_workers(cfg["intra_op_num_threads"])
             version = ort.__version__
         self.logger.info("Unified formula CPU decoder ORT %s", version)
         if version != "1.23.0":
@@ -196,6 +199,12 @@ class OrtInferSession(OnnxSessionMixin, InferSession):
         """Overlap encoding with the previous decode, keeping at most one crop ahead."""
         from concurrent.futures import ThreadPoolExecutor
 
+        workers = getattr(self, "cpu_crop_workers", 1)
+        if workers > 1 and len(inputs) > 1:
+            # Independent CPU ORT calls, with each encoder/decoder still at N=1.
+            # Keep the retry path local to its crop and return in input order.
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                return [result[0].reshape(-1) for result in pool.map(self, inputs)]
         if (self.decoder_session is None and self.decoder_worker is None
                 or self.session.get_providers()[0] == "CPUExecutionProvider"):
             return [self(x)[0].reshape(-1) for x in inputs]

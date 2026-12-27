@@ -14,6 +14,9 @@ mod concurrency;
 pub mod input;
 mod models;
 mod resources;
+mod schedule;
+pub use schedule::document_schedule;
+pub const AUTO_WORKERS: usize = usize::MAX;
 pub use config::{Config, ParseOptions};
 pub use models::{ModelPlan, ModelSelection};
 use resources::store_error;
@@ -164,10 +167,33 @@ impl RapidDoc {
         paths: &[P],
         options: &ParseOptions,
     ) -> Result<Vec<Document>, Error> {
-        let workers = self.config.max_workers.min(paths.len());
+        let (workers, batch) = if self.config.max_workers == AUTO_WORKERS {
+            document_schedule(&self.config.device, paths.len())
+        } else {
+            (self.config.max_workers.min(paths.len()), paths.len().max(1))
+        };
         if workers <= 1 {
             return paths.iter().map(|path| self.parse(path, options)).collect();
         }
+        let mut results = Vec::with_capacity(paths.len());
+        for group in paths.chunks(batch) {
+            results.extend(self.parse_group(
+                group,
+                options,
+                workers.min(group.len()),
+                results.len(),
+            )?);
+        }
+        Ok(results)
+    }
+
+    fn parse_group<P: AsRef<Path> + Sync>(
+        &self,
+        paths: &[P],
+        options: &ParseOptions,
+        workers: usize,
+        offset: usize,
+    ) -> Result<Vec<Document>, Error> {
         let _request = concurrency::Request::enter(&self.identity)?;
         let limits = crate::legacy_page::budget::host_resources();
         let next = std::sync::atomic::AtomicUsize::new(0);
@@ -188,7 +214,7 @@ impl RapidDoc {
                                     .map_err(|mut e| {
                                         e.message = format!(
                                             "Input {} ({}): {}",
-                                            i,
+                                            offset + i,
                                             path.as_ref().display(),
                                             e.message
                                         );

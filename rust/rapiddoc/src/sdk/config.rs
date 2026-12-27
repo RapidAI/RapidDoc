@@ -47,7 +47,7 @@ fn object() -> Value {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
-    /// Maximum simultaneous documents in parse_batch.
+    /// Maximum simultaneous documents in parse_batch. AUTO_WORKERS uses host limits.
     pub max_workers: usize,
     /// None enables stage overlap on CUDA only.
     pub pipeline_parallel: Option<bool>,
@@ -71,7 +71,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            max_workers: 1,
+            max_workers: super::AUTO_WORKERS,
             pipeline_parallel: None,
             layout_config: object(),
             ocr_config: object(),

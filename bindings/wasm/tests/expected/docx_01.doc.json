@@ -463,75 +463,85 @@
         "type": "table"
       },
       {
-        "anchor": "_Toc223630216",
         "page_idx": 2,
+        "text": "这是带公式和超链接的页眉<a href=\"https://mineru.net/\"><u>MinerU官网</u></a>",
+        "type": "header"
+      },
+      {
+        "page_idx": 2,
+        "text": "这是带公式和超链接的页脚<a href=\"https://github.com/opendatalab/MinerU\"><u>github主页</u></a>",
+        "type": "footer"
+      },
+      {
+        "anchor": "_Toc223630216",
+        "page_idx": 5,
         "text": "1.2.4\tTable with equations",
         "text_level": 4,
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 5,
         "table_body": "<table><tr><td><p>The next cell has an equation</p></td><td><img src=\"images/b8e64f1799e21472c07f1378424b33d07a314965a50288887646ba035152c16b.svg\"/></td></tr><tr><td><p>The next cell has another equation</p></td><td><img src=\"images/86041035a0641d0d77954150b3a0d6aa6bbdf95909e5d2fd8762e5554f567c99.svg\"/></td></tr></table>",
         "table_caption": [],
         "type": "table"
       },
       {
         "anchor": "_Toc223630217",
-        "page_idx": 2,
+        "page_idx": 10,
         "text": "1.2.5\tTables",
         "text_level": 4,
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 10,
         "text": "Table in cell",
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 10,
         "table_body": "<table><tr><td><table><tr><td><p>Tab1</p></td><td><p>Tab2</p></td><td><p>Tab3</p></td></tr><tr><td><p>A</p></td><td><p>B</p></td><td><p>C</p></td></tr><tr><td><p>D</p></td><td><p>E</p></td><td><p>F</p></td></tr></table></td></tr></table>",
         "table_caption": [],
         "type": "table"
       },
       {
-        "page_idx": 2,
+        "page_idx": 10,
         "text": "Wireless table",
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 10,
         "table_body": "<table><tr><th></th><th><p>Food</p></th><th><p>Calories per portion</p></th></tr><tr><td><p><strong>Leaves</strong></p></td><td><p>Ash, Elm, Maple</p></td><td><p>50</p></td></tr><tr><td><p><strong>Berries</strong></p></td><td><p>Blueberry, Strawberry, Cranberry</p></td><td><p>150</p></td></tr><tr><td><p><strong>Grain</strong></p></td><td><p>Corn, Buckwheat, Barley</p></td><td><p>200</p></td></tr></table>",
         "table_caption": [],
         "type": "table"
       },
       {
-        "page_idx": 2,
+        "page_idx": 10,
         "text": "Complex table",
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 10,
         "table_body": "<table><tr><td colspan=\"25\"><p><strong>主申请人-基本情况</strong></p></td></tr><tr><td><p>姓名</p></td><td colspan=\"3\"><p>MinerU</p></td><td colspan=\"5\"><p>曾用名</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>性别</p></td><td colspan=\"2\"></td><td rowspan=\"6\" colspan=\"5\"><p>一寸照片（不超过50MB）</p><img src=\"images/d2d8143ba59109b22ba4923f17e8949885ca38ffc1b5f5132040732f4b4d9bff.png\"/></td></tr><tr><td><p>民族</p></td><td colspan=\"3\"></td><td colspan=\"5\"><p>出生年月日</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>政治面貌</p></td><td colspan=\"2\"></td></tr><tr><td><p>身份证号</p></td><td colspan=\"13\"></td><td colspan=\"4\"><p>籍贯</p></td><td colspan=\"2\"></td></tr><tr><td><p>婚姻状况</p></td><td colspan=\"3\"></td><td colspan=\"5\"><p>职务</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>手机号码</p></td><td colspan=\"2\"></td></tr><tr><td><p>最高学历</p></td><td colspan=\"3\"></td><td colspan=\"5\"><p>相应学位</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>所学专业</p></td><td colspan=\"2\"></td></tr><tr><td><p>毕业院校</p></td><td colspan=\"13\"></td><td colspan=\"4\"><p>毕业时间</p></td><td colspan=\"2\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-户籍迁移及档案情况（严格按照户口本首页信息填写）</strong></p></td></tr><tr><td rowspan=\"2\" colspan=\"2\"><p>户口迁出地</p></td><td colspan=\"5\"><p>户口迁出地地址</p></td><td colspan=\"18\"></td></tr><tr><td colspan=\"5\"><p>户口迁出地派出所</p></td><td colspan=\"3\"></td><td colspan=\"11\"><p>户籍类别</p></td><td colspan=\"4\"></td></tr><tr><td rowspan=\"2\" colspan=\"2\"><p>户口迁入地</p></td><td colspan=\"5\"><p>户口迁入地地址</p></td><td colspan=\"18\"><p>（未来租房地址可能存在变动的，写社区公共户即可）</p></td></tr><tr><td colspan=\"5\"><p>户口迁入地派出所</p></td><td colspan=\"18\"></td></tr><tr><td colspan=\"7\"><p>现档案保管单位</p></td><td colspan=\"18\"></td></tr><tr><td colspan=\"7\"><p>在沪档案接收单位</p></td><td colspan=\"18\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-教育经历（从大学顺序填起，特殊人才可从中学或相应的职业教育顺序填起）</strong></p></td></tr><tr><td colspan=\"2\"><p>起止时间</p><p>（年月日）</p></td><td colspan=\"3\"><p>学校</p></td><td colspan=\"5\"><p>专业</p></td><td colspan=\"5\"><p>学历</p></td><td colspan=\"4\"><p>学位</p></td><td colspan=\"4\"><p>是否全日制</p></td><td><p>学历证书编号</p></td><td><p>学位证书编号</p></td></tr><tr><td colspan=\"2\"></td><td colspan=\"3\"></td><td colspan=\"5\"></td><td colspan=\"5\"></td><td colspan=\"4\"></td><td colspan=\"4\"></td><td></td><td></td></tr><tr><td colspan=\"2\"></td><td colspan=\"3\"></td><td colspan=\"5\"></td><td colspan=\"5\"></td><td colspan=\"4\"></td><td colspan=\"4\"></td><td></td><td></td></tr><tr><td colspan=\"2\"></td><td colspan=\"3\"></td><td colspan=\"5\"></td><td colspan=\"5\"></td><td colspan=\"4\"></td><td colspan=\"4\"></td><td></td><td></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-工作经历（从初次参加工作顺序填写，待业请填写在工作经历中，填写待业及时间段）</strong></p></td></tr><tr><td colspan=\"3\"><p>起止时间</p><p>（年月即可）</p></td><td colspan=\"3\"><p>省份/城市</p></td><td colspan=\"6\"><p>工作单位</p><p>（严格按照社保记录上的公司名称填写）</p></td><td colspan=\"3\"><p>部门、岗位或职务</p></td><td colspan=\"10\"><p>主要工作内容</p><p>（10字以内）</p></td></tr><tr><td colspan=\"3\"></td><td colspan=\"3\"></td><td colspan=\"6\"></td><td colspan=\"3\"></td><td colspan=\"10\"></td></tr><tr><td colspan=\"3\"></td><td colspan=\"3\"></td><td colspan=\"6\"></td><td colspan=\"3\"></td><td colspan=\"10\"></td></tr><tr><td colspan=\"3\"></td><td colspan=\"3\"></td><td colspan=\"6\"></td><td colspan=\"3\"></td><td colspan=\"10\"></td></tr><tr><td colspan=\"3\"></td><td colspan=\"3\"></td><td colspan=\"6\"></td><td colspan=\"3\"></td><td colspan=\"10\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-就业信息</strong></p></td></tr><tr><td colspan=\"6\"><p>是否为事业单位编制内人员</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>劳动（聘用）合同起止时间</p></td><td colspan=\"10\"></td></tr><tr><td colspan=\"6\"><p>是否有试用期</p></td><td colspan=\"5\"></td><td colspan=\"4\"><p>劳动（聘用）合同试用期起止时间</p></td><td colspan=\"10\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-获奖情况</strong></p></td></tr><tr><td colspan=\"3\"><p>奖项名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>荣誉等级</p></td><td colspan=\"4\"></td><td colspan=\"5\"><p>获得日期</p></td><td colspan=\"3\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-主要科研成果（工作业绩）及专业特长（500字内概括）</strong></p></td></tr><tr><td colspan=\"25\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-专业技术职务任职资格</strong></p></td></tr><tr><td colspan=\"3\"><p>职称名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>职称等级</p></td><td colspan=\"3\"></td><td colspan=\"3\"><p>获得日期</p></td><td colspan=\"6\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-专业技术职业资格</strong></p></td></tr><tr><td colspan=\"3\"><p>资格名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>获得日期</p></td><td colspan=\"3\"></td><td colspan=\"3\"><p>在沪注册日期</p></td><td colspan=\"6\"></td></tr><tr><td colspan=\"3\"><p>资格名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>获得日期</p></td><td colspan=\"3\"></td><td colspan=\"3\"><p>可聘中（高）级职称</p></td><td colspan=\"6\"></td></tr><tr><td colspan=\"25\"><p><strong>主申请人-职业技能工种</strong></p></td></tr><tr><td colspan=\"3\"><p>工种名称</p></td><td colspan=\"5\"></td><td colspan=\"5\"><p>级别</p></td><td colspan=\"3\"></td><td colspan=\"3\"><p>获得日期</p></td><td colspan=\"6\"></td></tr></table>",
         "table_caption": [],
         "type": "table"
       },
       {
         "anchor": "_Toc223630218",
-        "page_idx": 2,
+        "page_idx": 12,
         "text": "2 这是第二章标题",
         "text_level": 2,
         "type": "text"
       },
       {
         "anchor": "_Toc223630219",
-        "page_idx": 2,
+        "page_idx": 12,
         "text": "2.1 混合公式",
         "text_level": 3,
         "type": "text"
       },
       {
         "anchor": "_Toc223630220",
-        "page_idx": 2,
+        "page_idx": 12,
         "text": "2.1.1\t箭头",
         "text_level": 4,
         "type": "text"
@@ -539,18 +549,18 @@
       {
         "image_caption": [],
         "img_path": "images/e6464ba6c1cde2b533928f448b1a89f8f207ec4e851851ad761144ac1009c378.svg",
-        "page_idx": 2,
+        "page_idx": 12,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/df3c5904a9e26d32d6bc9c0d1dc8eb1e1b2f62529c00e4bfd0f6140c82fe31ee.svg",
-        "page_idx": 2,
+        "page_idx": 12,
         "type": "image"
       },
       {
         "anchor": "_Toc223630221",
-        "page_idx": 2,
+        "page_idx": 12,
         "text": "2.1.2\t希腊字母",
         "text_level": 4,
         "type": "text"
@@ -558,18 +568,18 @@
       {
         "image_caption": [],
         "img_path": "images/d84aad42fa4aa74c0de0123ca2c9749e85d1ee50acb3dde26de5f4911f91e25e.svg",
-        "page_idx": 2,
+        "page_idx": 12,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/aaf469efa4914273ab54d5c01e06ba35911a6b8c2fbd70cb7c1cf5cab2a3286d.svg",
-        "page_idx": 2,
+        "page_idx": 12,
         "type": "image"
       },
       {
         "anchor": "_Toc223630222",
-        "page_idx": 2,
+        "page_idx": 12,
         "text": "2.1.3\t链接符号",
         "text_level": 4,
         "type": "text"
@@ -577,24 +587,24 @@
       {
         "image_caption": [],
         "img_path": "images/28a3eb72cf8007fd6616bdbcf99f7f4016beea4d60bc9edc05faedbd3b4415d5.svg",
-        "page_idx": 2,
+        "page_idx": 12,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/437bb3645fc7be03f247f600b3d72266c51b80ab4b1fc53c9d2b39309db82669.svg",
-        "page_idx": 2,
+        "page_idx": 12,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/c56c1c8e18fdc5f153d8487b037947a4fb861cdf4d455b7f1fa65aff3dca222d.svg",
-        "page_idx": 2,
+        "page_idx": 13,
         "type": "image"
       },
       {
         "anchor": "_Toc223630223",
-        "page_idx": 2,
+        "page_idx": 13,
         "text": "2.1.4\t手写字母",
         "text_level": 4,
         "type": "text"
@@ -602,18 +612,18 @@
       {
         "image_caption": [],
         "img_path": "images/c90af196f244d0ce2e5bad6df9b7d73496f65a72c847dcfef73ad3412086ac24.svg",
-        "page_idx": 2,
+        "page_idx": 13,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/51a14bfc929a538f250f91327ebe1da16f0bb100e2b216bbc7c4477d1fcbb110.svg",
-        "page_idx": 2,
+        "page_idx": 13,
         "type": "image"
       },
       {
         "anchor": "_Toc223630224",
-        "page_idx": 2,
+        "page_idx": 13,
         "text": "2.1.5\t德国哥特体字母",
         "text_level": 4,
         "type": "text"
@@ -621,18 +631,18 @@
       {
         "image_caption": [],
         "img_path": "images/50291cc40a24f0c6ae03ad3e0f20fd1a9ea976d0d675ce8cc43bc123129b344a.svg",
-        "page_idx": 2,
+        "page_idx": 13,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/f778e67ea4512e5729a38813202d9182ec8cce40e03c6d74d9b93f1f81b09d36.svg",
-        "page_idx": 2,
+        "page_idx": 13,
         "type": "image"
       },
       {
         "anchor": "_Toc223630225",
-        "page_idx": 2,
+        "page_idx": 13,
         "text": "2.1.6\t双线体字母",
         "text_level": 4,
         "type": "text"
@@ -640,18 +650,18 @@
       {
         "image_caption": [],
         "img_path": "images/c58876863ffdc2bb0bfb986f4e5b5b7e2c5c43c78cb6ff0be8a3b291ac98c121.svg",
-        "page_idx": 2,
+        "page_idx": 13,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/5f61ed55faace4e45d242b0ee9ebde9a2f67c0d558aae9941baec22f545c786d.svg",
-        "page_idx": 2,
+        "page_idx": 13,
         "type": "image"
       },
       {
         "anchor": "_Toc223630226",
-        "page_idx": 2,
+        "page_idx": 13,
         "text": "2.1.7\t公式示例",
         "text_level": 4,
         "type": "text"
@@ -659,107 +669,107 @@
       {
         "image_caption": [],
         "img_path": "images/af1296de2611ca41e6f7bc3a3e9d8e3c23da25b4aa82249d556642b8e0c0b0a7.svg",
-        "page_idx": 2,
+        "page_idx": 13,
         "type": "image"
       },
       {
-        "page_idx": 2,
+        "page_idx": 13,
         "text": "+",
         "type": "text"
       },
       {
         "image_caption": [],
         "img_path": "images/c469e03d9cd144fefd3f656846c7009bfaf273601bf62046f86064cfac82b49d.svg",
-        "page_idx": 2,
+        "page_idx": 13,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/f242bd31c5d20da076b7d38436b43fb5367dfbd58164e6346bf7dfc66cfdc835.svg",
-        "page_idx": 2,
+        "page_idx": 13,
         "type": "image"
       },
       {
-        "page_idx": 2,
+        "page_idx": 13,
         "text": "\\+ ) = -",
         "type": "text"
       },
       {
         "image_caption": [],
         "img_path": "images/98e59d438b6c3310566d72954ba4014c81bc2c19fbc3712a8ea0715fea4f633b.svg",
-        "page_idx": 2,
+        "page_idx": 13,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/ad8a1286baa635063c10dbd675595e84781c16ca92e334d3118afd982f90ceb0.svg",
-        "page_idx": 2,
+        "page_idx": 13,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/ed19a97680a58ad732b2b5e34591810f62742816266c037680b041459a06e029.svg",
-        "page_idx": 2,
+        "page_idx": 13,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/c6ee726573b6d31e6c35114b7c94ea543df3d430062544d04c91d0c9a28c46a1.svg",
-        "page_idx": 2,
+        "page_idx": 13,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/9429b1fb5bae1edaf78e0ba5413670162d50ef33bfe1b897da2459c14151ccaa.svg",
-        "page_idx": 2,
+        "page_idx": 13,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/b00c7f0fa39c4075aa55d405b30de7cebec72425bf9e8b093593e0f973831cce.svg",
-        "page_idx": 2,
+        "page_idx": 13,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/acbec7243319da5fc2ba7474e9a60e727a3b3a386fe567f95c076b67128c4413.svg",
-        "page_idx": 2,
+        "page_idx": 13,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/4d7875520c76326c19e4a04a0e255723c7654d8ba720b8fc013b36985f86c668.svg",
-        "page_idx": 2,
+        "page_idx": 14,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/be6cc2c71ea301b3a0c465af137cf6290c9deab1169fad37e6cd564a26b32d4f.svg",
-        "page_idx": 2,
+        "page_idx": 14,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/b9a288d69c36dff23b43d3957d16c0653967b674a53780d8280db9bb99be3fab.svg",
-        "page_idx": 2,
+        "page_idx": 14,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/e04fe7cb7dacff1a8fd00e96ffdf2688d756244fae3817fbe5065af18353b49a.svg",
-        "page_idx": 2,
+        "page_idx": 14,
         "type": "image"
       },
       {
         "anchor": "_Toc223630227",
-        "page_idx": 2,
+        "page_idx": 14,
         "text": "2.2 Table/Figure/Chart with caption",
         "text_level": 3,
         "type": "text"
       },
       {
         "anchor": "_Toc223630228",
-        "page_idx": 2,
+        "page_idx": 14,
         "text": "2.2.1 Figure with caption",
         "text_level": 4,
         "type": "text"
@@ -769,18 +779,18 @@
           "Figure 1: This is a cute mascot"
         ],
         "img_path": "images/b48d276ad235be03889090e73a1feb16c252a1dfb3276a554770d47996d5c528.png",
-        "page_idx": 2,
+        "page_idx": 14,
         "type": "image"
       },
       {
         "anchor": "_Toc223630229",
-        "page_idx": 2,
+        "page_idx": 14,
         "text": "2.2.2\tTable with caption",
         "text_level": 4,
         "type": "text"
       },
       {
-        "page_idx": 2,
+        "page_idx": 14,
         "table_body": "<table><tr><td><p>1</p></td><td><p>a</p></td><td><p>b</p></td><td><p>v</p></td><td><p>d</p></td><td><p>er</p></td><td><p>f</p></td></tr><tr><td><p>2</p></td><td><p>u</p></td><td></td><td><p>9</p></td><td></td><td></td><td></td></tr><tr><td><p>3</p></td><td><p>pp</p></td><td><p>8</p></td><td></td><td><p>k</p></td><td></td><td><p>q</p></td></tr><tr><td><p>4</p></td><td><p>io</p></td><td></td><td></td><td></td><td><p>p</p></td><td></td></tr></table>",
         "table_caption": [
           "Table 1: This is an easy table"
@@ -789,7 +799,7 @@
       },
       {
         "anchor": "_Toc223630230",
-        "page_idx": 2,
+        "page_idx": 14,
         "text": "2.3.1\tChart with caption",
         "text_level": 4,
         "type": "text"
@@ -799,7 +809,7 @@
           "Chart 1: This is an easy line chart"
         ],
         "img_path": "images/4c02176045b95075b411a714893baef1e694a8381b89c6f6b908689a01a5a980.png",
-        "page_idx": 2,
+        "page_idx": 14,
         "type": "image"
       },
       {
@@ -808,12 +818,12 @@
         ],
         "content": "<table>\n  <tr>\n    <th><p>列1</p></th>\n    <th><p>系列 1</p></th>\n    <th><p>系列 2</p></th>\n    <th><p>系列 3</p></th>\n  </tr>\n  <tr>\n    <td><p>类别 1</p></td>\n    <td><p>4.3</p></td>\n    <td><p>2.4</p></td>\n    <td><p>2</p></td>\n  </tr>\n  <tr>\n    <td><p>类别 2</p></td>\n    <td><p>2.5</p></td>\n    <td><p>4.4</p></td>\n    <td><p>2</p></td>\n  </tr>\n  <tr>\n    <td><p>类别 3</p></td>\n    <td><p>3.5</p></td>\n    <td><p>1.8</p></td>\n    <td><p>3</p></td>\n  </tr>\n  <tr>\n    <td><p>类别 4</p></td>\n    <td><p>4.5</p></td>\n    <td><p>2.8</p></td>\n    <td><p>5</p></td>\n  </tr>\n</table>",
         "img_path": "images/6989b160eb4b63ea32e195e6f3ebadf07f6a6f51cfe5bec2277f97648e6d72a3.png",
-        "page_idx": 2,
+        "page_idx": 14,
         "type": "chart"
       },
       {
         "anchor": "_Toc223630231",
-        "page_idx": 2,
+        "page_idx": 14,
         "text": "3\t复杂嵌套多级列表",
         "text_level": 2,
         "type": "text"
@@ -836,36 +846,36 @@
           "        4) 文本<a href=\"https://github.com/opendatalab/MinerU\"><u>超链接</u></a>支持，由双方依法订立补充公式",
           "    - 本合同一式四份，省政府采购中心各一份"
         ],
-        "page_idx": 2,
+        "page_idx": 14,
         "type": "list"
       },
       {
         "image_caption": [],
         "img_path": "images/8c8e58ebf239b0dd226e7196e46a958068fb7381d224cae0b13d8f138e9c1bc2.svg",
-        "page_idx": 2,
+        "page_idx": 14,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/17adf252ed998dab8d005a3edea902955ba7df4e9d075a33c851ea0e7287d9c2.svg",
-        "page_idx": 2,
+        "page_idx": 14,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/7116fd8bb8b9ebe09ea9926a7ff46aaa3d2d77dcba9d041a05658c8474b06c27.svg",
-        "page_idx": 2,
+        "page_idx": 14,
         "type": "image"
       },
       {
         "image_caption": [],
         "img_path": "images/84763a21f8dcbd1291b43829dcce9b76bf0bd3776d6f8bbc3d7ba7abe0c216bd.svg",
-        "page_idx": 2,
+        "page_idx": 14,
         "type": "image"
       },
       {
         "anchor": "_Toc223630232",
-        "page_idx": 2,
+        "page_idx": 14,
         "text": "4\t参考文献",
         "text_level": 2,
         "type": "text"
@@ -885,18 +895,8 @@
           "[11] Kowalski, M. (2024). Environmental impact of warp drive emissions on local space weather patterns. *Astrophysical Climate Change*, 22(6), 134-150.",
           "[12] Lawson, E., & Patel, N. (2025). Cloud-based memory upload protocols for *Carassius auratus* (Goldfish): Challenges and opportunities. *Aquatic Cyber-Neurobiology*, 3(1), 40-55."
         ],
-        "page_idx": 2,
+        "page_idx": 14,
         "type": "list"
-      },
-      {
-        "page_idx": 2,
-        "text": "这是带公式和超链接的页眉<a href=\"https://mineru.net/\"><u>MinerU官网</u></a>",
-        "type": "header"
-      },
-      {
-        "page_idx": 2,
-        "text": "这是带公式和超链接的页脚<a href=\"https://github.com/opendatalab/MinerU\"><u>github主页</u></a>",
-        "type": "footer"
       }
     ],
     "diagnostics": [
@@ -3533,7 +3533,7 @@
         {
           "discarded_blocks": [
             {
-              "index": 89,
+              "index": 22,
               "lines": [
                 {
                   "spans": [
@@ -3561,7 +3561,7 @@
               "type": "header"
             },
             {
-              "index": 90,
+              "index": 23,
               "lines": [
                 {
                   "spans": [
@@ -4031,10 +4031,26 @@
               ],
               "index": 21,
               "type": "table"
-            },
+            }
+          ]
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 3,
+          "para_blocks": []
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 4,
+          "para_blocks": []
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 5,
+          "para_blocks": [
             {
               "anchor": "_Toc223630216",
-              "index": 22,
+              "index": 0,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -4052,7 +4068,7 @@
             {
               "blocks": [
                 {
-                  "index": 23,
+                  "index": 1,
                   "lines": [
                     {
                       "spans": [
@@ -4066,12 +4082,38 @@
                   "type": "table_body"
                 }
               ],
-              "index": 23,
+              "index": 1,
               "type": "table"
-            },
+            }
+          ]
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 6,
+          "para_blocks": []
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 7,
+          "para_blocks": []
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 8,
+          "para_blocks": []
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 9,
+          "para_blocks": []
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 10,
+          "para_blocks": [
             {
               "anchor": "_Toc223630217",
-              "index": 24,
+              "index": 0,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -4087,7 +4129,7 @@
               "type": "title"
             },
             {
-              "index": 25,
+              "index": 1,
               "lines": [
                 {
                   "spans": [
@@ -4103,7 +4145,7 @@
             {
               "blocks": [
                 {
-                  "index": 26,
+                  "index": 2,
                   "lines": [
                     {
                       "spans": [
@@ -4117,11 +4159,11 @@
                   "type": "table_body"
                 }
               ],
-              "index": 26,
+              "index": 2,
               "type": "table"
             },
             {
-              "index": 27,
+              "index": 3,
               "lines": [
                 {
                   "spans": [
@@ -4137,7 +4179,7 @@
             {
               "blocks": [
                 {
-                  "index": 28,
+                  "index": 4,
                   "lines": [
                     {
                       "spans": [
@@ -4151,11 +4193,11 @@
                   "type": "table_body"
                 }
               ],
-              "index": 28,
+              "index": 4,
               "type": "table"
             },
             {
-              "index": 29,
+              "index": 5,
               "lines": [
                 {
                   "spans": [
@@ -4171,7 +4213,7 @@
             {
               "blocks": [
                 {
-                  "index": 30,
+                  "index": 6,
                   "lines": [
                     {
                       "spans": [
@@ -4185,12 +4227,23 @@
                   "type": "table_body"
                 }
               ],
-              "index": 30,
+              "index": 6,
               "type": "table"
-            },
+            }
+          ]
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 11,
+          "para_blocks": []
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 12,
+          "para_blocks": [
             {
               "anchor": "_Toc223630218",
-              "index": 31,
+              "index": 0,
               "is_numbered_style": false,
               "level": 2,
               "lines": [
@@ -4207,7 +4260,7 @@
             },
             {
               "anchor": "_Toc223630219",
-              "index": 32,
+              "index": 1,
               "is_numbered_style": false,
               "level": 3,
               "lines": [
@@ -4228,7 +4281,7 @@
             },
             {
               "anchor": "_Toc223630220",
-              "index": 33,
+              "index": 2,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -4246,7 +4299,7 @@
             {
               "blocks": [
                 {
-                  "index": 34,
+                  "index": 3,
                   "lines": [
                     {
                       "spans": [
@@ -4260,13 +4313,13 @@
                   "type": "image_body"
                 }
               ],
-              "index": 34,
+              "index": 3,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 35,
+                  "index": 4,
                   "lines": [
                     {
                       "spans": [
@@ -4280,12 +4333,12 @@
                   "type": "image_body"
                 }
               ],
-              "index": 35,
+              "index": 4,
               "type": "image"
             },
             {
               "anchor": "_Toc223630221",
-              "index": 36,
+              "index": 5,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -4303,7 +4356,7 @@
             {
               "blocks": [
                 {
-                  "index": 37,
+                  "index": 6,
                   "lines": [
                     {
                       "spans": [
@@ -4317,13 +4370,13 @@
                   "type": "image_body"
                 }
               ],
-              "index": 37,
+              "index": 6,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 38,
+                  "index": 7,
                   "lines": [
                     {
                       "spans": [
@@ -4337,12 +4390,12 @@
                   "type": "image_body"
                 }
               ],
-              "index": 38,
+              "index": 7,
               "type": "image"
             },
             {
               "anchor": "_Toc223630222",
-              "index": 39,
+              "index": 8,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -4360,7 +4413,7 @@
             {
               "blocks": [
                 {
-                  "index": 40,
+                  "index": 9,
                   "lines": [
                     {
                       "spans": [
@@ -4374,13 +4427,13 @@
                   "type": "image_body"
                 }
               ],
-              "index": 40,
+              "index": 9,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 41,
+                  "index": 10,
                   "lines": [
                     {
                       "spans": [
@@ -4394,13 +4447,19 @@
                   "type": "image_body"
                 }
               ],
-              "index": 41,
+              "index": 10,
               "type": "image"
-            },
+            }
+          ]
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 13,
+          "para_blocks": [
             {
               "blocks": [
                 {
-                  "index": 42,
+                  "index": 0,
                   "lines": [
                     {
                       "spans": [
@@ -4414,12 +4473,12 @@
                   "type": "image_body"
                 }
               ],
-              "index": 42,
+              "index": 0,
               "type": "image"
             },
             {
               "anchor": "_Toc223630223",
-              "index": 43,
+              "index": 1,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -4437,7 +4496,7 @@
             {
               "blocks": [
                 {
-                  "index": 44,
+                  "index": 2,
                   "lines": [
                     {
                       "spans": [
@@ -4451,13 +4510,13 @@
                   "type": "image_body"
                 }
               ],
-              "index": 44,
+              "index": 2,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 45,
+                  "index": 3,
                   "lines": [
                     {
                       "spans": [
@@ -4471,12 +4530,12 @@
                   "type": "image_body"
                 }
               ],
-              "index": 45,
+              "index": 3,
               "type": "image"
             },
             {
               "anchor": "_Toc223630224",
-              "index": 46,
+              "index": 4,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -4494,7 +4553,7 @@
             {
               "blocks": [
                 {
-                  "index": 47,
+                  "index": 5,
                   "lines": [
                     {
                       "spans": [
@@ -4508,13 +4567,13 @@
                   "type": "image_body"
                 }
               ],
-              "index": 47,
+              "index": 5,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 48,
+                  "index": 6,
                   "lines": [
                     {
                       "spans": [
@@ -4528,12 +4587,12 @@
                   "type": "image_body"
                 }
               ],
-              "index": 48,
+              "index": 6,
               "type": "image"
             },
             {
               "anchor": "_Toc223630225",
-              "index": 49,
+              "index": 7,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -4551,7 +4610,7 @@
             {
               "blocks": [
                 {
-                  "index": 50,
+                  "index": 8,
                   "lines": [
                     {
                       "spans": [
@@ -4565,13 +4624,13 @@
                   "type": "image_body"
                 }
               ],
-              "index": 50,
+              "index": 8,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 51,
+                  "index": 9,
                   "lines": [
                     {
                       "spans": [
@@ -4585,12 +4644,12 @@
                   "type": "image_body"
                 }
               ],
-              "index": 51,
+              "index": 9,
               "type": "image"
             },
             {
               "anchor": "_Toc223630226",
-              "index": 52,
+              "index": 10,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -4608,7 +4667,7 @@
             {
               "blocks": [
                 {
-                  "index": 53,
+                  "index": 11,
                   "lines": [
                     {
                       "spans": [
@@ -4622,11 +4681,11 @@
                   "type": "image_body"
                 }
               ],
-              "index": 53,
+              "index": 11,
               "type": "image"
             },
             {
-              "index": 54,
+              "index": 12,
               "lines": [
                 {
                   "spans": [
@@ -4642,7 +4701,7 @@
             {
               "blocks": [
                 {
-                  "index": 55,
+                  "index": 13,
                   "lines": [
                     {
                       "spans": [
@@ -4656,13 +4715,13 @@
                   "type": "image_body"
                 }
               ],
-              "index": 55,
+              "index": 13,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 56,
+                  "index": 14,
                   "lines": [
                     {
                       "spans": [
@@ -4676,11 +4735,11 @@
                   "type": "image_body"
                 }
               ],
-              "index": 56,
+              "index": 14,
               "type": "image"
             },
             {
-              "index": 57,
+              "index": 15,
               "lines": [
                 {
                   "spans": [
@@ -4696,7 +4755,7 @@
             {
               "blocks": [
                 {
-                  "index": 58,
+                  "index": 16,
                   "lines": [
                     {
                       "spans": [
@@ -4710,13 +4769,13 @@
                   "type": "image_body"
                 }
               ],
-              "index": 58,
+              "index": 16,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 59,
+                  "index": 17,
                   "lines": [
                     {
                       "spans": [
@@ -4730,13 +4789,13 @@
                   "type": "image_body"
                 }
               ],
-              "index": 59,
+              "index": 17,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 60,
+                  "index": 18,
                   "lines": [
                     {
                       "spans": [
@@ -4750,13 +4809,13 @@
                   "type": "image_body"
                 }
               ],
-              "index": 60,
+              "index": 18,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 61,
+                  "index": 19,
                   "lines": [
                     {
                       "spans": [
@@ -4770,13 +4829,13 @@
                   "type": "image_body"
                 }
               ],
-              "index": 61,
+              "index": 19,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 62,
+                  "index": 20,
                   "lines": [
                     {
                       "spans": [
@@ -4790,13 +4849,13 @@
                   "type": "image_body"
                 }
               ],
-              "index": 62,
+              "index": 20,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 63,
+                  "index": 21,
                   "lines": [
                     {
                       "spans": [
@@ -4810,13 +4869,13 @@
                   "type": "image_body"
                 }
               ],
-              "index": 63,
+              "index": 21,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 64,
+                  "index": 22,
                   "lines": [
                     {
                       "spans": [
@@ -4830,13 +4889,19 @@
                   "type": "image_body"
                 }
               ],
-              "index": 64,
+              "index": 22,
               "type": "image"
-            },
+            }
+          ]
+        },
+        {
+          "discarded_blocks": [],
+          "page_idx": 14,
+          "para_blocks": [
             {
               "blocks": [
                 {
-                  "index": 65,
+                  "index": 0,
                   "lines": [
                     {
                       "spans": [
@@ -4850,13 +4915,13 @@
                   "type": "image_body"
                 }
               ],
-              "index": 65,
+              "index": 0,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 66,
+                  "index": 1,
                   "lines": [
                     {
                       "spans": [
@@ -4870,13 +4935,13 @@
                   "type": "image_body"
                 }
               ],
-              "index": 66,
+              "index": 1,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 67,
+                  "index": 2,
                   "lines": [
                     {
                       "spans": [
@@ -4890,13 +4955,13 @@
                   "type": "image_body"
                 }
               ],
-              "index": 67,
+              "index": 2,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 68,
+                  "index": 3,
                   "lines": [
                     {
                       "spans": [
@@ -4910,12 +4975,12 @@
                   "type": "image_body"
                 }
               ],
-              "index": 68,
+              "index": 3,
               "type": "image"
             },
             {
               "anchor": "_Toc223630227",
-              "index": 69,
+              "index": 4,
               "is_numbered_style": false,
               "level": 3,
               "lines": [
@@ -4936,7 +5001,7 @@
             },
             {
               "anchor": "_Toc223630228",
-              "index": 70,
+              "index": 5,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -4958,7 +5023,7 @@
             {
               "blocks": [
                 {
-                  "index": 71,
+                  "index": 6,
                   "lines": [
                     {
                       "spans": [
@@ -4972,7 +5037,7 @@
                   "type": "image_body"
                 },
                 {
-                  "index": 72,
+                  "index": 7,
                   "lines": [
                     {
                       "spans": [
@@ -4986,12 +5051,12 @@
                   "type": "image_caption"
                 }
               ],
-              "index": 71,
+              "index": 6,
               "type": "image"
             },
             {
               "anchor": "_Toc223630229",
-              "index": 73,
+              "index": 8,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -5009,7 +5074,7 @@
             {
               "blocks": [
                 {
-                  "index": 74,
+                  "index": 9,
                   "lines": [
                     {
                       "spans": [
@@ -5023,7 +5088,7 @@
                   "type": "table_body"
                 },
                 {
-                  "index": 75,
+                  "index": 10,
                   "lines": [
                     {
                       "spans": [
@@ -5037,12 +5102,12 @@
                   "type": "table_caption"
                 }
               ],
-              "index": 74,
+              "index": 9,
               "type": "table"
             },
             {
               "anchor": "_Toc223630230",
-              "index": 76,
+              "index": 11,
               "is_numbered_style": false,
               "level": 4,
               "lines": [
@@ -5060,7 +5125,7 @@
             {
               "blocks": [
                 {
-                  "index": 77,
+                  "index": 12,
                   "lines": [
                     {
                       "spans": [
@@ -5074,7 +5139,7 @@
                   "type": "image_body"
                 },
                 {
-                  "index": 78,
+                  "index": 13,
                   "lines": [
                     {
                       "spans": [
@@ -5088,13 +5153,13 @@
                   "type": "image_caption"
                 }
               ],
-              "index": 77,
+              "index": 12,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 79,
+                  "index": 14,
                   "lines": [
                     {
                       "spans": [
@@ -5109,7 +5174,7 @@
                   "type": "chart_body"
                 },
                 {
-                  "index": 80,
+                  "index": 15,
                   "lines": [
                     {
                       "spans": [
@@ -5123,12 +5188,12 @@
                   "type": "chart_caption"
                 }
               ],
-              "index": 79,
+              "index": 14,
               "type": "chart"
             },
             {
               "anchor": "_Toc223630231",
-              "index": 81,
+              "index": 16,
               "is_numbered_style": false,
               "level": 2,
               "lines": [
@@ -5448,14 +5513,14 @@
                 }
               ],
               "ilevel": 0,
-              "index": 82,
+              "index": 17,
               "start": 1,
               "type": "list"
             },
             {
               "blocks": [
                 {
-                  "index": 83,
+                  "index": 18,
                   "lines": [
                     {
                       "spans": [
@@ -5469,13 +5534,13 @@
                   "type": "image_body"
                 }
               ],
-              "index": 83,
+              "index": 18,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 84,
+                  "index": 19,
                   "lines": [
                     {
                       "spans": [
@@ -5489,13 +5554,13 @@
                   "type": "image_body"
                 }
               ],
-              "index": 84,
+              "index": 19,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 85,
+                  "index": 20,
                   "lines": [
                     {
                       "spans": [
@@ -5509,13 +5574,13 @@
                   "type": "image_body"
                 }
               ],
-              "index": 85,
+              "index": 20,
               "type": "image"
             },
             {
               "blocks": [
                 {
-                  "index": 86,
+                  "index": 21,
                   "lines": [
                     {
                       "spans": [
@@ -5529,12 +5594,12 @@
                   "type": "image_body"
                 }
               ],
-              "index": 86,
+              "index": 21,
               "type": "image"
             },
             {
               "anchor": "_Toc223630232",
-              "index": 87,
+              "index": 22,
               "is_numbered_style": false,
               "level": 2,
               "lines": [
@@ -5865,7 +5930,7 @@
                 }
               ],
               "ilevel": 0,
-              "index": 88,
+              "index": 23,
               "start": 1,
               "type": "list"
             }
@@ -5873,7 +5938,7 @@
         }
       ]
     },
-    "source_page_count": 3
+    "source_page_count": 15
   },
   "input": "demo/ms_office_docs/docx_01.doc",
   "models": [],

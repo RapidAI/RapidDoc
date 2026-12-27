@@ -30,6 +30,7 @@ from rapid_doc.utils.config_reader import get_processing_window_size
 from rapid_doc.utils.guess_suffix_or_lang import guess_suffix_by_bytes
 from rapid_doc.utils.pdf_image_tools import images_bytes_to_pdf_bytes
 from rapid_doc.utils.inference_locks import pdf_preparation
+from rapid_doc.utils.schedule import document_schedule
 
 DocumentInput = str | bytes | Path | BinaryIO | PreparedLongPagePdf
 
@@ -95,11 +96,11 @@ class RapidDoc:
         image_output_mode: str = "url", # url / data_uri
         preload_model: bool = False,
         pdf_pages_batch: int = 64,
-        max_workers: int = 1,
+        max_workers: int | str = "auto",
         pipeline_parallel: bool | str = "auto",
     ) -> None:
-        if type(max_workers) is not int or max_workers < 1:
-            raise ValueError("max_workers must be a positive integer")
+        if max_workers != "auto" and (type(max_workers) is not int or max_workers < 1):
+            raise ValueError("max_workers must be a positive integer or 'auto'")
         if type(pipeline_parallel) is not bool and pipeline_parallel != "auto":
             raise ValueError("pipeline_parallel must be True, False or 'auto'")
         self.max_workers = max_workers
@@ -193,7 +194,8 @@ class RapidDoc:
         self._validate_image_output_mode(final_image_output_mode)
 
         lang_list = self._normalize_lang_list(lang, len(normalized_inputs))
-        workers = self.max_workers
+        workers, batch_size = (document_schedule(len(normalized_inputs))
+                               if self.max_workers == "auto" else (self.max_workers, len(normalized_inputs)))
         configs = (self.layout_config, self.ocr_config, self.table_config, self.formula_config,
                    self.checkbox_config, self.image_config)
         if (final_image_writer is not None or final_md_writer is not None
@@ -246,7 +248,7 @@ class RapidDoc:
                 **options,
             )
 
-        outputs = _ordered_map(parse, range(len(normalized_inputs)), workers)
+        outputs = _ordered_map(parse, range(len(normalized_inputs)), workers, batch_size)
         return outputs if is_batch else outputs[0]
 
     def _parse_pipeline_document(
@@ -695,12 +697,15 @@ class RapidDoc:
         return bool(parsed.scheme and parsed.netloc)
 
 
-def _ordered_map(function, items, workers):
+def _ordered_map(function, items, workers, batch_size):
     if workers <= 1 or len(items) <= 1:
         return list(map(function, items))
 
     with ThreadPoolExecutor(max_workers=min(workers, len(items))) as pool:
-        return list(pool.map(function, items))
+        results = []
+        for start in range(0, len(items), batch_size):
+            results.extend(pool.map(function, items[start:start + batch_size]))
+        return results
 
 
 if __name__ == '__main__':

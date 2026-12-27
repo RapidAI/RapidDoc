@@ -154,11 +154,11 @@ class RapidDoc:
         pdf_pages_batch=64,
         cpu_spinning=None,
         cpu_dynamic_block_base=None,
-        max_workers=1,
+        max_workers="auto",
         pipeline_parallel="auto",
     ):
-        if type(max_workers) is not int or max_workers < 1:
-            raise ValueError("max_workers must be a positive integer")
+        if max_workers != "auto" and (type(max_workers) is not int or max_workers < 1):
+            raise ValueError("max_workers must be a positive integer or 'auto'")
         if type(pipeline_parallel) is not bool and pipeline_parallel != "auto":
             raise ValueError("pipeline_parallel must be True, False or 'auto'")
         self.max_workers = max_workers
@@ -669,7 +669,12 @@ class RapidDoc:
                     )
                 raise
         entries = enumerate(zip(items, languages))
-        workers = min(len(items), self.max_workers)
+        if self.max_workers == "auto" and len(items) > 1:
+            from ._native import document_schedule
+            workers, batch_size = document_schedule(len(items))
+        else:
+            workers = 1 if self.max_workers == "auto" else min(len(items), self.max_workers)
+            batch_size = len(items)
         # Streams and caller-provided writers may carry mutable state. Avoid
         # concurrent writes for ambiguous destinations (URLs or equal stems).
         if workers > 1 and outdir:
@@ -687,7 +692,10 @@ class RapidDoc:
             from concurrent.futures import ThreadPoolExecutor
 
             with ThreadPoolExecutor(max_workers=workers) as pool:
-                results = list(pool.map(parse_one, entries))
+                from itertools import islice
+                results = []
+                for _ in range(0, len(items), batch_size):
+                    results.extend(pool.map(parse_one, islice(entries, batch_size)))
         else:
             results = list(map(parse_one, entries))
         return results if batch else results[0]

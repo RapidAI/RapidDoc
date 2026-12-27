@@ -23,6 +23,8 @@
 
 ## Introduction
 
+**Python 0.9.14 and native SDK 0.1.3** adjust document concurrency to CPU capacity, available RAM and free CUDA memory. Under memory pressure, Python can use the system temporary directory for page pixels while keeping the same cross-page processing window. See the [changelog](CHANGELOG.md) and [resource settings](docs/analyze_param.md).
+
 RapidDoc is a lightweight open-source document parser built on [MinerU](https://github.com/opendatalab/MinerU). It converts PDFs and Office documents to **Markdown and JSON**.
 
 The PDF pipeline analyzes layout, recognizes text and formulas, reconstructs tables and restores reading order. The default models run on ONNX Runtime with CPU, CUDA, DirectML or WebGPU.
@@ -100,7 +102,7 @@ Replace `auto` with `cpu` or `gpu` as needed. Run the examples from the reposito
 - `python demo.py` runs the [single-file example](demo.py) and saves Markdown and PDFs with layout and text boxes to `output/`.
 - `python demo.py --batch` reuses one engine for eight samples and prints the time per file, excluding engine initialization.
 - `python demo/demo.py` runs the [batch example](demo/demo.py) on five files, draws layout and text boxes for PDFs and images, and saves the results to `demo/output/`. Pass file paths after the command to replace the sample list.
-- Both the Python and Rust SDKs accept `RapidDoc(max_workers=2)(files)`. They share models across independent documents and return results in input order. The default is one worker. OCR and formula batching stays within each file. Python no longer batches pages from different documents together, which can slightly change recognition results.
+- Python and the Rust binding default to `RapidDoc(max_workers="auto")(files)`. Available resources determine the worker count and document submission batch size. Pass a positive integer to set the worker count explicitly. Results stay in input order, and OCR and formula inputs stay within each document.
 
 ## Device selection and GPU acceleration
 

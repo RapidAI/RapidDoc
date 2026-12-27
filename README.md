@@ -23,6 +23,8 @@
 
 ## 😺 项目介绍
 
+**Python 0.9.14 · 原生 SDK 0.1.3** 支持根据 CPU、内存和 CUDA 显存自动调整多文档并发。Python 在低内存下可借用系统临时目录保存页面像素，保留原来的跨页处理范围。详见[变更记录](CHANGELOG.md)和[资源配置](docs/analyze_param.md#文档并发与流水线)。
+
 RapidDoc 是一个基于 [MinerU](https://github.com/opendatalab/MinerU) 开发的轻量级开源文档解析框架，可将 PDF 和 Office 文档转换为 **Markdown 和 JSON**。
 
 PDF 解析采用 Pipeline 架构，集成版面分析、文字识别、公式识别、表格结构恢复和阅读顺序重建。默认模型基于 ONNX Runtime 推理，支持 CPU、CUDA、DirectML 和 WebGPU。
@@ -87,7 +89,7 @@ for path, output in zip(files, outputs):
     print(path, output.markdown)
 ```
 
-Python 和 Rust 都通过 `RapidDoc(max_workers=2)(files)` 并发解析独立文件，按输入顺序返回。默认 `max_workers=1`。同一文件内的 OCR、公式批次和跨页合并保持不变。详见[并发参数](docs/analyze_param.md#文档并发与流水线)。
+Python 和 Rust 绑定默认通过 `RapidDoc(max_workers="auto")(files)` 按可用资源选择文档并发数和提交批量，按输入顺序返回。可传入正整数固定并发数。不同文件的 OCR 和公式不会混批。详见[并发参数](docs/analyze_param.md#文档并发与流水线)。
 
 ### 从源码安装
 

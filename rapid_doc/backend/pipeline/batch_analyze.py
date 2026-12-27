@@ -4,6 +4,7 @@
 """
 import os
 import inspect
+import tempfile
 from typing import List, Tuple, Dict, Optional
 
 import cv2
@@ -14,6 +15,7 @@ from tqdm import tqdm
 
 from threading import RLock
 from rapid_doc.utils.inference_locks import synchronized
+from rapid_doc.utils.schedule import _available_gib
 from .analyze_utils import _extract_text_from_pdf, _run_ocr_det_batch, _process_single_table, _run_ocr_rec_postprocess
 from .layout_recovery import (format_image_text, recover_layout_text, recover_unread_body_lines,
                               split_native_columns, disabled_region_text, apply_region_text)
@@ -36,6 +38,23 @@ from ...utils.enum_class import CategoryId
 from ...utils.model_utils import crop_img, get_res_list_from_layout_res
 from ...utils.pdf_image_tools import get_crop_np_img
 from ...utils.span_pre_proc import extract_table_fill_image
+
+
+def _page_arrays(pages):
+    """Keep the full inference window, but let the OS evict duplicate pixels."""
+    if len(pages) <= 4 or not 0 <= _available_gib() < 3:
+        return [np.array(image) for image, *_ in pages]
+    arrays = []
+    with tempfile.TemporaryFile() as store:
+        for image, *_ in pages:
+            pixels = np.ascontiguousarray(image)
+            offset = store.seek(0, os.SEEK_END)
+            store.write(pixels)
+            store.flush()
+            # A mapping keeps the anonymous file alive until the last view is gone.
+            mapped = np.memmap(store, dtype=pixels.dtype, mode="r+", offset=offset, shape=pixels.shape)
+            arrays.append(np.asarray(mapped))
+    return arrays
 
 
 def _clipped_inline_formula_bounds(page, crop_bounds, limit):
@@ -157,12 +176,13 @@ class BatchAnalyze:
             engine = getattr(getattr(self.model, "formula_model", None), "latex_engine", None)
             if getattr(getattr(engine, "session", None), "native_cuda", False) is True:
                 self.formula_base_batch_size = engine.session.decoder_worker.default_batch_size
+            elif getattr(getattr(engine, "session", None), "cpu_crop_workers", 1) == 2:
+                self.formula_base_batch_size = 8
         self.use_custom_ocr = isinstance(self.model.ocr_model, CustomBaseModel)
         
         # 预处理数据
         pdf_dict_list = [pdf_dict for _, _, _, _, pdf_dict in images_with_extra_info]
-        # np_images = [cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR) for image, _, _, _, _ in images_with_extra_info]
-        np_images = [np.array(image) for image, _, _, _, _ in images_with_extra_info]
+        np_images = _page_arrays(images_with_extra_info)
         scale_list = [scale for _, scale, _, _, _ in images_with_extra_info]
 
         # 图片方向矫正
@@ -659,7 +679,14 @@ class BatchAnalyze:
             )
 
         # OCR 检测处理
-        _run_ocr_det_batch(ocr_res_all_page, atom_model_manager, self.ocr_config)
+        # With single-image detection, release crops early without changing any
+        # detector input, recognition batch, or cross-page postprocessing window.
+        if (len(ocr_res_all_page) > 4 and self.ocr_det_base_batch_size == 1
+                and 0 <= _available_gib() < 3):
+            for start in range(0, len(ocr_res_all_page), 4):
+                _run_ocr_det_batch(ocr_res_all_page[start:start + 4], atom_model_manager, self.ocr_config)
+        else:
+            _run_ocr_det_batch(ocr_res_all_page, atom_model_manager, self.ocr_config)
 
     @synchronized(RLock())
     def _run_table_recognition(

@@ -2,10 +2,12 @@
 
 ## 文档并发与流水线
 
+低内存机器建议保留默认的 `pdf_pages_batch`。手动缩小它会改变跨页表格合并和段落处理的范围。Python 在可用内存不足 8 GiB 时对多页 PDF 采用进程内渲染。在可用内存不足 3 GiB 且推理窗口超过 4 页时，使用系统临时目录映射页面像素。请为临时目录预留空间，Linux 可通过 `TMPDIR` 指向本地磁盘。多个长文档同时处理时可以用 `max_workers=1` 降低峰值。
+
 ```python
 from rapid_doc import RapidDoc  # 也可使用 rapid_doc_rust
 
-engine = RapidDoc(max_workers=2, pipeline_parallel="auto")
+engine = RapidDoc(max_workers="auto", pipeline_parallel="auto")
 files = ["demo/pdfs/03.pdf", "demo/pdfs/05.pdf"]
 results = engine(files, output_dir="output")
 for path, result in zip(files, results):
@@ -14,7 +16,10 @@ for path, result in zip(files, results):
 
 Python 和 Rust 绑定都用 `engine(files)`。单个输入返回一个结果，列表输入按原顺序返回结果列表。Rust 原生接口为 `parse_batch`。运行 `python demo/demo.py demo/pdfs/03.pdf demo/pdfs/05.pdf` 可使用仓库中的样本。
 
-- `max_workers` 限制同时处理的文件数，默认 1。建议先试 2。工作线程共享模型，长文档同时处理时会占用更多内存。若要分段消费大量结果，可循环向同一实例传入较短的文件列表。
+- `max_workers="auto"` 默认在每次多文档调用开始时按可用逻辑核心、剩余内存和 CUDA 空闲显存选择 1、2 或 4 个工作线程。Rust 原生使用默认配置的 `rapiddoc::sdk::AUTO_WORKERS`。传入正整数可固定文档并发数，1 表示逐文件处理。
+- CPU 至少 4 个可用逻辑核心时最多 2 并发，至少 20 个时最多 4 并发。CUDA 至少 4 个核心和 6 GiB 空闲显存时最多 2 并发，至少 8 个核心和 12 GiB 空闲显存时最多 4 并发。取 `nvidia-smi` 报告的多卡最小空闲显存，查询失败时保守串行。
+- CPU 可用内存不足 6 GiB、CUDA 主机可用内存不足 8 GiB 或探测失败时串行。达到上述内存要求时最多 2 并发，至少 16 GiB 才可启用 4 并发。自动模式每次最多提交工作线程数的 2 倍文件，达到 16 GiB 后最多提交 4 倍。提交窗口不限制已返回结果的累计内存，处理长文档或共享服务器时可手动降低并发。
+- Python 主包使用 RapidFormula-M 的 CPU 内置解码器时，可用逻辑核心至少 16 且至少为算子线程数的 4 倍、可用内存至少 8 GiB 时，默认每组最多 8 张裁图，两个任务独立推理。显式传入 `formula_config={"batch_num": 1}` 可逐张处理。Rust 的 RapidFormula-M 在 CPU 上自动选取可用逻辑核心数的四分之一作为算子线程数，最少 1，最多 4，显式正整数线程设置优先。
 - 每份 PDF 独立分页、合并和导出。增加线程数不会拆分单个长 PDF。Python 不再把不同文件的页面放入同一推理批次，即使单线程也逐文件处理。与旧版跨文件合批相比，识别结果可能有细微差异。
 - Python 串行准备 PDF 页面，渲染仍可使用已有子进程池。可能改变行内公式框的重试先于 OCR 完成。Rust 在单个窗口包含多个公式分组时，可在识别下一组公式时检测上一组文字。
 - 文件流、自定义写入器或可能冲突的导出名会触发串行处理。Python 主包使用自定义模型时也会串行。导出时请使用不同文件主名，串行仍可能覆盖同名文件。

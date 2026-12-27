@@ -1,5 +1,9 @@
 # 原生 SDK 发布
 
+## 0.1.3 候选版
+
+Python 主包版本为 0.9.14。原生 SDK 和各语言绑定共用 0.1.3 版本号。发布前需完成六平台构建，用该次构建的 `native-lock` 更新两份 `native.sha256`，并保留构建运行 ID 供 GitHub Release 复用。完成前不能使用 0.1.2 的校验值发布 0.1.3。以下 0.1.2 的验收记录仅适用于原版本。
+
 ## 0.1.2 原生依赖打包
 
 1. 更新 SDK 版本后先运行 `sdk-build.yml`。五个平台从 `scripts/release/ort-wheels.json` 固定的二进制 wheel 提取动态库和许可文件，macOS Intel 和 CUDA 沿用原归档。用户环境无需 Python。Maven 的 ORT 包版本统一管理，实际 ORT 版本记录在每个平台 JAR 的清单中。

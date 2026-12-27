@@ -92,6 +92,13 @@ impl Native {
         operators: &[PathBuf],
     ) -> Result<(Session, Self), Error> {
         let (enc, w) = model.split(device == Device::Cpu)?;
+        // A zero thread count means automatic. The recurrent CPU session used
+        // max(1) below, turning that default into a single thread on every host.
+        let threads = if device == Device::Cpu && threads == 0 {
+            std::thread::available_parallelism().map_or(1, |n| (n.get() / 4).clamp(1, 4))
+        } else {
+            threads
+        };
         let f = Factory {
             device,
             env: env.clone(),

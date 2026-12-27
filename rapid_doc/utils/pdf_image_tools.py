@@ -20,6 +20,7 @@ from rapid_doc.utils.pdf_reader import image_to_b64str, image_to_bytes, page_to_
 from rapid_doc.utils.enum_class import ImageType, CategoryId, ContentType
 from rapid_doc.utils.hash_utils import str_sha256
 from rapid_doc.utils.pdf_page_id import get_end_page_id
+from rapid_doc.utils.schedule import _available_gib
 from rapid_doc.utils import PyPDFium2Parser
 from rapid_doc.utils.boxbase import calculate_iou
 from rapid_doc.utils.pdfium_guard import close_pdfium_child, pdfium_guard
@@ -218,9 +219,11 @@ def load_images_from_pdf(
         pdf_doc_len = len(pdf_doc)
 
     concurrency_enabled = os.getenv('MINERU_PDF_CONCURRENCY_ENABLED', 'true')
+    # Avoid retaining a second copy of a large render window in pool workers.
+    low_memory = pdf_doc_len > 1 and 0 <= _available_gib() < 8
     # 检测是否为 Windows 环境
     # 检测是否为守护进程 (Daemon) Celery 的 worker 进程通常是 daemon，无法再创建子进程
-    if (concurrency_enabled.lower() not in ['true', '1', 'yes'] or
+    if (low_memory or concurrency_enabled.lower() not in ['true', '1', 'yes'] or
             is_windows_environment() or multiprocessing.current_process().daemon):
         # 不使用多进程
         return load_images_from_pdf_core(

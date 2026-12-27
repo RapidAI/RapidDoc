@@ -37,6 +37,24 @@ def test_filename_does_not_enable_unified_adapter(tmp_path):
     assert not _is_unified_formula(model)
 
 
+def test_parallel_cpu_crops_keep_order_and_single_image_shape():
+    from threading import Barrier
+
+    session = OrtInferSession.__new__(OrtInferSession)
+    session.unified = True
+    session.cpu_crop_workers = 2
+    barrier = Barrier(2)
+
+    def infer(image):
+        assert image.shape == (1, 1, 32, 32)
+        barrier.wait(timeout=5)
+        return [np.array([[0, int(image.flat[0]), 2]])]
+
+    session._infer = infer
+    xs = [np.full((1, 1, 32, 32), k, dtype=np.float32) for k in range(4)]
+    assert [v.tolist() for v in session.decode_crops(xs)] == [[0, k, 2] for k in range(4)]
+
+
 def test_pipeline_preserves_order_and_retries_only_truncated_crop():
     session = OrtInferSession.__new__(OrtInferSession)
     session.unified = True

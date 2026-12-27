@@ -10,13 +10,13 @@ RapidDoc 的 Python 绑定，调用共享 Rust 引擎，在本地将文档解析
 
 ## 安装
 
-本页对应 SDK `0.1.2`。各渠道上架状态见[发布说明](https://github.com/RapidAI/RapidDoc/blob/main/docs/publishing.md)；CPU 环境安装：
+本页对应 SDK `0.1.3`。各渠道上架状态见[发布说明](https://github.com/RapidAI/RapidDoc/blob/main/docs/publishing.md)；CPU 环境安装：
 
 ```bash
-python -m pip install "rapid-doc-rust[cpu]==0.1.2"
+python -m pip install "rapid-doc-rust[cpu]==0.1.3"
 ```
 
-仅解析 Office 或自行提供 ONNX Runtime 时，可安装 `rapid-doc-rust==0.1.2`。离线环境也可下载对应平台的 wheel 后本地安装。
+仅解析 Office 或自行提供 ONNX Runtime 时，可安装 `rapid-doc-rust==0.1.3`。离线环境也可下载对应平台的 wheel 后本地安装。
 
 平台包覆盖 Windows/Linux x64 与 ARM64，以及 macOS 14+ 的 Intel x64 / Apple Silicon ARM64（CPU）。其他平台使用对应文件名；CUDA 环境须选择匹配的 GPU 构建及运行库。
 
