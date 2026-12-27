@@ -1,0 +1,66 @@
+name: Finish Maven 0.1.3 with the existing ORT runtime
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: sdk-publish-0.1.3-maven
+  cancel-in-progress: false
+
+jobs:
+  maven:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    environment: sdk-maven
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Pin the release source and successful SDK build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse sdk-v0.1.3^{commit})" = 0204f4ef90ae68ccabf66492ea21603a43546863
+          gh api repos/RapidAI/RapidDoc/actions/runs/52070202290 --jq '[.conclusion, .head_sha] | join(" ")' | grep -Fx 'success 55f6df9c6c9f51488b7aeaa9c8b780260d9b4d2b'
+          git checkout --detach sdk-v0.1.3
+          git show "$GITHUB_SHA:scripts/release/publish_central.py" > scripts/release/publish_central.py
+          python scripts/release/common.py 0.1.3
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sdk-*
+          path: artifacts
+          github-token: ${{ github.token }}
+          run-id: '52070202290'
+      - name: Verify the archive locks and compare all existing runtime files
+        run: |
+          python scripts/release/native_lock.py artifacts 0.1.3
+          PYTHONPATH=scripts/release python - <<'PY'
+          from pathlib import Path
+          from publish_central import OUT, assemble, reuse_runtime
+          target = OUT / "central"
+          target.mkdir(parents=True)
+          assemble(Path("artifacts"), target)
+          if not reuse_runtime(target):
+              raise ValueError("Expected ORT 1.32.0-rapiddoc.1 on Central")
+          PY
+      - name: Sign and publish Java and JNI only
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          MAVEN_GPG_PRIVATE_KEY: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+        run: PYTHONPATH=scripts/release python -c 'from publish_central import OUT, publish; publish(OUT / "central")'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: maven-deployment-receipt
+          path: |
+            build/release/central-deployment-id.txt
+            build/release/central-status.json

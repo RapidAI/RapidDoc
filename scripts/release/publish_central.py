@@ -3,6 +3,7 @@
 import argparse
 import base64
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import subprocess
 import tempfile
 import time
 import urllib.request
+import urllib.error
 import uuid
 import zipfile
 import xml.etree.ElementTree as ET
@@ -68,6 +70,39 @@ def assemble(artifacts, destination):
                     target.write_bytes(content)
 
 
+def reuse_runtime(staging):
+    """Maven coordinates are immutable. Ignore ZIP timestamps, compare payloads."""
+    release = ort_package_version()
+    path = Path("io/github/rapidai/rapid-doc-ort") / release
+    folder = staging / path
+    pom = folder / f"rapid-doc-ort-{release}.pom"
+    base = f"https://repo.maven.apache.org/maven2/{path.as_posix()}/"
+    try:
+        with urllib.request.urlopen(base + pom.name, timeout=60) as response:
+            remote = response.read()
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return False
+        raise
+    if remote.replace(b"\r\n", b"\n") != pom.read_bytes():
+        raise ValueError("Published ORT POM differs; use a new ORT package version")
+    jars = sorted(folder.glob("*.jar"))
+    if len(jars) != 6:
+        raise ValueError("Expected six ORT classifiers")
+    for jar in jars:
+        with urllib.request.urlopen(base + jar.name, timeout=120) as response:
+            data = io.BytesIO(response.read())
+        with zipfile.ZipFile(data) as old, zipfile.ZipFile(jar) as new:
+            if sorted(old.namelist()) != sorted(new.namelist()) or any(
+                old.read(name) != new.read(name) for name in new.namelist()
+            ):
+                raise ValueError(f"Published {jar.name} differs; bump the ORT package version")
+        print("Verified existing runtime:", jar.name, flush=True)
+    for file in [pom, *jars]:
+        file.unlink()
+    return True
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--artifacts", type=Path, required=True)
@@ -80,6 +115,11 @@ def main():
     if not a.publish:
         print("Central staging validated:", staging)
         return
+    reuse_runtime(staging)
+    publish(staging)
+
+
+def publish(staging):
     names = [
         "MAVEN_CENTRAL_USERNAME",
         "MAVEN_CENTRAL_PASSWORD",
