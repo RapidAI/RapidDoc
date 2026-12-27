@@ -1,0 +1,36 @@
+name: Compare CPU and Auto offline
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare on the same runner
+        run: |
+          set -euo pipefail
+          arch=${{ matrix.arch }}
+          cpu=hzkitty/rapid-doc:0.9.14-$arch
+          auto=rapid-doc:0.9.14-auto-$arch
+          docker pull "$cpu"
+          docker build --build-arg BASE="$cpu" -f docker/DockerfileAuto -t "$auto" docker
+          docker image inspect "$cpu" "$auto" --format '{{.RepoTags}} {{.Size}} {{.Id}}'
+          for image in "$cpu" "$auto"; do
+            cid=$(docker run --network none -d "$image")
+            trap 'docker logs "$cid" 2>&1 | tail -40' ERR
+            docker cp demo/pdfs/示例1-论文模板.pdf "$cid:/tmp/thesis.pdf"
+            docker cp demo/pdfs/small_ocr.pdf "$cid:/tmp/scan.pdf"
+            docker exec -i "$cid" python -u - "$arch" 0.9.14 < docker/verify_cpu.py
+            for i in 1 2 3; do
+              docker exec -i "$cid" python -u -c 'import sys; exec(sys.stdin.read().split("if __name__ ==")[0]); verify_api("0.9.14")' < docker/verify_cpu.py
+            done
+            docker logs "$cid" 2>&1 | tr '\r' '\n' | grep -E 'ORT .*Provider|using CPU|calibrat|WebGPU' | cut -c1-260 | tail -30 || true
+            docker rm -f "$cid"
+          done
