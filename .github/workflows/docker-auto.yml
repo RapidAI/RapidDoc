@@ -1,4 +1,4 @@
-name: Build and verify native CPU image
+name: Build and verify native Auto image
 on:
   workflow_dispatch:
     inputs:
@@ -27,14 +27,14 @@ jobs:
           trap 'docker rm -f "$cid" >/dev/null' EXIT
           docker cp demo/pdfs/示例1-论文模板.pdf "$cid:/tmp/thesis.pdf"
           docker cp demo/pdfs/small_ocr.pdf "$cid:/tmp/scan.pdf"
-          docker exec -i "$cid" python -u - "$ARCH" "$version" < docker/verify_cpu.py ||
+          docker exec -i "$cid" python -u - "$ARCH" "$version" < docker/verify_auto.py ||
             { docker logs --tail 50 "$cid"; exit 1; }
           docker image inspect "$tag" --format '{{.Id}}' | tee image.id
           docker save "$tag" | gzip -1 > image.tar.gz
           sha256sum image.tar.gz | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: cpu-${{ inputs.arch }}
+          name: auto-${{ inputs.arch }}
           path: |
             image.id
             SHA256SUMS

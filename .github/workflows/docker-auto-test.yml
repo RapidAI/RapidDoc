@@ -17,19 +17,19 @@ jobs:
         run: |
           set -euo pipefail
           arch=${{ matrix.arch }}
-          cpu=hzkitty/rapid-doc:0.9.14-$arch
-          auto=rapid-doc:0.9.14-auto-$arch
-          docker pull "$cpu"
-          docker build --build-arg BASE="$cpu" -f docker/DockerfileAuto -t "$auto" docker
-          docker image inspect "$cpu" "$auto" --format '{{.RepoTags}} {{.Size}} {{.Id}}'
-          for image in "$cpu" "$auto"; do
-            cid=$(docker run --network none -d "$image")
+          version=$(sed -n 's/^__version__ = "\([^"]*\)".*/\1/p' rapid_doc/version.py)
+          image=rapid-doc:auto-$arch
+          docker build --build-arg DEBIAN_MIRROR=https://deb.debian.org -f docker/Dockerfile -t "$image" .
+          for mode in auto cpu; do
+            echo "Testing $mode"
+            cid=$(docker run --network none -e RAPID_DOC_DEVICE_MODE="$mode" -d "$image")
             trap 'docker logs "$cid" 2>&1 | tail -40' ERR
             docker cp demo/pdfs/示例1-论文模板.pdf "$cid:/tmp/thesis.pdf"
             docker cp demo/pdfs/small_ocr.pdf "$cid:/tmp/scan.pdf"
-            docker exec -i "$cid" python -u - "$arch" 0.9.14 < docker/verify_cpu.py
+            docker cp docker/verify_auto.py "$cid:/tmp/verify_auto.py"
+            docker exec "$cid" python -u /tmp/verify_auto.py "$arch" "$version"
             for i in 1 2 3; do
-              docker exec -i "$cid" python -u -c 'import sys; exec(sys.stdin.read().split("if __name__ ==")[0]); verify_api("0.9.14")' < docker/verify_cpu.py
+              docker exec -w /tmp "$cid" python -u -c 'import sys; from verify_auto import verify_api; verify_api(sys.argv[1])' "$version"
             done
             docker logs "$cid" 2>&1 | tr '\r' '\n' | grep -E 'ORT .*Provider|using CPU|calibrat|WebGPU' | cut -c1-260 | tail -30 || true
             docker rm -f "$cid"

@@ -1,8 +1,0 @@
-ARG BASE=hzkitty/rapid-doc:0.9.14
-FROM ${BASE}
-RUN apt-get update && apt-get install -y --no-install-recommends libvulkan1 libegl1 \
-    && rm -rf /var/lib/apt/lists/* \
-    && python -m pip install --no-cache-dir "rapid-doc[auto]==0.9.14" \
-    && python -m pip check \
-    && python -c "import onnxruntime_ep_webgpu"
-ENV MINERU_DEVICE_MODE=auto

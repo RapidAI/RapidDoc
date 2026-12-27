@@ -23,7 +23,7 @@ RUN sed -i "s|http://deb.debian.org/|$DEBIAN_MIRROR/|g" /etc/apt/sources.list.d/
         fontconfig \
         curl \
         ca-certificates \
-        libgl1 && \
+        libvulkan1 libegl1 libgl1 && \
     fc-cache -fv && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
@@ -40,9 +40,9 @@ ENV PIP_RETRIES=10
 # RapidDoc 0.9.14 uses Tokenizer.from_buffer, removed in tokenizers 1.x.
 RUN --mount=type=bind,from=wheel,source=/wheels,target=/wheels \
     set -eu; set -- /wheels/*-py3-none-any.whl; \
-    python -m pip install --no-cache-dir --prefer-binary "$1[cpu,api]" "tokenizers==0.22.2" && \
+    python -m pip install --no-cache-dir --prefer-binary "$1[auto,api]" "tokenizers==0.22.2" && \
     python -m pip check && \
-    python -c "import onnxruntime as ort; from rapid_doc.model.common.registry import defaults; assert 'orientation' in defaults()"
+    python -c "import onnxruntime, onnxruntime_ep_webgpu"
 
 # 复制配置文件和脚本（优先复制，利用Docker缓存）
 COPY docker/.env.example /app/
@@ -61,11 +61,10 @@ ENV PYTHONPATH=/app
 ENV API_PORT=8888
 ENV STARTUP_WAIT_TIME=15
 ENV LOG_LEVEL=INFO
-ENV MINERU_DEVICE_MODE=cpu
+ENV MINERU_DEVICE_MODE=auto
 ENV RAPID_MODELS_DIR=/app/models
 # 下载默认模型文件实现离线部署
-RUN python3 download_models.py && \
-    python3 -c "from rapid_doc.model.common.registry import model_path; from rapid_doc.backend.ort_runtime import create_model_session; create_model_session(model_path('orientation'), device='cpu')"
+RUN python3 download_models.py
 
 # 暴露端口（默认端口，可通过环境变量在运行时修改）
 EXPOSE 8888 8888

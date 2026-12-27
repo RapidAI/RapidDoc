@@ -6,7 +6,17 @@ services:
       - "8888:8888"
     environment:
       - TZ=${TIMEZONE:-UTC}
-      #- PADDLEOCRVL_VERSION=v1.8
-      #- PADDLEOCRVL_VL_REC_BACKEND=vllm-server
-      #- PADDLEOCRVL_VL_VL_REC_SERVER_URL=http://localhost:8118/v1
+      # Linux NVIDIA 加速：请先安装 NVIDIA Container Toolkit。
+      # 确认宿主机驱动配置路径后，取消下方整段注释（保留缩进）。
+      # - NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+    # volumes:
+    #   - /etc/vulkan/icd.d/nvidia_icd.json:/etc/vulkan/icd.d/nvidia_icd.json:ro
+    #   - /usr/share/glvnd/egl_vendor.d/10_nvidia.json:/usr/share/glvnd/egl_vendor.d/10_nvidia.json:ro
     restart: always

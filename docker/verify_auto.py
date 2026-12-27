@@ -1,5 +1,6 @@
-"""Run inside a network-isolated, freshly started CPU image via docker exec."""
+"""Run inside a network-isolated, freshly started Auto image via docker exec."""
 import hashlib
+import os
 import platform
 import sys
 import time
@@ -71,6 +72,9 @@ def verify_api(release):
 
 if __name__ == "__main__":
     arch, release = sys.argv[1:]
+    if os.environ.get("MINERU_DEVICE_MODE") != "auto":
+        raise ValueError("Expected Auto image")
+    version("onnxruntime-ep-webgpu")
     if platform.machine() != {"amd64": "x86_64", "arm64": "aarch64"}[arch]:
         raise ValueError("Wrong CPU architecture")
     if version("rapid-doc") != release:
