@@ -89,6 +89,7 @@ jobs:
         run: |
           from pathlib import Path
           import sys
+          sys.path.insert(0, str(Path.cwd()))
           from scripts.release.build_rapidformula_cuda import verify_bundle
           wheel, = Path('dist').glob('*.whl')
           verify_bundle(wheel, 'rapid_doc/backend/onnx_ops/lib/', sys.platform == 'win32')
