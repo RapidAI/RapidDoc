@@ -37,7 +37,7 @@ Python 主包与原生 SDK 的两份 Release 开头都放同一份安装区，�
 
 ## 0.1.3 构建
 
-Python 主包版本为 0.9.14。原生 SDK 和各语言绑定共用 0.1.3 版本号。六平台产物和两份校验文件来自[构建 52070202290](https://github.com/RapidAI/RapidDoc/actions/runs/52070202290)。以下 0.1.2 的验收记录仅适用于原版本。
+Python 主包版本为 0.9.15。本次仅发布 Python 补丁，Docker Auto 沿用 0.9.14。原生 SDK 和各语言绑定共用 0.1.3 版本号。六平台产物和两份校验文件来自[构建 52070202290](https://github.com/RapidAI/RapidDoc/actions/runs/52070202290)。以下 0.1.2 的验收记录仅适用于原版本。
 
 ## 0.1.2 原生依赖打包
 

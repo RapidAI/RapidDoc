@@ -23,7 +23,11 @@
 
 ## 😺 项目介绍
 
-**Python 0.9.14 · 原生 SDK 0.1.3** 支持根据 CPU、内存和 CUDA 显存自动调整多文档并发。Python 在低内存下可借用系统临时目录保存页面像素，保留原来的跨页处理范围。详见[变更记录](CHANGELOG.md)和[资源配置](docs/analyze_param.md#文档并发与流水线)。
+**Python 0.9.15 · 原生 SDK 0.1.3**
+
+Python 主包修复了安装 `tokenizers` 1.x 后公式识别初始化失败的问题。已有环境可直接升级，无需手动降级 `tokenizers`。详见[变更记录](CHANGELOG.md)。
+
+RapidDoc 支持根据 CPU、内存和 CUDA 显存自动调整多文档并发。Python 在低内存下可借用系统临时目录保存页面像素，保留原来的跨页处理范围。详见[资源配置](docs/analyze_param.md#文档并发与流水线)。
 
 RapidDoc 是一个基于 [MinerU](https://github.com/opendatalab/MinerU) 开发的轻量级开源文档解析框架，可将 PDF 和 Office 文档转换为 **Markdown 和 JSON**。
 

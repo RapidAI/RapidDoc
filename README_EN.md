@@ -23,7 +23,11 @@
 
 ## Introduction
 
-**Python 0.9.14 and native SDK 0.1.3** adjust document concurrency to CPU capacity, available RAM and free CUDA memory. Under memory pressure, Python can use the system temporary directory for page pixels while keeping the same cross-page processing window. See the [changelog](CHANGELOG.md) and [resource settings](docs/analyze_param.md).
+**Python 0.9.15 · Native SDK 0.1.3**
+
+The Python package fixes a formula recognition startup error with `tokenizers` 1.x. Upgrade RapidDoc without downgrading `tokenizers`. See the [changelog](CHANGELOG.md).
+
+RapidDoc adjusts document concurrency to CPU capacity, available RAM and free CUDA memory. Under memory pressure, Python can use the system temporary directory for page pixels while keeping the same cross-page processing window. See the [resource settings](docs/analyze_param.md).
 
 RapidDoc is a lightweight open-source document parser built on [MinerU](https://github.com/opendatalab/MinerU). It converts PDFs and Office documents to **Markdown and JSON**.
 

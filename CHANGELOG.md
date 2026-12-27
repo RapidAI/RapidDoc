@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.15 · Python
+
+- 修复 `tokenizers` 1.x 移除 `Tokenizer.from_buffer` 后，RapidFormula 初始化失败并中断文档解析的问题。保留对 0.x 的支持，已用 0.13.2、0.22.2 和 1.0.1 验证公式识别。
+- Gradio 改用公开的 `RapidDoc()` 接口，保留 PDF 标注、Office 原文件预览和 ZIP 下载。下载包不再包含 `_model.json` 和 Office 的 `_content_list_v2.json`。原 CLI 的导出行为不变。
+- 在 Linux AMD64 和 ARM64 的通用 wheel 发布检查中加入公式图片识别测试。
+- 本次仅更新 Python 主包。原生 SDK 和各语言绑定仍为 0.1.3，Docker Auto 镜像仍为 0.9.14。
+
 ## 0.9.14 · Native SDK 0.1.3
 
 - Python 和 Rust 按 CPU、内存和 CUDA 显存自动选择文档并发数和提交批量。支持手动指定 `max_workers`，多文件结果按输入顺序返回。
