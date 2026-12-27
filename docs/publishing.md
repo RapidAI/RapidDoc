@@ -1,8 +1,26 @@
 # 原生 SDK 发布
 
-## 0.1.3 候选版
+## 正式发布清单
 
-Python 主包版本为 0.9.14。原生 SDK 和各语言绑定共用 0.1.3 版本号。发布前需完成六平台构建，用该次构建的 `native-lock` 更新两份 `native.sha256`，并保留构建运行 ID 供 GitHub Release 复用。完成前不能使用 0.1.2 的校验值发布 0.1.3。以下 0.1.2 的验收记录仅适用于原版本。
+默认在同一轮发布中覆盖下列所有渠道。主包与 SDK 分别使用自己的版本号。先完成六平台构建，提交该轮生成的两份 `native.sha256`，再打 SDK 标签。保留构建 ID，所有原生渠道复用同一批产物。
+
+| 渠道 | 发布操作 | 公开验收 |
+| --- | --- | --- |
+| Python 主包 | `vVERSION` 触发 `publish_whl.yml` | PyPI 的 `rapid-doc` 通用版及平台 wheel |
+| Rust Python 绑定 | `publish-sdk.yml` 选择 `pypi` | PyPI 的 `rapid-doc-rust` 六平台 wheel |
+| Java | 同一工作流选择 `maven` | Maven Central 的 `io.github.rapidai:rapid-doc`、六平台 JNI 与 POM 指定的 ORT 依赖 |
+| Node.js | 同一工作流选择 `npm` | npm 的 `rapid-doc`、latest 标签和六个平台依赖 |
+| C/C++、Go | 同一工作流选择 `github`，公开 SDK Release | 六个 ZIP 的 SHA-256、Go 模块标签及代理版本 |
+| Rust | SDK Release 公开后执行 `publish-crates.yml` | crates.io 的主库、CLI 和依赖包 |
+| 浏览器 WASM | 验证、打包并交付用户自行部署 | 浏览器回归和静态包完整性，当前未独立发布 npm 包 |
+
+确认 Python 与 SDK 两份 GitHub Releases 均公开。逐项记录版本、链接和失败项。单次 `publish-sdk.yml` 只发布一个目标，其他目标显示 skipped 时仍需独立执行。补发前先核实公共仓库和部署回执，避免重复上传已发布版本。
+
+Java 和 Node.js 发布后在对应版本的源码上运行 `python scripts/release/verify_java_node.py`（Python 3.11+），或手动执行 `verify-java-node.yml`。脚本下载并校验公开包，核实 npm 的 latest 和各平台依赖。若运行时版本未变，Maven 发布会比较六个已上架的 ORT 包，仅复用内容一致的版本。
+
+## 0.1.3 构建
+
+Python 主包版本为 0.9.14。原生 SDK 和各语言绑定共用 0.1.3 版本号。六平台产物和两份校验文件来自[构建 52070202290](https://github.com/RapidAI/RapidDoc/actions/runs/52070202290)。以下 0.1.2 的验收记录仅适用于原版本。
 
 ## 0.1.2 原生依赖打包
 

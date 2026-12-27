@@ -1,0 +1,24 @@
+name: Verify public Java and Node packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [java, node]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download and verify published packages
+        run: |
+          cd scripts/release
+          python -c 'import verify_java_node as verify; verify.check_${{ matrix.channel }}()'

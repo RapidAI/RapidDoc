@@ -1,9 +1,12 @@
 """Offline release guards; never authenticate or upload to a registry."""
 
 import hashlib
+import io
 import json
 from pathlib import Path
 import sys
+import urllib.error
+import zipfile
 
 import pytest
 
@@ -16,6 +19,40 @@ import publish_central
 import publish_npm
 
 VERSION = common.version()
+
+
+@pytest.mark.parametrize("case", ["new", "identical", "changed", "unavailable"])
+def test_reuse_maven_runtime(tmp_path, monkeypatch, case):
+    version = common.ort_package_version()
+    runtime = tmp_path / "io/github/rapidai/rapid-doc-ort" / version
+    runtime.mkdir(parents=True)
+    (runtime / f"rapid-doc-ort-{version}.pom").write_bytes(b"pom\n")
+
+    def jar(year, payload):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            archive.writestr(zipfile.ZipInfo("library", (year, 1, 1, 0, 0, 0)), payload)
+        return data.getvalue()
+
+    for platform in range(6):
+        (runtime / f"{platform}.jar").write_bytes(jar(2026, b"ort"))
+
+    def fetch(url, timeout):
+        if case in ("new", "unavailable"):
+            code = 404 if case == "new" else 503
+            raise urllib.error.HTTPError(url, code, "HTTP error", {}, None)
+        if url.endswith(".pom"):
+            return io.BytesIO(b"pom\r\n")
+        changed = case == "changed" and url.endswith("5.jar")
+        return io.BytesIO(jar(2025, b"other" if changed else b"ort"))
+
+    monkeypatch.setattr(publish_central.urllib.request, "urlopen", fetch)
+    if case in ("changed", "unavailable"):
+        with pytest.raises(ValueError if case == "changed" else urllib.error.HTTPError):
+            publish_central.reuse_runtime(tmp_path)
+    else:
+        assert publish_central.reuse_runtime(tmp_path) == (case == "identical")
+    assert len(list(runtime.iterdir())) == (0 if case == "identical" else 7)
 
 
 def test_sdk_build_stops_on_staged_geos_failure(tmp_path, monkeypatch):
