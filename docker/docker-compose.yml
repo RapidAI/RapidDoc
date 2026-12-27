@@ -7,16 +7,16 @@ services:
     environment:
       - TZ=${TIMEZONE:-UTC}
       # Linux NVIDIA 加速：请先安装 NVIDIA Container Toolkit。
-      # 确认宿主机驱动配置路径后，取消下方整段注释（保留缩进）。
-      # - NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: all
-    #           capabilities: [gpu]
-    # volumes:
-    #   - /etc/vulkan/icd.d/nvidia_icd.json:/etc/vulkan/icd.d/nvidia_icd.json:ro
-    #   - /usr/share/glvnd/egl_vendor.d/10_nvidia.json:/usr/share/glvnd/egl_vendor.d/10_nvidia.json:ro
+      # 确认宿主机驱动配置路径后，删除下方配置每行的 # 即可。
+      #- NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics
+    #deploy:
+      #resources:
+        #reservations:
+          #devices:
+            #- driver: nvidia
+              #count: all
+              #capabilities: [gpu]
+    #volumes:
+      #- /etc/vulkan/icd.d/nvidia_icd.json:/etc/vulkan/icd.d/nvidia_icd.json:ro
+      #- /usr/share/glvnd/egl_vendor.d/10_nvidia.json:/usr/share/glvnd/egl_vendor.d/10_nvidia.json:ro
     restart: always
