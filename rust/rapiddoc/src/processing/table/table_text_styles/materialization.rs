@@ -185,7 +185,7 @@ pub(crate) fn recover_owned(v: Value) -> Result<Value, Error> {
 /// 生产规则表入口：直接借用 `g["chars"]` / `tight_bboxes` / `origins`，避免全页字符级深拷贝。
 pub(crate) fn recover_borrowed(g: &Value, bbox: &Value, angle: Value) -> Result<Value, Error> {
     let profile = std::env::var_os("RAPIDDOC_PROFILE").is_some();
-    let t0 = std::time::Instant::now();
+    let t0 = crate::Instant::now();
     let meta = json!({
         "page_size": g["page_size"],
         "drawing_lines": g["drawing_lines"],
@@ -206,7 +206,7 @@ pub(crate) fn recover_borrowed(g: &Value, bbox: &Value, angle: Value) -> Result<
     if result.is_null() {
         return Ok(Value::Null);
     }
-    let t1 = std::time::Instant::now();
+    let t1 = crate::Instant::now();
     let content = render_parts_with_chars(
         &meta,
         &g["chars"],
