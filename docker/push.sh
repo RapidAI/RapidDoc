@@ -24,11 +24,27 @@ if [ "${1:-auto}" != gpu ]; then
             -t "$image-$arch" .
         verify_auto "$arch"
     done
-    # Push the exact images tested above, then publish the multi-arch tag.
+    # Both Auto tags must resolve to the same tested multi-architecture manifest.
     docker push "$image-amd64"
     docker push "$image-arm64"
-    docker buildx imagetools create -t "$image" "$image-amd64" "$image-arm64"
-    docker buildx imagetools inspect "$image"
+    docker buildx imagetools create -t "$image" -t "$repo:latest" "$image-amd64" "$image-arm64"
+    manifest_digest() {
+        manifest=$(docker buildx imagetools inspect "$1") || return 1
+        printf '%s\n' "$manifest" >&2
+        printf '%s\n' "$manifest" | awk '
+            $1 == "Digest:" { digest = $2 }
+            $1 == "Platform:" { platforms[$2] = 1 }
+            END {
+                if (digest !~ /^sha256:/ || !platforms["linux/amd64"] || !platforms["linux/arm64"]) exit 1
+                print digest
+            }'
+    }
+    version_digest=$(manifest_digest "$image")
+    latest_digest=$(manifest_digest "$repo:latest")
+    if [ "$version_digest" != "$latest_digest" ]; then
+        echo "$image and $repo:latest have different manifest digests" >&2
+        exit 1
+    fi
 fi
 if [ "${1:-auto}" != auto ]; then
     docker buildx build --platform linux/amd64 -f docker/DockerfileGPU \

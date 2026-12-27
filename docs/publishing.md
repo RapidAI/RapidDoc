@@ -7,7 +7,7 @@
 | 渠道 | 发布操作 | 公开验收 |
 | --- | --- | --- |
 | Python 主包 | `vVERSION` 触发 `publish_whl.yml` | PyPI 的 `rapid-doc` 通用版及平台 wheel |
-| Docker Auto | 同步 Compose 默认版本与 Docker 文档，在发布源码根目录执行 `sh docker/push.sh auto` | Docker Hub 的 `hzkitty/rapid-doc:VERSION` 与 Python 主包同版本，检查 linux/amd64 和 linux/arm64 两个清单摘要 |
+| Docker Auto | 同步 Compose 默认版本与 Docker 文档，在发布源码根目录执行 `sh docker/push.sh auto` | Docker Hub 的 `hzkitty/rapid-doc:VERSION` 与 `hzkitty/rapid-doc:latest` 清单摘要相同，均包含 linux/amd64 和 linux/arm64 |
 | Rust Python 绑定 | `publish-sdk.yml` 选择 `pypi` | PyPI 的 `rapid-doc-rust` 六平台 wheel |
 | Java | 同一工作流选择 `maven` | Maven Central 的 `io.github.rapidai:rapid-doc`、六平台 JNI 与 POM 指定的 ORT 依赖 |
 | Node.js | 同一工作流选择 `npm` | npm 的 `rapid-doc`、latest 标签和六个平台依赖 |
@@ -24,7 +24,7 @@ Java 和 Node.js 发布后在对应版本的源码上运行 `python scripts/rele
 
 ### Docker Auto 离线验收
 
-在支持两个架构的 Docker 主机上运行发布脚本。两个架构分别加载本地镜像，通过默认入口启动，禁用网络且不挂载模型缓存。校验 Auto 模式、WebGPU 插件、安装版本、架构、默认模型 SHA-256、ONNX Runtime CPU 加载、健康接口、论文公式与表格、扫描件 OCR。任何一项失败都停止推送。验收成功后推送已测镜像，合并多架构标签，核对远端清单并在两份 Release 中写明版本化的 `docker pull` 命令。不要用 Auto 版本号自动发布 GPU 镜像。
+在支持两个架构的 Docker 主机上运行发布脚本。两个架构分别加载本地镜像，通过默认入口启动，禁用网络且不挂载模型缓存。校验 Auto 模式、WebGPU 插件、安装版本、架构、默认模型 SHA-256、ONNX Runtime CPU 加载、健康接口、论文公式与表格、扫描件 OCR。任何一项失败都停止推送。验收成功后推送已测镜像，将同一多架构清单同时推送到版本号和 `latest` 两个标签。回读两个标签，核对清单摘要和双架构支持，在两份 Release 中写明固定版本和 `latest` 的拉取命令。不要用 Auto 版本号自动发布 GPU 镜像。
 
 ### GitHub Releases 安装区
 
@@ -37,7 +37,7 @@ Python 主包与原生 SDK 的两份 Release 开头都放同一份安装区，�
 
 ## 0.1.3 构建
 
-Python 主包版本为 0.9.15。本次仅发布 Python 补丁，Docker Auto 沿用 0.9.14。原生 SDK 和各语言绑定共用 0.1.3 版本号。六平台产物和两份校验文件来自[构建 52070202290](https://github.com/RapidAI/RapidDoc/actions/runs/52070202290)。以下 0.1.2 的验收记录仅适用于原版本。
+Python 主包版本为 0.9.15。本次仅发布 Python 补丁，Docker Auto 的 `0.9.15` 标签复用 `0.9.14` 镜像，容器内为 `rapid-doc 0.9.14` 和 `tokenizers 0.22.2`。原生 SDK 和各语言绑定共用 0.1.3 版本号。六平台产物和两份校验文件来自[构建 52070202290](https://github.com/RapidAI/RapidDoc/actions/runs/52070202290)。以下 0.1.2 的验收记录仅适用于原版本。
 
 ## 0.1.2 原生依赖打包
 

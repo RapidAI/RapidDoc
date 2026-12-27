@@ -162,6 +162,12 @@ result = parser("document.pdf", output_dir="output")
 
 Python 和 Rust 共用模型缓存，默认目录为 `~/.cache/rapid_doc/models`。离线部署时，先设置 `RAPID_MODELS_DIR`，在联网环境执行 `python -m rapid_doc.utils.models_download_utils` 预下载默认模型，再把目录复制到目标机器。Docker 镜像在构建时预下载。
 
+```bash
+docker pull hzkitty/rapid-doc:0.9.15
+```
+
+Docker Auto 的 `0.9.15` 标签复用 `0.9.14` 镜像，容器内为 `rapid-doc 0.9.14` 和 `tokenizers 0.22.2`。如需跟随最新 Auto 版本，可运行 `docker pull hzkitty/rapid-doc:latest`。
+
 Python 可设置 `RAPID_DOC_DEVICE_MODE=openvino:cpu`、`openvino:gpu` 或 `openvino:npu`。插件需要 ONNX Runtime 1.23 或更高版本。`[auto]` 不安装该插件，自动选设备时只考虑插件报告的 GPU 和 CPU。NPU 需要显式指定，可能无法编译动态尺寸的 OCR 模型。`EngineType.OPENVINO` 也使用 ONNX Runtime 插件，仅支持 ONNX 模型。
 
 - 模型下载 · [RapidDoc](https://www.modelscope.cn/models/RapidAI/RapidDoc) · [RapidOCR](https://www.modelscope.cn/models/RapidAI/RapidOCR) · [RapidTable](https://www.modelscope.cn/models/RapidAI/RapidTable)

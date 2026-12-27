@@ -170,6 +170,12 @@ result = parser("document.pdf", output_dir="output")
 
 Python and Rust share `~/.cache/rapid_doc/models` by default. For offline use, set `RAPID_MODELS_DIR`, run `python -m rapid_doc.utils.models_download_utils` while online, then copy the directory to the target machine. Docker prefetches models during the build.
 
+```bash
+docker pull hzkitty/rapid-doc:0.9.15
+```
+
+Docker Auto tag `0.9.15` reuses the `0.9.14` image with `rapid-doc 0.9.14` and `tokenizers 0.22.2`. To follow the latest Auto release, run `docker pull hzkitty/rapid-doc:latest`.
+
 To use the OpenVINO plugin with the default Python ONNX Runtime engine, set `RAPID_DOC_DEVICE_MODE` to `openvino:cpu`, `openvino:gpu` or `openvino:npu`. The plugin requires ONNX Runtime 1.23 or later. GPU and NPU support depends on the model and driver. Dynamic OCR shapes may be unsupported on NPU. The `auto` extra does not install the plugin. NPU requires explicit selection. `EngineType.OPENVINO` uses the ONNX Runtime plugin and accepts ONNX models only.
 
 - Downloads · [RapidDoc](https://www.modelscope.cn/models/RapidAI/RapidDoc) · [RapidOCR](https://www.modelscope.cn/models/RapidAI/RapidOCR) · [RapidTable](https://www.modelscope.cn/models/RapidAI/RapidTable)
