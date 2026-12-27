@@ -95,20 +95,25 @@ class UniMERNetDecode(object):
         self.pad_to_multiple_of = None
 
         fast_tokenizer_str = json.dumps(character_list["fast_tokenizer_file"])
-        fast_tokenizer_buffer = fast_tokenizer_str.encode("utf-8")
-        self.tokenizer = TokenizerFast.from_buffer(fast_tokenizer_buffer)
+        self.tokenizer = TokenizerFast.from_str(fast_tokenizer_str)
         tokenizer_config = (
             character_list["tokenizer_config_file"]
             if "tokenizer_config_file" in character_list
             else None
         )
         added_tokens_decoder = {}
+        special_tokens_from_config = set()
         added_tokens_map = {}
         if tokenizer_config is not None:
             init_kwargs = tokenizer_config
             if "added_tokens_decoder" in init_kwargs:
                 for idx, token in init_kwargs["added_tokens_decoder"].items():
                     if isinstance(token, dict):
+                        # Older AddedToken objects do not expose the special flag.
+                        if not hasattr(AddedToken, "special"):
+                            token = token.copy()
+                            if token.pop("special", False):
+                                special_tokens_from_config.add(token["content"])
                         token = AddedToken(**token)
                     if isinstance(token, AddedToken):
                         added_tokens_decoder[int(idx)] = token
@@ -138,13 +143,9 @@ class UniMERNetDecode(object):
             if len(tokens_to_add) > 0:
                 is_last_special = None
                 tokens = []
-                special_tokens = self.all_special_tokens
+                special_tokens = set(self.all_special_tokens) | special_tokens_from_config
                 for token in tokens_to_add:
-                    is_special = (
-                        (token.special or str(token) in special_tokens)
-                        if isinstance(token, AddedToken)
-                        else str(token) in special_tokens
-                    )
+                    is_special = getattr(token, "special", False) or str(token) in special_tokens
                     if is_last_special is None or is_last_special == is_special:
                         tokens.append(token)
                     else:
@@ -153,6 +154,10 @@ class UniMERNetDecode(object):
                     is_last_special = is_special
                 if tokens:
                     self._add_tokens(tokens, special_tokens=is_last_special)
+
+        # tokenizers 1.x snapshots the vocabulary when compiling the decoder.
+        if hasattr(self.tokenizer, "compile"):
+            self.tokenizer = self.tokenizer.compile()
 
     def _add_tokens(
         self, new_tokens: "List[Union[AddedToken, str]]", special_tokens: bool = False
@@ -260,22 +265,13 @@ class UniMERNetDecode(object):
         Returns:
             List[List[str]]: List of detokenized strings.
         """
-        self.tokenizer.bos_token = "<s>"
-        self.tokenizer.eos_token = "</s>"
-        self.tokenizer.pad_token = "<pad>"
         toks = [self.convert_ids_to_tokens(tok) for tok in tokens]
         for b in range(len(toks)):
             for i in reversed(range(len(toks[b]))):
                 if toks[b][i] is None:
                     toks[b][i] = ""
                 toks[b][i] = toks[b][i].replace("Ġ", " ").strip()
-                if toks[b][i] in (
-                    [
-                        self.tokenizer.bos_token,
-                        self.tokenizer.eos_token,
-                        self.tokenizer.pad_token,
-                    ]
-                ):
+                if toks[b][i] in ("<s>", "</s>", "<pad>"):
                     del toks[b][i]
         return toks
 

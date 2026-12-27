@@ -138,8 +138,13 @@ jobs:
         with:
           name: wheels-ubuntu-22.04
           path: dist/
-      # No source checkout: verify imports and model data come from the wheel.
-      - name: Install portable CPU wheel and run orientation inference
+      # Keep the fixture separate so imports still come from the installed wheel.
+      - uses: actions/checkout@v4
+        with:
+          path: fixtures
+          sparse-checkout: demo/images/formula.png
+          sparse-checkout-cone-mode: false
+      - name: Install portable CPU wheel and run orientation and formula inference
         run: |
           set -eu
           set -- dist/*-py3-none-any.whl
@@ -159,6 +164,9 @@ jobs:
           result, = session.run(None, {session.get_inputs()[0].name: image})
           assert result.shape == (1, 4) and np.isfinite(result).all()
           print(platform.machine(), result)
+          from rapid_doc import RapidFormula
+          latex = RapidFormula()("fixtures/demo/images/formula.png").to_text()
+          assert r"\sigma" in latex and r"\frac" in latex, latex
           PY
 
   build-and-publish:
