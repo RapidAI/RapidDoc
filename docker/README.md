@@ -11,8 +11,11 @@ Dockerfile 已移除本机 LibreOffice，六种 Office 格式（DOC/DOCX、XLS/X
 ### 执行构建命令
 
 ```bash
-# 在项目根目录执行。构建当前架构，在 docker/.env 设置 RAPID_DOC_VERSION=0.9.13 即可供 Compose 使用
-docker build -f docker/Dockerfile -t hzkitty/rapid-doc:0.9.13 .
+# 直接拉取 CPU 镜像，Docker 自动选择 amd64 或 arm64
+docker pull hzkitty/rapid-doc:0.9.14
+
+# 在项目根目录构建当前架构。Compose 默认使用 0.9.14
+docker build -f docker/Dockerfile -t hzkitty/rapid-doc:0.9.14 .
 
 # 如默认构建器报 exec format error，创建独立构建器并在后续 buildx 命令中指定它
 # docker buildx create --name rapid-builder --driver docker-container --bootstrap
@@ -23,7 +26,8 @@ docker buildx build --platform linux/arm64 --load -f docker/Dockerfile -t rapid-
 # 宿主机能运行 ARM64 时，可启动容器检查架构
 docker run --rm --platform linux/arm64 rapid-doc:arm64 python -c "import platform, onnxruntime; print(platform.machine())"
 
-# 发布双架构 CPU 镜像（需已登录、有推送权限的多平台 Buildx builder）
+# 维护者发布双架构 CPU 镜像（需 Docker Hub 推送权限和双架构运行能力）
+# 逐架构断网检查模型哈希、CPU 加载和 API 解析，均通过后再推送
 sh docker/push.sh cpu
 
 # GPU 模式

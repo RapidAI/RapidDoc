@@ -1,0 +1,43 @@
+name: Build and verify native CPU image
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: Native Linux architecture
+        required: true
+        type: choice
+        options: [arm64, amd64]
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    env:
+      ARCH: ${{ inputs.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, verify offline and export the tested image
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^__version__ = "\([^"]*\)".*/\1/p' rapid_doc/version.py)
+          tag="hzkitty/rapid-doc:${version:?}-$ARCH"
+          docker buildx build --load --platform "linux/$ARCH" --build-arg DEBIAN_MIRROR=https://deb.debian.org -f docker/Dockerfile -t "$tag" .
+          cid=$(docker run -d --network none "$tag")
+          trap 'docker rm -f "$cid" >/dev/null' EXIT
+          docker cp demo/pdfs/示例1-论文模板.pdf "$cid:/tmp/thesis.pdf"
+          docker cp demo/pdfs/small_ocr.pdf "$cid:/tmp/scan.pdf"
+          docker exec -i "$cid" python -u - "$ARCH" "$version" < docker/verify_cpu.py ||
+            { docker logs --tail 50 "$cid"; exit 1; }
+          docker image inspect "$tag" --format '{{.Id}}' | tee image.id
+          docker save "$tag" | gzip -1 > image.tar.gz
+          sha256sum image.tar.gz | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cpu-${{ inputs.arch }}
+          path: |
+            image.id
+            SHA256SUMS
+            image.tar.gz
+          compression-level: 0
+          retention-days: 3

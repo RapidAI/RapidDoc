@@ -10,7 +10,8 @@ FROM ${PYTHON_IMAGE}
 ARG DEBIAN_FRONTEND=noninteractive
 
 # Install libgl for opencv support & Noto fonts for Chinese characters
-RUN sed -i 's|http://deb.debian.org/debian|https://mirrors.tuna.tsinghua.edu.cn/debian|g; s|http://deb.debian.org/debian-security|https://mirrors.tuna.tsinghua.edu.cn/debian-security|g' /etc/apt/sources.list.d/debian.sources && \
+ARG DEBIAN_MIRROR=https://mirrors.tuna.tsinghua.edu.cn
+RUN sed -i "s|http://deb.debian.org/|$DEBIAN_MIRROR/|g" /etc/apt/sources.list.d/debian.sources && \
     apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update && \
     apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends \
         libglib2.0-0 \
@@ -36,9 +37,10 @@ ENV PIP_DEFAULT_TIMEOUT=300
 ENV PIP_RETRIES=10
 
 # Install the same portable wheel on amd64 and arm64.
+# RapidDoc 0.9.14 uses Tokenizer.from_buffer, removed in tokenizers 1.x.
 RUN --mount=type=bind,from=wheel,source=/wheels,target=/wheels \
     set -eu; set -- /wheels/*-py3-none-any.whl; \
-    python -m pip install --no-cache-dir --prefer-binary "$1[cpu,api]" && \
+    python -m pip install --no-cache-dir --prefer-binary "$1[cpu,api]" "tokenizers==0.22.2" && \
     python -m pip check && \
     python -c "import onnxruntime as ort; from rapid_doc.model.common.registry import defaults; assert 'orientation' in defaults()"
 

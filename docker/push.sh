@@ -8,9 +8,27 @@ case "${1:-all}" in
     *) echo "usage: $0 [cpu|gpu|all]" >&2; exit 2 ;;
 esac
 if [ "${1:-all}" != gpu ]; then
-    docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile \
-        -t "$repo:${version:?}" --push .
-    docker buildx imagetools inspect "$repo:$version"
+    image="$repo:${version:?}"
+    verify_cpu() (
+        set -eu
+        arch=$1
+        container=$(docker run -d --network none --platform "linux/$arch" "$image-$arch")
+        trap 'docker rm -f "$container" >/dev/null' EXIT
+        docker cp demo/pdfs/示例1-论文模板.pdf "$container:/tmp/thesis.pdf"
+        docker cp demo/pdfs/small_ocr.pdf "$container:/tmp/scan.pdf"
+        docker exec -i "$container" python -u - "$arch" "$version" < docker/verify_cpu.py ||
+            { docker logs --tail 50 "$container"; exit 1; }
+    )
+    for arch in amd64 arm64; do
+        docker buildx build --platform "linux/$arch" --load -f docker/Dockerfile \
+            -t "$image-$arch" .
+        verify_cpu "$arch"
+    done
+    # Push the exact images tested above, then publish the multi-arch tag.
+    docker push "$image-amd64"
+    docker push "$image-arm64"
+    docker buildx imagetools create -t "$image" "$image-amd64" "$image-arm64"
+    docker buildx imagetools inspect "$image"
 fi
 if [ "${1:-all}" != cpu ]; then
     docker buildx build --platform linux/amd64 -f docker/DockerfileGPU \

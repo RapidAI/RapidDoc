@@ -7,6 +7,7 @@
 | 渠道 | 发布操作 | 公开验收 |
 | --- | --- | --- |
 | Python 主包 | `vVERSION` 触发 `publish_whl.yml` | PyPI 的 `rapid-doc` 通用版及平台 wheel |
+| Docker CPU | 同步 CPU Compose 默认版本与 Docker 文档，在发布源码根目录执行 `sh docker/push.sh cpu` | Docker Hub 的 `hzkitty/rapid-doc:VERSION` 与 Python 主包同版本，检查 linux/amd64 和 linux/arm64 两个清单摘要 |
 | Rust Python 绑定 | `publish-sdk.yml` 选择 `pypi` | PyPI 的 `rapid-doc-rust` 六平台 wheel |
 | Java | 同一工作流选择 `maven` | Maven Central 的 `io.github.rapidai:rapid-doc`、六平台 JNI 与 POM 指定的 ORT 依赖 |
 | Node.js | 同一工作流选择 `npm` | npm 的 `rapid-doc`、latest 标签和六个平台依赖 |
@@ -20,6 +21,10 @@
 确认 Python 与 SDK 两份 GitHub Releases 均公开。逐项记录版本、链接和失败项。单次 `publish-sdk.yml` 只发布一个目标，其他目标显示 skipped 时仍需独立执行。补发前先核实公共仓库和部署回执，避免重复上传已发布版本。
 
 Java 和 Node.js 发布后在对应版本的源码上运行 `python scripts/release/verify_java_node.py`（Python 3.11+），或手动执行 `verify-java-node.yml`。脚本下载并校验公开包，核实 npm 的 latest 和各平台依赖。若运行时版本未变，Maven 发布会比较六个已上架的 ORT 包，仅复用内容一致的版本。
+
+### Docker CPU 离线验收
+
+在支持两个架构的 Docker 主机上运行发布脚本。两个架构分别加载本地镜像，通过默认入口启动，禁用网络且不挂载模型缓存。校验安装版本、架构、默认模型 SHA-256、ONNX Runtime CPU 加载、健康接口、论文公式与表格、扫描件 OCR。任何一项失败都停止推送。验收成功后推送已测镜像，合并多架构标签，核对远端清单并在两份 Release 中写明版本化的 `docker pull` 命令。不要用 CPU 版本号自动发布 GPU 镜像。
 
 ### GitHub Releases 安装区
 
